@@ -499,6 +499,22 @@ final class ServerStore: ConversationStore, TauServer {
         self.infoChanged?()
     }
 
+    private var timeZoneOverride: String??
+
+    var timeZone: String? {
+        return self.timeZoneOverride ?? self.connection.hello?.timeZone
+    }
+
+    var systemTimeZone: String {
+        return self.connection.hello?.systemTimeZone ?? ""
+    }
+
+    func setTimeZone(_ zone: String?) {
+        self.timeZoneOverride = .some(zone)
+        self.connection.request("settings.configure", ["timeZone": zone ?? ""]) { _ in }
+        self.infoChanged?()
+    }
+
     // MARK: - Accounts (docs/accounts.md)
 
     private let accountsPromise = ValuePromise<AccountsState?>(nil, ignoreRepeated: true)
@@ -612,6 +628,7 @@ final class ServerStore: ConversationStore, TauServer {
         self.cacheWarmingOverride = nil
         self.compactionOverride = nil
         self.subagentDepthOverride = nil
+        self.timeZoneOverride = nil
         self.sendPresence()
         self.registerDevice()
         self.sendLiveActivity()

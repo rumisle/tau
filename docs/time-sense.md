@@ -139,7 +139,8 @@ transcript, the clients and the history tools are as before.
 ```
 
 - **When a user message arrived**: its `timestamp`, when it entered the conversation, in the server's time zone
-  (Settings; the machine's until a client names one), with the weekday and year: the model does not know the date
+  (the machine's until one is chosen: on iOS, Settings > a server > Time Zone, a list of every zone with search; on
+  the web, Servers, a select per server), with the weekday and year: the model does not know the date
   otherwise. Ten minutes or more after the user's previous message, also how long after: how long the user waited, a
   build started then has long ended. A subagent's report gets the time, but the gap is from the user's own message; a
   compaction's summary gets neither.

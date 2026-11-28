@@ -2338,6 +2338,24 @@ export function servers(): ServerInfo[] {
   }));
 }
 
+/** The time zone a server's model reads times in (docs/time-sense.md): the one its Settings name, and the machine's */
+export function timeZoneOf(slot: number): { zone?: string; system: string } | undefined {
+  const hello = links.get(slot)?.client?.hello as { timeZone?: string | null; systemTimeZone?: string } | undefined;
+  if (hello?.systemTimeZone === undefined) return undefined;
+  return { zone: hello.timeZone ?? undefined, system: hello.systemTimeZone };
+}
+
+/** Names a server's time zone; `undefined` goes back to the machine's */
+export async function setTimeZone(slot: number, zone?: string) {
+  const client = links.get(slot)?.client;
+  if (!client) return;
+  const result = await client.request<{ timeZone: string | null; systemTimeZone: string }>(
+    'settings.configure', { timeZone: zone ?? '' },
+  );
+  if (client.hello) Object.assign(client.hello, { timeZone: result.timeZone, systemTimeZone: result.systemTimeZone });
+  for (const listener of serverListeners) listener();
+}
+
 export function onServersChange(listener: () => void) {
   serverListeners.add(listener);
   return () => serverListeners.delete(listener);

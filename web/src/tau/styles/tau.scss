@@ -143,6 +143,25 @@
   max-height: calc(100vh - 9rem);
 }
 
+// Servers > Time Zone (components/ServersModal.tsx): a section under the list, its footer as a settings footer
+.tau-time-zones {
+  margin-top: 1rem;
+  padding: 0 0.5rem;
+
+  .tau-time-zones-title {
+    margin-bottom: 0.75rem;
+    font-size: 1rem;
+    font-weight: var(--font-weight-medium);
+    color: var(--color-text-secondary);
+  }
+
+  .tau-time-zones-footer {
+    margin-top: -0.75rem;
+    font-size: 0.875rem;
+    color: var(--color-text-secondary);
+  }
+}
+
 // A compaction at work (components/CompactionPill.tsx): Telegram's service pill over the end of the chat, above the
 // field, the τ in it at 18 px
 .tau-compaction-pill {

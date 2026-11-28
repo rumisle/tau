@@ -251,6 +251,7 @@ IMAGES = [
     "Item List/Icons/Stats",
     "Item List/Icons/Bot",
     "Item List/Icons/Speed",
+    "Item List/Icons/Clock",
     "Chat/Attach Menu/Camera",
     "Chat/Context Menu/Copy",
     "Chat/Context Menu/Edit",

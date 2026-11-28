@@ -1394,6 +1394,63 @@ final class SendingUITests: XCTestCase {
         self.shot("refused")
     }
 
+    /// A server's Time Zone: the server's own until one is chosen, found by searching, and the model reads its times
+    /// in it; Same as Server goes back.
+    func testTimeZone() {
+        self.launch([])
+        sleep(3)
+        self.point(0.82, 0.96).tap()
+        settle()
+        self.app.descendants(matching: .any)["Servers"].firstMatch.tap()
+        settle()
+        self.point(0.5, 0.28).tap()
+        settle()
+        let row = self.app.descendants(matching: .any)["Time Zone"].firstMatch
+        for _ in 0 ..< 4 where !row.isHittable {
+            self.app.swipeUp()
+        }
+        row.tap()
+        settle()
+        self.shot("tz-0-picker")
+        XCTAssertTrue(self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Same as Server")).firstMatch.exists)
+        self.app.descendants(matching: .any)["Search"].firstMatch.tap()
+        self.app.typeText("adel")
+        settle()
+        self.shot("tz-1-search")
+        let adelaide = self.app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Adelaide")).firstMatch
+        XCTAssertTrue(adelaide.waitForExistence(timeout: 3), "the search finds the zone by its city")
+        // The first result (the list under the search has its row too, out of sight).
+        self.point(0.5, 0.23).tap()
+        settle()
+        self.shot("tz-2-chosen")
+        // The model reads its times in it.
+        self.app.terminate()
+        self.launch(["-newChat", "YES"])
+        self.focusInput()
+        self.type("!raw 1")
+        self.send()
+        XCTAssertTrue(self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "GMT+10:30")).firstMatch.waitForExistence(timeout: 20), "the time, in Adelaide's offset")
+        self.shot("tz-3-raw")
+        // Back to the server's own.
+        self.app.terminate()
+        self.launch([])
+        sleep(3)
+        self.point(0.82, 0.96).tap()
+        settle()
+        self.app.descendants(matching: .any)["Servers"].firstMatch.tap()
+        settle()
+        self.point(0.5, 0.28).tap()
+        settle()
+        for _ in 0 ..< 4 where !row.isHittable {
+            self.app.swipeUp()
+        }
+        row.tap()
+        settle()
+        self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Same as Server")).firstMatch.tap()
+        settle()
+        self.shot("tz-4-server")
+    }
+
     /// Two servers: one list, Telegram's proxy-style server list, a server's page, and a new chat's card.
     func testMultiServer() throws {
         try XCTSkipIf(secondServer.isEmpty, "needs a second server (ios/Config/Local.example.env)")

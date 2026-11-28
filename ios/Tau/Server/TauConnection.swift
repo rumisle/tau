@@ -40,6 +40,9 @@ final class TauConnection: NSObject, URLSessionWebSocketDelegate {
         let compaction: CompactionThreshold
         /// How many levels of subagents a chat may have below it (server/src/subagent.ts).
         var subagentDepth: Int = 2
+        /// The time zone the model reads times in, nil for the machine's, `systemTimeZone` (server/src/time.ts).
+        var timeZone: String?
+        var systemTimeZone: String = ""
         let defaultCwd: String
         let home: String
         let hostname: String
@@ -211,6 +214,8 @@ final class TauConnection: NSObject, URLSessionWebSocketDelegate {
                         CompactionThreshold(enabled: compaction.bool("enabled") ?? true, ratio: compaction.double("ratio") ?? 0.9, maxTokens: compaction.int("maxTokens") ?? 700_000)
                     } ?? .standard,
                     subagentDepth: value.int("subagentDepth") ?? 2,
+                    timeZone: value.string("timeZone"),
+                    systemTimeZone: value.string("systemTimeZone") ?? "",
                     defaultCwd: value.string("defaultCwd") ?? "~",
                     home: value.string("home") ?? "~",
                     hostname: value.string("hostname") ?? "",

@@ -89,3 +89,15 @@ test('a second server: added, its chats in the list and answered there, New Chat
     await second.stop();
   }
 });
+
+test('Servers > Time Zone: the server\'s own until one is chosen, which the model then reads its times in', async ({ app, api }) => {
+  await openServers(app);
+  const select = app.locator('.tau-time-zones select');
+  await expect(select).toHaveValue('server');
+  await expect(select.locator('option:checked')).toContainText('Same as Server');
+  await app.screenshot({ path: test.info().outputPath('time-zone.png') });
+  await select.selectOption('Australia/Adelaide');
+  await expect.poll(async () => (await api.client.request('settings.configure', {})).timeZone).toBe('Australia/Adelaide');
+  await select.selectOption('server');
+  await expect.poll(async () => (await api.client.request('settings.configure', {})).timeZone).toBe(null);
+});

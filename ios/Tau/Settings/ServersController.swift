@@ -235,6 +235,18 @@ final class ServerController: SettingsListController {
             self.push(SubagentDepthController(context: self.context, slot: self.slot))
         }))
         items.append(SettingsTextItem(theme: theme, text: "How many levels of subagents a chat may have below it. At the last level, a subagent can't start its own.", kind: .footer))
+        items.append(SettingsTextItem(theme: theme, text: "Time", kind: .header))
+        items.append(SettingsRowItem(theme: theme, icon: SettingsIcon.timeZone, title: "Time Zone", accessory: .disclosure(label: timeZoneCity(server.timeZone ?? server.systemTimeZone)), position: SettingsRowPosition(isFirst: true, isLast: true), action: { [weak self] in
+            guard let self else {
+                return
+            }
+            let picker = TimeZonePickerController(context: self.context, server: server, select: { [weak self] zone in
+                server.setTimeZone(zone)
+                self?.reload()
+            })
+            (self.navigationController as? NavigationController)?.pushViewController(picker)
+        }))
+        items.append(SettingsTextItem(theme: theme, text: "The model reads when each message arrived in this time zone.", kind: .footer))
         if store.servers.count > 1 {
             items.append(SettingsTextItem(theme: theme, text: "", kind: .header))
             items.append(SettingsRowItem(theme: theme, icon: nil, title: "Delete Server", titleColor: theme.list.itemDestructiveColor, accessory: .none, position: SettingsRowPosition(isFirst: true, isLast: true), action: { [weak self] in

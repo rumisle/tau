@@ -29,6 +29,11 @@ protocol TauServer: AnyObject {
     /// How many levels of subagents a chat may have below it (server/src/subagent.ts).
     var subagentDepth: Int { get }
     func setSubagentDepth(_ depth: Int)
+    /// The time zone the model reads times in (server/src/time.ts): an IANA name, nil for the server machine's.
+    var timeZone: String? { get }
+    /// The server machine's time zone, the one the model reads while `timeZone` is nil.
+    var systemTimeZone: String { get }
+    func setTimeZone(_ zone: String?)
     /// It has the account's APNs key and sends Apple's pushes (server/src/apns.ts).
     var canPush: Bool { get }
     /// Its answers as notifications on this phone (Settings > Notifications).

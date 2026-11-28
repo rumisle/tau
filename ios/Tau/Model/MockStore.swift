@@ -218,6 +218,16 @@ final class MockStore: TauStore, TauServer {
         self.subagentDepth = depth
     }
 
+    private(set) var timeZone: String?
+
+    var systemTimeZone: String {
+        return TimeZone.current.identifier
+    }
+
+    func setTimeZone(_ zone: String?) {
+        self.timeZone = zone
+    }
+
     var servers: [TauServer] {
         return [self]
     }

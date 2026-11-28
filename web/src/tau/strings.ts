@@ -160,6 +160,10 @@ export const STRINGS = {
   ServerToken: 'Token',
   ServerAdd: 'Add',
   ServerAddTitle: 'Add Server',
+  TimeZone: 'Time Zone',
+  TimeZoneSameAsServer: 'Same as Server',
+  TimeZoneFooter: 'The model reads when each message arrived in this time zone. A change makes each chat\'s next '
+    + 'request miss the prompt cache once.',
   ModelSearch: 'Search models',
   MenuUsage: 'Usage',
   UsageContext: 'Context',
