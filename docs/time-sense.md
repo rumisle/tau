@@ -153,8 +153,9 @@ transcript, the clients and the history tools are as before.
   (`exec`, traps of its own); what it leaves running in the background is not. A command killed with its process
   group (a timeout, Stop, a restart) has no CPU time. The files live in the runtime directory, removed when read and
   when the server starts.
-- **The prompt**: a short section of the preamble (src/host.ts) says what the two are and what wall time far above
-  CPU time means.
+- **The prompt**: a short section of the preamble (src/host.ts) says what the two are, and no more: how to weigh
+  time (what is worth making faster, what wall time far above CPU time means) belongs to the agent's own instructions,
+  which hold in any harness.
 
 The same messages always read the same, and a message reads the same whatever follows it, so the prompt cache holds.
 tau's compaction follow-up (src/compaction.ts) sends the conversation's request again and adds the same times, or it

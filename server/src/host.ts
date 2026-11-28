@@ -222,10 +222,7 @@ Words the user quotes from this chat are in <tau:quote>, their reply after each.
 Time
 - A user message starts with <time>: when it arrived. If the previous user message was 10 minutes or more before it,
   <time> also says how long before.
-- A tool result that took 1 s or more ends with its wall time. Bash results add CPU time.
-- Wall time far above CPU time means the command waited: on the network, a lock, a sleep, the disk. Find out what it
-  waited on before you run it again.
-- Plan with these numbers, not with how long the work would take a person.`;
+- A tool result that took 1 s or more ends with its wall time. Bash results add CPU time.`;
 
 export async function openHost(options: HostOptions = {}): Promise<Host> {
 	const context = BACKGROUND_CONTEXT;
