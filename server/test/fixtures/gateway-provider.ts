@@ -10,7 +10,9 @@ const PROVIDER = "fixture-gateway";
 function echo(model: Model<Api>, context: { messages: { role: string; content: unknown }[] }, options?: { apiKey?: string; headers?: Record<string, string> }) {
 	const stream = createAssistantMessageEventStream();
 	const last = context.messages.findLast((message) => message.role === "user");
-	const asked = typeof last?.content === "string" ? last.content : JSON.stringify(last?.content ?? "");
+	// The user's words: the text after the time tau's requests start a user message with (src/time.ts).
+	const content = last?.content;
+	const asked = typeof content === "string" ? content : Array.isArray(content) ? content.flatMap((part: { type: string; text?: string }) => (part.type === "text" && !part.text?.startsWith("<time>") ? [part.text] : [])).join("") : "";
 	const text = `Gateway heard ${asked} with ${options?.headers?.["x-gateway-key"] ?? options?.apiKey ?? "no key"}`;
 	const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
 	const message: AssistantMessage = {

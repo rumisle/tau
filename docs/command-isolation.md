@@ -84,8 +84,10 @@ As built:
   set, and on stop or timeout kills the child's process group. So tau needs no change to durable: its shellPath is a
   fixed wrapper (in `$XDG_RUNTIME_DIR/tau-commands/<slice>`, put back if a cleaner removes it), and `prepare` names the call's
   scope in `TAU_CMD_*` variables, which the wrapper unsets. The wrapper execs `systemd-run --user --scope`, which
-  execs `/bin/sh` (oom_score_adj, the start mark), which execs `/bin/bash -c <command>`: one process throughout, so
-  the tool's pid, pipes and process group are the command's. Without the variables (a command that is not the bash
+  execs `/bin/sh` (oom_score_adj, the start mark), which execs `/bin/bash -c <command>`: one process throughout. Outside
+  it is tau's command shell (src/commands.ts), which every command runs through, scopes or not: it runs the wrapper as
+  its child and waits, to write the command's CPU time (docs/time-sense.md). It is the tool's pid and leads the
+  process group the tool kills, which holds the command. Without the variables (a command that is not the bash
   tool's) the wrapper refuses, exit 127.
 - **The command line as given.** From systemd 254, systemd-run expands `${NAME}`, `$NAME` and `$$` in its command line
   as ExecStart= does, `--scope` included, so a command's `"$$"` reached bash as `"$"`. The wrapper passes

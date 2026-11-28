@@ -8,7 +8,7 @@
 // the user (src/send-file.ts). `!code <script>` runs a code mode script (docs/codemode.md), `!code @<path>` the one in a file. `!doc <sections>` streams a long Markdown answer (headings, paragraphs, lists, code, tables, math), to read while it
 // streams. `!burst <text>` answers as the echo does but all at once, its thinking and text in one go, as a provider that
 // buffers; `!burst+<ms> <text>` sends the thinking, then the rest that long after, `!burst-<ms>` the end that long after, `!burst*<ms>` each event that long after the one before. `!opus <N>` first in a chat: N steps of thinking and a bash call of a few seconds, then an answer, the thinking sent a paragraph at once after pauses, as a model that summarizes its thinking (Claude) sends it. A message that /tmp/tau-dev-answers.json (or TAU_DEV_ANSWERS) maps to an answer is answered with it as written, for screenshots of answers. With a cache lifetime (`--dev-cache-ttl <seconds>`) it charges as a costly model whose prompt cache expires
-// that long after it was last used, to try cache warming (src/cache.ts) without paying for it.
+// that long after it was last used, to try cache warming (src/cache.ts) without paying for it. It answers the messages less the times a request adds (src/time.ts); `!raw <n>` answers with the last n messages' text as it got them, times and all.
 import { type Api, calculateCost, createAssistantMessageEventStream, type AssistantMessage, type Message, type Model, type Provider } from "@earendil-works/pi-ai";
 import { readFileSync } from "node:fs";
 import { ownText, parseAttachments } from "./attachments.ts";
@@ -22,6 +22,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { FOLLOW_UP_OPENING } from "./compaction.ts";
+import { withoutTimes } from "./time.ts";
 
 export const DEV_MODEL = { provider: "dev", modelId: "echo" } as const;
 /** With `--dev-cache-ttl`, the dev model's twin without a declared cache lifetime. */
@@ -50,8 +51,10 @@ export function devProvider(options: { tokensPerSecond?: number; cacheTtl?: numb
 		tokensPerSecond: options.tokensPerSecond ?? 80,
 	});
 	// Faux responses are consumed one per request; this one queues itself again so the model never runs dry.
-	const respond: FauxResponseFactory = async (context, streamOptions, _state, model) => {
+	const respond: FauxResponseFactory = async (sent, streamOptions, _state, model) => {
 		faux.appendResponses([respond]);
+		// It answers what the user wrote, not the times the request adds (src/time.ts); `!raw <n>` shows them.
+		const context = { ...sent, messages: withoutTimes(sent.messages) };
 		// `~<seconds> ` first: a model slow to start answering.
 		const last = context.messages.findLast((message) => (message.role as string) !== "system");
 		const wait = last?.role === "user" ? /^~(\d+(?:\.\d+)?) /.exec(userText(last.content)) : null;
@@ -101,6 +104,8 @@ export function devProvider(options: { tokensPerSecond?: number; cacheTtl?: numb
 		if (text.startsWith("!fatal ")) {
 			return fauxAssistantMessage([fauxText("Let me look")], { stopReason: "error", errorMessage: '401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}' });
 		}
+		const raw = last?.role === "user" ? /^!raw (\d+)/.exec(userText(last.content)) : null;
+		if (raw !== null) return fauxAssistantMessage([fauxText(rawText(sent.messages.slice(-Number(raw[1]))))]);
 		return reply(context.messages, `${model.provider}/${model.id}, thinking ${streamOptions?.reasoning ?? "off"}`);
 	};
 	faux.setResponses([respond]);
@@ -113,8 +118,9 @@ export function devProvider(options: { tokensPerSecond?: number; cacheTtl?: numb
 function buffering(base: Provider): Provider {
 	return {
 		...base,
-		streamSimple(model, context, streamOptions) {
-			const inner = base.streamSimple(model, context, streamOptions);
+		streamSimple(model, sent, streamOptions) {
+			const inner = base.streamSimple(model, sent, streamOptions);
+			const context = { ...sent, messages: withoutTimes(sent.messages) };
 			const last = context.messages.findLast((message) => (message.role as string) !== "system");
 			if (opusRounds(context.messages) !== null) return paced(inner);
 			const burst = last?.role === "user" ? /^!burst(?:([+*-])(\d+))?/.exec(userText(last.content)) : null;
@@ -332,6 +338,17 @@ function reply(messages: readonly Message[], who: string) {
 		fauxThinking(`The user said ${JSON.stringify(text)}. Turn ${turns}.`),
 		fauxText(`You said: ${text}\n\nThis is the dev echo model as ${who} (turn ${turns}). Start a message with \`$ \` to run a shell command.`),
 	]);
+}
+
+/** Messages' text as the model got them, a line `<role>:` before each: for `!raw`. */
+function rawText(messages: readonly Message[]): string {
+	return messages
+		.map((message) => {
+			const content = message.content;
+			const text = typeof content === "string" ? content : content.map((part) => (part.type === "text" ? part.text : `[${part.type}]`)).join("\n");
+			return `${message.role}:\n${text}`;
+		})
+		.join("\n\n");
 }
 
 function userText(content: Extract<Message, { role: "user" }>["content"]): string {

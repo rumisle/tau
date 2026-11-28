@@ -41,6 +41,7 @@ import { contextFilesExtension } from "./context-files.ts";
 import { DEFAULT_SUBAGENT_DEPTH, Subagent, SubagentFailures, SubagentReports } from "./subagent.ts";
 import { History, historyExtension } from "./history.ts";
 import { CommandFacts, codingTools } from "./commands.ts";
+import { isTimeZone, systemTimeZone, timeHook } from "./time.ts";
 import { CommandScopes } from "./scopes.ts";
 import { FileStore } from "./files.ts";
 import { sendFileExtension } from "./send-file.ts";
@@ -110,6 +111,8 @@ export const SettingsDoc = defineDoc<{
 	compaction?: CompactionThreshold;
 	/** How many levels of subagents a chat may have below it (src/subagent.ts); 2 until a client changes it. */
 	subagentDepth?: number;
+	/** The time zone the model reads times in (src/time.ts), an IANA name; the machine's until a client names one. */
+	timeZone?: string;
 }>({
 	kind: "tau.settings",
 	version: 1,
@@ -188,6 +191,12 @@ export type Host = {
 	/** How many levels of subagents a chat may have below it; a change applies to subagents started after it. */
 	readonly subagentDepth: number;
 	setSubagentDepth(depth: number): Promise<void>;
+	/** The time zone the model reads times in (src/time.ts): the one Settings name, else the machine's. */
+	readonly timeZone: string;
+	/** Whether `timeZone` is the machine's, because Settings name none. */
+	readonly timeZoneIsSystem: boolean;
+	/** Names the time zone; undefined goes back to the machine's. */
+	setTimeZone(zone: string | undefined): Promise<void>;
 	readonly cwd: string;
 	/** The files messages refer to (src/files.ts). */
 	readonly files: FileStore;
@@ -208,7 +217,15 @@ and look for its own skills in .agents/skills.
 Files the user attaches are named at the start of their message, in <attachments>, each at its path: an <image> is also
 shown to you, a <file> only named. They are kept with the chat, read-only: use them where they are, and copy one to
 change it. send_file sends files to the user.
-Words the user quotes from this chat are in <tau:quote>, their reply after each.`;
+Words the user quotes from this chat are in <tau:quote>, their reply after each.
+
+Time
+- A user message starts with <time>: when it arrived. If the previous user message was 10 minutes or more before it,
+  <time> also says how long before.
+- A tool result that took 1 s or more ends with its wall time. Bash results add CPU time.
+- Wall time far above CPU time means the command waited: on the network, a lock, a sleep, the disk. Find out what it
+  waited on before you run it again.
+- Plan with these numbers, not with how long the work would take a person.`;
 
 export async function openHost(options: HostOptions = {}): Promise<Host> {
 	const context = BACKGROUND_CONTEXT;
@@ -250,9 +267,10 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	// Provider errors that may pass are asked again for a long while, as pi does: an agent left working should not stop
 	// for an overloaded provider. With 2 s doubling to a minute, 32 retries wait about half an hour.
 	const retry = { maxRetries: 32, baseDelayMs: 2000, maxAgentDelayMs: 60_000 };
-	const compaction = new FollowUpCompaction({ retry: () => retry });
+	const compaction = new FollowUpCompaction({ retry: () => retry, timeZone: () => timeZone ?? systemTimeZone() });
 	let compactionThreshold: CompactionThreshold = DEFAULT_COMPACTION_THRESHOLD;
 	let subagentDepth = DEFAULT_SUBAGENT_DEPTH;
+	let timeZone: string | undefined;
 
 	const files = new FileStore(options.files ?? (options.database === undefined ? undefined : `${options.database.replace(/\.db$/, "")}.files`), {
 		...(options.maxFileBytes === undefined ? {} : { maxBytes: options.maxFileBytes }),
@@ -263,7 +281,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	// durable's coding tools, a command's end explained by what the server saw of it (src/commands.ts).
 	const scopes = options.commandScopes === undefined ? undefined : await CommandScopes.open(options.commandScopes);
 	const commandFacts = new CommandFacts({
-		...(options.database === undefined ? {} : { bootFile: `${options.database.replace(/\.db$/, "")}.boot` }),
+		...(options.database === undefined ? {} : { bootFile: `${options.database.replace(/\.db$/, "")}.boot`, database: options.database }),
 		...(scopes === undefined ? {} : { scopes }),
 	});
 	registry.install(codingTools(images, commandFacts));
@@ -291,7 +309,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 				section("cwd", (input) => input.env?.cwd),
 				skillsSection(options.skillsHome),
 			],
-			hooks: [cache.hook, compaction.hook],
+			hooks: [cache.hook, compaction.hook, timeHook(() => timeZone ?? systemTimeZone())],
 		}),
 	);
 
@@ -338,7 +356,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			models: cache.wrap(accounts.usage.wrap(timeFirstTokens(models))),
 			registry,
 			settings: () => settings,
-			env: ({ cwd: conversationCwd }) => new NodeExecutionEnv({ cwd: conversationCwd ?? cwd, ...(scopes === undefined ? {} : { shellPath: scopes.shellPath }) }),
+			env: ({ cwd: conversationCwd }) => new NodeExecutionEnv({ cwd: conversationCwd ?? cwd, shellPath: commandFacts.shellPath }),
 			conversationCreated: async (tx, conversation) => {
 				const meta = await tx.doc(MetaDoc, conversation.id);
 				meta.createdAt ??= Date.now();
@@ -363,6 +381,8 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	let defaultThinkingLevel: ModelThinkingLevel = savedSettings?.defaultThinkingLevel ?? "off";
 	if (savedSettings?.cacheWarming !== undefined) cacheWarming = savedSettings.cacheWarming;
 	if (savedSettings?.subagentDepth !== undefined) subagentDepth = savedSettings.subagentDepth;
+	// A zone this runtime no longer knows reads as the machine's.
+	if (savedSettings?.timeZone !== undefined && isTimeZone(savedSettings.timeZone)) timeZone = savedSettings.timeZone;
 	if (savedSettings?.compaction !== undefined) {
 		compactionThreshold = savedSettings.compaction;
 		updateSettings();
@@ -430,6 +450,21 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			}, context);
 			subagentDepth = depth;
 		},
+		get timeZone() {
+			return timeZone ?? systemTimeZone();
+		},
+		get timeZoneIsSystem() {
+			return timeZone === undefined;
+		},
+		async setTimeZone(zone) {
+			if (zone !== undefined && !isTimeZone(zone)) throw new Error(`Unknown time zone ${zone}`);
+			await harness.commit(async (tx) => {
+				const settings = await tx.doc(SettingsDoc);
+				if (zone === undefined) delete settings.timeZone;
+				else settings.timeZone = zone;
+			}, context);
+			timeZone = zone;
+		},
 		async setCompactionThreshold(threshold) {
 			await harness.commit(async (tx) => {
 				(await tx.doc(SettingsDoc)).compaction = { ...threshold };
@@ -452,6 +487,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			await sandbox.close();
 			files.close();
 			scopes?.close();
+			commandFacts.close();
 		},
 	};
 }

@@ -39,6 +39,7 @@ import { CreatesDoc, type Host, MetaDoc } from "./host.ts";
 import type { ActivityRow } from "./devices.ts";
 import type { Notifier } from "./notifier.ts";
 import { isPushKey } from "./seal.ts";
+import { isTimeZone, systemTimeZone } from "./time.ts";
 import {
 	type AgentPatch,
 	type ErrorCode,
@@ -329,7 +330,13 @@ export class Connection {
 					if (depth < 1 || depth > MAX_SUBAGENT_DEPTH) throw new ProtocolError("bad_request", `subagentDepth must be 1 to ${MAX_SUBAGENT_DEPTH}`);
 					await this.#host.setSubagentDepth(depth);
 				}
-				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#host.subagentDepth };
+				// A zone's IANA name; null or "" goes back to the machine's.
+				if (params.timeZone !== undefined) {
+					const zone = params.timeZone === null ? "" : str(params, "timeZone");
+					if (zone !== "" && !isTimeZone(zone)) throw new ProtocolError("bad_request", `Unknown time zone ${zone}`);
+					await this.#host.setTimeZone(zone === "" ? undefined : zone);
+				}
+				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#host.subagentDepth, ...this.#timeZones() };
 			}
 			case "search": {
 				if (this.#search === undefined) throw new ProtocolError("bad_request", "Search is not available");
@@ -590,6 +597,7 @@ export class Connection {
 			cacheWarming: this.#host.cacheWarming,
 			compaction: this.#host.compactionThreshold,
 			subagentDepth: this.#host.subagentDepth,
+			...this.#timeZones(),
 			// Whether it can send Apple's pushes: it has the account's APNs key.
 			apns: this.#notifier?.canPush === true,
 			// The largest file it keeps (docs/files.md).
@@ -797,6 +805,11 @@ export class Connection {
 		} while (cursor !== undefined);
 		if (missed.length > 0) subscription.maxSent = missed.at(-1)!.id;
 		return missed;
+	}
+
+	/** The time zone Settings name (null: none, the machine's is used) and the machine's. */
+	#timeZones(): { timeZone: string | null; systemTimeZone: string } {
+		return { timeZone: this.#host.timeZoneIsSystem ? null : this.#host.timeZone, systemTimeZone: systemTimeZone() };
 	}
 
 	async #history(params: Record<string, unknown>): Promise<unknown> {

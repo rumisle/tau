@@ -11,6 +11,9 @@
 // follow, a reply with a tool call or no text, an error that persists) declines to decide, and durable's own
 // summarization runs: the fallback is the default.
 //
+// The follow-up's messages read as the generation's did, with the times of src/time.ts, or it would not start with what
+// the last step sent.
+//
 // One thing tau declines outright: a background threshold compaction while another compaction's summary waits in
 // `pi.inbox` for the run's next boundary. Durable starts a background one whenever a request is prepared over the
 // threshold and no compaction task is listed in `pi.live.compactions`; a summary that is done but not yet placed is no
@@ -33,6 +36,7 @@ import {
 	ProviderDoc,
 	UsageDoc,
 } from "@earendil-works/pi-durable";
+import { systemTimeZone, withTimes } from "./time.ts";
 
 /** When compaction starts: `ratio` of the model's window, but never past `maxTokens`. */
 export type CompactionThreshold = { enabled: boolean; ratio: number; maxTokens: number };
@@ -122,7 +126,7 @@ Use this EXACT format:
 - [Any data, examples, or references needed to continue]
 - [Or "(none)" if not applicable]
 
-Keep each section concise. Preserve exact file paths, function names, and error messages.${focus}`;
+Keep each section concise. Preserve exact file paths, function names, and error messages, and when things happened where that matters.${focus}`;
 }
 
 /** What one follow-up cost, for the usage ledger. */
@@ -135,12 +139,17 @@ export class FollowUpCompaction {
 	readonly #retry: () => { baseDelayMs: number; maxAgentDelayMs?: number };
 	readonly #stream: () => SimpleStreamOptions;
 	readonly #now: () => number;
+	readonly #timeZone: () => string;
 
-	/** `retry` and `stream` as the harness settings have them: the follow-up goes out as the conversation's requests do. */
-	constructor(options: { retry: () => { baseDelayMs: number; maxAgentDelayMs?: number }; stream?: () => SimpleStreamOptions; now?: () => number }) {
+	/**
+	 * `retry` and `stream` as the harness settings have them, and `timeZone` as the generation's time hook reads it: the
+	 * follow-up goes out as the conversation's requests do.
+	 */
+	constructor(options: { retry: () => { baseDelayMs: number; maxAgentDelayMs?: number }; stream?: () => SimpleStreamOptions; now?: () => number; timeZone?: () => string }) {
 		this.#retry = options.retry;
 		this.#stream = options.stream ?? (() => ({}));
 		this.#now = options.now ?? Date.now;
+		this.#timeZone = options.timeZone ?? systemTimeZone;
 	}
 
 	attach(harness: Harness): void {
@@ -197,7 +206,7 @@ export class FollowUpCompaction {
 		const provider = await harness.snapshot(ProviderDoc, id, context);
 		if (ref === undefined || model === undefined || provider === undefined) return undefined;
 		const view = await conversation.context(context);
-		const messages = answered(view.messages);
+		const messages = withTimes(answered(view.messages), this.#timeZone());
 		const kept = describeKept(view, firstKept);
 		if (messages.length === 0 || kept === undefined) return undefined;
 

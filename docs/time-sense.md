@@ -1,6 +1,7 @@
 # A sense of time
 
-Status: design, not built. Research and a first proposal for discussion. Nothing here is decided.
+Status: the model reads time (below, "What the model reads"): built. Commands that yield and a job tool (the
+proposal at the end): a design, not decided.
 
 Agents waste wall-clock time in a way a person wouldn't. They run a command that blocks the run for half an hour. They
 give it a timeout that has nothing to do with how long it should take ("1800"). They `sleep` for minutes and only then
@@ -123,6 +124,42 @@ default.
 - **A short default foreground timeout** (2 min), as a penalty for guessing wrong: it kills work, and the model then
   retries with a bigger number.
 
+## What the model reads
+
+Facts at the moment they matter, in the request, where a rule in the prompt is far away. src/time.ts writes them into
+each request as it is sent (durable's `beforeRequest`), from what the messages already hold; nothing is stored, and the
+transcript, the clients and the history tools are as before.
+
+```
+<time>Sat 2026-11-28 17:45 GMT+8, 3h 5m after the previous message</time>
+...
+<harness>
+[info] Took 9m 12s, CPU 21s.
+</harness>
+```
+
+- **When a user message arrived**: its `timestamp`, when it entered the conversation, in the server's time zone
+  (Settings; the machine's until a client names one), with the weekday and year: the model does not know the date
+  otherwise. Ten minutes or more after the user's previous message, also how long after: how long the user waited, a
+  build started then has long ended. A subagent's report gets the time, but the gap is from the user's own message; a
+  compaction's summary gets neither.
+- **How long a tool call took**, from a second on: durable's `durationMs`, the call's whole span, a restart's downtime
+  included. In the result's `<harness>` block, with durable's diagnostics.
+- **A command's CPU time**: what its processes used, beside how long it took, so a command that only waited shows
+  as one. tau runs commands through its own shell (src/commands.ts), which runs the real one as its child and, once
+  it exits, writes `times` for it to a file the call names; the bash tool's `afterTool` keeps it in the result's
+  `details` (`cpuMs`). The child and every process it waited for in turn are counted, whatever the command does
+  (`exec`, traps of its own); what it leaves running in the background is not. A command killed with its process
+  group (a timeout, Stop, a restart) has no CPU time. The files live in the runtime directory, removed when read and
+  when the server starts.
+- **The prompt**: a short section of the preamble (src/host.ts) says what the two are and what wall time far above
+  CPU time means.
+
+The same messages always read the same, and a message reads the same whatever follows it, so the prompt cache holds.
+tau's compaction follow-up (src/compaction.ts) sends the conversation's request again and adds the same times, or it
+would not start with what the last step sent. When the times came in, every conversation missed the cache once, its
+older messages given times too; so does every change of the time zone.
+
 ## Proposal: commands yield instead of timing out
 
 1. **bash returns after 30 s, without killing the command.** A command still running at 30 s keeps going in its own
@@ -141,8 +178,7 @@ default.
 3. **Ending the turn instead of waiting.** The agent can end its turn with a job running. When the job ends, its
    result comes back the way a subagent's report does (src/subagent.ts) and wakes the chat. tau's cache warming
    (docs/cache.md) keeps the cache, so the agent doesn't need `sleep 280` for it.
-4. **Every tool result says how long it took**, `took 14m 3s`: about ten tokens. It doesn't change the cache, since a
-   result never changes once written.
+4. **Every tool result says how long it took**: built (above).
 5. **`sleep` of 60 s or more in a command is refused**, with a pointer to `job wait`. The rule arrives at the moment it
    is broken, where it is hardest to forget. The threshold is a setting.
 

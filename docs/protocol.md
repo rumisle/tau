@@ -54,7 +54,7 @@ socket, so a client must not send one (content limits below are far under it).
 ## Methods
 
 ### `hello`
-`{ protocol: 1 }` -> `{ protocol: 1, serverId: string, defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming: string, compaction: { enabled: boolean, ratio: number, maxTokens: number }, hostname: string, piRevision: string, uptime: number, apns: boolean, maxFileBytes: number }`
+`{ protocol: 1 }` -> `{ protocol: 1, serverId: string, defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming: string, compaction: { enabled: boolean, ratio: number, maxTokens: number }, subagentDepth: number, timeZone: string | null, systemTimeZone: string, hostname: string, piRevision: string, uptime: number, apns: boolean, maxFileBytes: number }`
 
 Where a conversation runs is the server's: every chat starts in its user's home directory (`--cwd` for tests), and the agent goes where the work is. Clients do not pick a directory.
 `hostname` is the computer's name, `piRevision` the pi commit the server links, `uptime` seconds since it started.
@@ -111,7 +111,11 @@ From an app that cannot start an activity (in the background, for a notification
 device's activity, or starts one with its push-to-start token.
 
 ### `settings.configure`
-`{ defaultModel?: ModelRef, defaultThinkingLevel?: string, cacheWarming?: "off" | "streaming" | "idle", compaction?: { enabled?: boolean, ratio?: number, maxTokens?: number }, subagentDepth?: number }` -> `{ defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming, compaction, subagentDepth }`
+`{ defaultModel?: ModelRef, defaultThinkingLevel?: string, cacheWarming?: "off" | "streaming" | "idle", compaction?: { enabled?: boolean, ratio?: number, maxTokens?: number }, subagentDepth?: number, timeZone?: string | null }` -> `{ defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming, compaction, subagentDepth, timeZone, systemTimeZone }`
+
+`timeZone` is the zone the model reads times in (docs/time-sense.md), an IANA name (`Asia/Shanghai`); `null` or `""`
+goes back to the machine's, `systemTimeZone`, which is the zone while `timeZone` is `null`. An unknown name is
+refused. A change rewrites the times of every conversation's requests, so each misses the prompt cache once.
 
 `subagentDepth` is how many levels of subagents a chat may have below it (1 to 5, default 2; `hello` gives it too): a
 subagent at the last level has no subagent tool. It applies to subagents started after the change.
