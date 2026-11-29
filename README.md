@@ -59,6 +59,11 @@ scripts/web/test.sh     # static checks, unit tests, end-to-end tests
 scripts/web/build.sh    # web/dist, which the server serves from a checkout
 ```
 
+## Rex
+
+With [Rex](https://www.superlogical.com/rex) installed, `--rex` in `~/.config/tau/flags` makes tau's port a Rex server
+too: a Rex client reaches it at `http://<host>:7878/rex/<token>` (docs/rex.md).
+
 ## Notifications
 
 TestFlight build: ask for a relay token, then add to `~/.config/tau/flags`:

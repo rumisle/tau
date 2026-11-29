@@ -15,6 +15,8 @@
 //   keys' usage: src/external-providers.ts, docs/deploy.md; one that fails to load is skipped, the server starts)
 //   [--check-providers] (loads each --provider as a start does, prints what it got or why not, and exits: 3 when one
 //   is skipped; `tau status` asks it)
+//   [--rex [--rex-socket path]] (a Rex server on this port, at /rex/<token>/: its requests go to the account's own
+//   Rex server, $XDG_RUNTIME_DIR/rex/server.sock, or to --rex-socket's; src/rex-proxy.ts, docs/rex.md)
 // Clients must give the server's token (`Authorization: Bearer <token>`) when it has one: TAU_TOKEN, or else the
 // --token-file's (by convention ~/.config/tau/token), which must be readable by its owner only. Without one the server
 // listens on loopback only, unless --no-auth: anyone who reaches it can run commands as this user.
@@ -63,6 +65,8 @@ const { values } = parseArgs({
 		web: { type: "string" },
 		"web-dev": { type: "string" },
 		"no-web": { type: "boolean", default: false },
+		rex: { type: "boolean", default: false },
+		"rex-socket": { type: "string" },
 		version: { type: "boolean", default: false },
 	},
 });
@@ -135,9 +139,11 @@ if (host.models.getModel(model.provider, model.modelId) === undefined) {
 }
 const apns = openApns() ?? openRelay();
 const web = openWeb();
+const rexSocket = rexSocketPath();
 const server = await serve(host, {
 	...(apns === undefined ? {} : { apns }),
 	...(web === undefined ? {} : { web }),
+	...(rexSocket === undefined ? {} : { rexSocket }),
 	host: values.host,
 	port: Number(values.port),
 	...(token === undefined ? {} : { token }),
@@ -149,6 +155,11 @@ console.log(`  cwd      ${host.cwd}`);
 console.log(`  server   ${host.serverId}`);
 console.log(`  apns     ${apns === undefined ? "none" : apns instanceof PushRelay ? `relay ${apns.url}` : `key ${apns.keyId}, team ${apns.teamId}`}`);
 console.log(`  web      ${web === undefined ? "none" : web.dir}`);
+if (rexSocket !== undefined) {
+	// The address carries the token, which stays out of the log (docs/rex.md).
+	const state = existsSync(rexSocket) ? "" : " (not there yet: Rex's requests get 502 until it is)";
+	console.log(`  rex      /rex/${token === undefined ? "" : "<token>/"} -> ${rexSocket}${state}`);
+}
 console.log(`  auth     ${token === undefined ? "none" : process.env.TAU_TOKEN ? "token (TAU_TOKEN)" : `token (${values["token-file"]})`} (accounts: ${accounts.path ?? "memory"})`);
 
 let stopping = false;
@@ -225,6 +236,16 @@ function readToken(): string | undefined {
 		process.exit(1);
 	}
 	return value;
+}
+
+/** The Rex server's socket when --rex or --rex-socket asks for Rex on this port. */
+function rexSocketPath(): string | undefined {
+	const given = values["rex-socket"];
+	if (given !== undefined) return given.startsWith("~/") ? join(homedir(), given.slice(2)) : resolve(given);
+	if (!values.rex) return undefined;
+	// The account's personal Rex server, where rex.socket and `rex server install` put it
+	const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? 0}`;
+	return join(runtime, "rex", "server.sock");
 }
 
 function isLoopback(host: string): boolean {

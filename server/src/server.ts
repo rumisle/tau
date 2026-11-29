@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
 import { Connection } from "./connection.ts";
 import { Dialogs } from "./dialogs.ts";
@@ -10,6 +11,7 @@ import { handleFiles } from "./http-files.ts";
 import type { WebApp, WebDevProxy } from "./http-web.ts";
 import type { Host } from "./host.ts";
 import { Notifier, type PushSender } from "./notifier.ts";
+import { RexProxy, redactRexKey } from "./rex-proxy.ts";
 import { Search } from "./search/service.ts";
 import { Titler } from "./titles.ts";
 
@@ -25,6 +27,8 @@ export type ServerOptions = {
 	web?: WebApp | WebDevProxy;
 	/** Apple's push service, with the account's key (src/apns.ts); without it, no pushes. */
 	apns?: PushSender;
+	/** A Rex server's Unix socket, reached at /rex/<token>/ on this port (src/rex-proxy.ts, docs/rex.md). */
+	rexSocket?: string;
 	/** For tests: how long an activity whose chats are all done stays (half an hour). */
 	activityDoneLifetimeMs?: number;
 	/** For tests: how long a socket may stay silent (IDLE_TIMEOUT_MS). */
@@ -59,6 +63,7 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 	host.files.referenced = (id) => search.referencesFile(id);
 	void host.files.sweep().catch(() => {});
 	const connections = new Set<Connection>();
+	const rex = options.rexSocket === undefined ? undefined : new RexProxy(options.rexSocket, options.token);
 	// HTTP for files (src/http-files.ts) behind the same token, `/auth` to ask whether a token is taken (204 or 401),
 	// and the web app (src/http-web.ts) without one; the WebSocket upgrades on the same port.
 	// Anyone who reaches the port may send anything: nothing a request carries may throw out of here, where it would
@@ -68,6 +73,8 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 			const url = requestUrl(request);
 			if (url === undefined) return fail(request, response, 400, "bad_request", "The request's path cannot be read");
 			const path = url.pathname;
+			// Rex's, with the token in its path (src/rex-proxy.ts); without Rex, /rex is the web app's like any path.
+			if (rex !== undefined && RexProxy.owns(path)) return rex.request(request, response);
 			const isApi = path === "/auth" || path === "/files" || path.startsWith("/files/");
 			if (!isApi && options.web?.handle(request, response)) return;
 			// The web app served by another tau server reaches this one's API too (docs/web.md "Several servers"):
@@ -88,23 +95,27 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 	http.requestTimeout = 0;
 	http.timeout = 5 * 60 * 1000;
 	const wss = new WebSocketServer({
-		server: http,
+		// Handshakes come through the upgrade handler below, which sends Rex's on to Rex (src/rex-proxy.ts).
+		noServer: true,
 		// Streamed chunks are a few hundred bytes, most of it the same path each time, which the context the socket
 		// keeps compresses to a few bytes: compress them too (docs/network.md).
 		perMessageDeflate: { threshold: 64 },
 		// Above the content limits of conversation.submit, so too much content is refused with `too_large` instead
 		// of closing the socket, which the client would take for a network failure and retry forever.
 		maxPayload: 96 * 1024 * 1024,
-		verifyClient: ({ req }: { req: IncomingMessage }) => {
-			try {
-				return authorized(req, options.token);
-			} catch (error) {
-				console.error(`refused a WebSocket on a failure: ${error instanceof Error ? error.stack : String(error)}`);
-				return false;
-			}
-		},
 		// A browser's socket offers `tau.v1` beside its token, and must be answered with one it offered.
 		handleProtocols: (protocols) => (protocols.has(PROTOCOL) ? PROTOCOL : false),
+	});
+	http.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+		try {
+			const url = requestUrl(request);
+			if (rex !== undefined && url !== undefined && RexProxy.owns(url.pathname)) return rex.upgrade(request, socket, head);
+			if (!authorized(request, options.token)) return refuseUpgrade(socket, 401, "Unauthorized");
+			wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
+		} catch (error) {
+			console.error(`refused a WebSocket on a failure: ${error instanceof Error ? error.stack : String(error)}`);
+			refuseUpgrade(socket, 500, "Internal Server Error");
+		}
 	});
 	wss.on("connection", (socket, request) => {
 		const connection = new Connection(host, dialogs, socket, notifier, search);
@@ -141,6 +152,7 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 		notifier,
 		close: async () => {
 			for (const client of wss.clients) client.terminate();
+			rex?.close();
 			await Promise.allSettled([...connections].map((connection) => connection.close()));
 			dialogs.close();
 			titler.close();
@@ -194,8 +206,17 @@ function fail(request: IncomingMessage, response: ServerResponse, status: number
 	request.resume();
 }
 
+/** A handshake refused before it became a WebSocket, as ws refuses one. */
+function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
+	socket.on("error", () => socket.destroy());
+	if (!socket.writable) return void socket.destroy();
+	socket.once("finish", () => socket.destroy());
+	socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${reason.length}\r\n\r\n${reason}`);
+}
+
 function failed(request: IncomingMessage, response: ServerResponse, error: unknown): void {
-	console.error(`${request.method} ${request.url} failed: ${error instanceof Error ? error.stack : String(error)}`);
+	// Rex's key is the server's token (src/rex-proxy.ts): never in a log.
+	console.error(`${request.method} ${redactRexKey(request.url)} failed: ${error instanceof Error ? error.stack : String(error)}`);
 	fail(request, response, 500, "internal", "The server failed");
 }
 

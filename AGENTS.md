@@ -15,7 +15,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | Path | What |
 |---|---|
 | `ios/` | The iOS app: Telegram-iOS's own UI code (themes, context menus, attachment menu) around ported chat screens (see ios/README.md) |
-| `server/` | The server: `src/host.ts` (Harness setup), `src/connection.ts` (protocol), `src/dialogs.ts` (chat list), `src/subagent.ts` (the subagent tool), `src/titles.ts` (automatic titles) |
+| `server/` | The server: `src/host.ts` (Harness setup), `src/connection.ts` (protocol), `src/rex-proxy.ts` (Rex on its port), `src/dialogs.ts` (chat list), `src/subagent.ts` (the subagent tool), `src/titles.ts` (automatic titles) |
 | `client/` | The protocol client in TypeScript, no Node or DOM: the connection, a conversation's replica (cache, holes, ops), the chat list by version; the state machine the iOS app implements, shared by the web app and the server's tests |
 | `server/src/client.ts` | That client on Node's `ws`, for the tests and the CLI |
 | `web/` | The web client: Telegram Web A at the commit in `web/UPSTREAM`, edited only at `tau:` marks; tau's own code in `web/src/tau`, its end-to-end tests in `web/e2e` (docs/web.md) |
@@ -45,6 +45,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `docs/skills.md` | Skills: `.agents/skills` in the system prompt, as a section durable updates with a delta |
 | `docs/media.md` | Images by reference: a photo or a tool's image laid out from its size, fetched when shown |
 | `docs/files.md` | Files: kept beside the database, named to the model by path, sent back with `send_file`, shown as Telegram's documents |
+| `docs/rex.md` | Rex on tau's port (`--rex`): a Rex client reaches the account's Rex server at `/rex/<token>/`, piped byte for byte; why the token is in the path |
 | `docs/search.md` | Search: the index each server keeps as entries are written (`server/src/search`), matching and ranking, and the benchmark |
 | `docs/history.md` | history_search and history_read: an agent searches and reads the server's chats by tau link, its own past compaction, its subagents', its owner's; tool calls and output in the index; the cards |
 | `docs/later.md` | Laters (design, not built): something a conversation puts off, picked up on its own thread when its time comes, a short card in the original |
