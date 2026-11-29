@@ -94,6 +94,15 @@ Without the key nothing updates an activity after the half minute iOS gives the 
 counting (iOS 18), but a finish is not seen until the app opens again; the activity says so once it is stale ("Open
 tau for the latest"), two minutes after the last update.
 
+## One card per server
+
+- A stale activity is still the app's: back in tau it is updated, which ends its staleness. Replaced instead, it was
+  left on the lock screen saying "working" for hours after its chats had finished, its replacement beside it, one more
+  each time tau came back.
+- An activity the app starts ends every other of its server's (one its server started, one left from before).
+- An activity the system ends (iOS ends one eight hours after it started) leaves the lock screen at once; ended, it
+  would stay up to four more hours saying what it last said.
+
 ## Not done
 
 A step for each chat needs its live state, which the app has only for chats it has open; rows show "Working" or the

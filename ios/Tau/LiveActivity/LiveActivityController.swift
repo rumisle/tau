@@ -83,7 +83,7 @@ final class LiveActivityController {
 
     /// Takes an activity this process did not start: its rows, and its updates from then on.
     private func adopt(_ activity: Activity<TauActivityAttributes>) {
-        guard activity.activityState == .active, LiveActivityController.isEnabled, let first = activity.content.state.chats.first else {
+        guard isLive(activity), LiveActivityController.isEnabled, let first = activity.content.state.chats.first else {
             Task {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
@@ -124,6 +124,13 @@ final class LiveActivityController {
             for await state in activity.activityStateUpdates {
                 guard let self, state == .ended || state == .dismissed else {
                     continue
+                }
+                // Ended by the system (eight hours on) or by a push, an ended activity stays on the lock screen up to
+                // four hours, saying what it last said: gone at once, as the app ends its own.
+                if state == .ended {
+                    Task {
+                        await activity.end(nil, dismissalPolicy: .immediate)
+                    }
                 }
                 self.observed.remove(activity.id)
                 guard self.activities[slot]?.id == activity.id else {
@@ -291,7 +298,7 @@ final class LiveActivityController {
             // Kept up to date by its server, it is not stale while it works.
             let content = ActivityContent(state: state, staleDate: working && !pushes ? now.addingTimeInterval(LiveActivityController.staleAfter) : nil)
             let active = UIApplication.shared.applicationState == .active
-            if let activity = self.activities[slot], activity.activityState == .active {
+            if let activity = self.activities[slot], isLive(activity) {
                 var alert: AlertConfiguration?
                 // Its server's update carries the alert while tau is away: not twice.
                 if let finished, finishedHere, !active, !pushes {
@@ -308,6 +315,7 @@ final class LiveActivityController {
                 if let activity = try? Activity.request(attributes: TauActivityAttributes(serverId: serverId), content: content, pushType: canPush ? .token : nil) {
                     self.activities[slot] = activity
                     self.observe(activity, slot: slot)
+                    self.endOthers(of: slot, keeping: activity.id)
                 }
             } else if !active, !self.startRequested.contains(slot), let server = self.serverStore(slot), server.canPush {
                 // Away (a notification's reply): only the server can start one.
@@ -383,6 +391,18 @@ final class LiveActivityController {
         self.sync(slot)
     }
 
+    /// One activity per server: any other of the slot's (one its server started, one left from before) goes.
+    private func endOthers(of slot: Int, keeping id: String) {
+        for activity in Activity<TauActivityAttributes>.activities where activity.id != id {
+            guard let first = activity.content.state.chats.first, self.slot(of: first.id) == slot else {
+                continue
+            }
+            Task {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
     private func endAll() {
         for slot in Set(self.activities.keys).union(self.lastStates.keys) {
             self.end(slot)
@@ -430,4 +450,11 @@ private func workedText(_ seconds: TimeInterval) -> String {
         return "\(minutes) min"
     }
     return "\(minutes / 60) h \(minutes % 60) min"
+}
+
+/// Whether an activity still shows what the app tells it: active, or stale (no update for a while, which the next update
+/// ends). A stale one is updated, not replaced: replaced, it was left on the lock screen, saying "working" for hours
+/// after the chat had finished, with its replacement beside it.
+private func isLive(_ activity: Activity<TauActivityAttributes>) -> Bool {
+    return activity.activityState == .active || activity.activityState == .stale
 }
