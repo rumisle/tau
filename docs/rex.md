@@ -23,7 +23,8 @@ starts the server on the first connection, the proxy's included. Until then Rex'
 
 Rex identifies callers only by how they connect (a Unix socket's user, an SSH login, a tailnet identity), and its
 clients send no credentials over HTTP: no header, and they refuse a password in the URL. They do keep a path in the
-server address, `/rex/<token>/api/control`, so the path carries the key. It is tau's own token: anything either one
+server address, `/rex/<token>/api/control`, so the path carries the key. The CLI and the iOS app (November 2026)
+both keep it, for the control connection and the terminal's data connections. It is tau's own token: anything either one
 reaches can read the other's key (a Rex terminal reads `~/.config/tau/token`, an agent reads anything), so a second
 key would only be a second thing to change.
 
@@ -53,4 +54,3 @@ The tests (`server/test/rex.test.ts`) run against a stand-in Rex on a temporary 
 - Rex's own authentication, which its documentation says is planned (with SSH keys). When it comes, the token in the
   path can go.
 - `tau setup` does not add `--rex`: put it in `~/.config/tau/flags`.
-- Rex's iOS app with a path in the address: the CLI keeps it; the app is to be tried.
