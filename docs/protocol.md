@@ -241,7 +241,8 @@ stopped one, or one a new context ended, sends nothing. Reports and notes are su
 "keep"`: the parent's Stop leaves one that waits in its queue there (`pi.inbox`), starting no run, and the parent's
 next run reads it; the apps show it in the queue as the subagent's answer, without Edit, and do not put it back in the
 field on Stop. Delete (`submission.abort`) still withdraws it. A spawn may start from a copy of the parent (`fork: true`, the
-transcript up to the request) and on another model or effort (`model: "provider/id"`, `thinking`). The call's details
+transcript up to the request) and on another model or effort (`model: "provider/id"`, `thinking`); a send may switch
+them, with a message or alone, from the subagent's next request, even in the middle of a run. The call's details
 (`pi.live.tools[i].details` while it runs, the `pi.tool-result` entry's `details` after) say which:
 `{ name, conversationId, action, model?, thinking?, fork? }`. Subscribe to the conversation like any other to show the
 subagent's own transcript.

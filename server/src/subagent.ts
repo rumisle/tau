@@ -14,6 +14,7 @@ import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { type AssistantMessage, clampThinkingLevel, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
+	AgentDoc,
 	AssistantEntry,
 	type ConversationId,
 	configure,
@@ -413,14 +414,16 @@ const subagentTool = defineTool({
 		"steering it), stop (name: stops its current work), status (name, or every subagent without one). Use subagents " +
 		"for independent investigations that would fill this conversation with tool output; start several to work in " +
 		"parallel. A spawn can take fork: true to start from a copy of this conversation, for work that needs what was " +
-		"said so far; model (provider/id) and thinking to run on another model or effort, such as a fast one for search.",
+		"said so far; model (provider/id) and thinking to run on another model or effort, such as a fast one for search. " +
+		"A send can take them too, with or without a message: the subagent switches from its next request, and the new " +
+		"model reads its whole conversation once without the prompt cache.",
 	parameters: obj({
 		action: union([lit("spawn"), lit("send"), lit("stop"), lit("status")]),
 		name: opt(str({ description: "A short name, such as reader or tests" })),
 		message: opt(str({ description: "The task for spawn, or the message for send" })),
 		followUp: opt(bool()),
 		fork: opt(bool({ description: "spawn: start from a copy of this conversation instead of empty" })),
-		model: opt(str({ description: 'spawn: provider/id of the model to run on; yours when omitted. The ones available: models.getAvailableOfType("chat") in code mode' })),
+		model: opt(str({ description: 'spawn or send: provider/id of the model to run on; on spawn, yours when omitted. The ones available: models.getAvailableOfType("chat") in code mode' })),
 		thinking: opt(union(THINKING_LEVELS.map((level) => lit(level)))),
 	}, { open: true }),
 	// A call cut off by a crash is not run again: a repeated stop could stop newer work. The model sees the call was
@@ -463,7 +466,11 @@ const subagentTool = defineTool({
 				const found = Object.hasOwn(registry.agents, each) ? registry.agents[each] : undefined;
 				if (found === undefined) continue;
 				const busy = (await api.snapshot(LiveDoc, found.conversationId, callContext))?.run !== undefined;
-				lines.push(`${each}: ${busy ? "working" : "idle"}`);
+				// What it runs on, so that a switch (send with model or thinking) knows what it switches from.
+				const runsOn = await api.snapshot(AgentDoc, found.conversationId, callContext);
+				const parts = [busy ? "working" : "idle", runsOn?.model === undefined ? "the server's default model" : `${runsOn.model.provider}/${runsOn.model.modelId}`];
+				if (runsOn?.thinkingLevel !== undefined) parts.push(`thinking ${runsOn.thinkingLevel}`);
+				lines.push(`${each}: ${parts.join(", ")}`);
 			}
 			return reply(lines.length === 0 ? "No subagents." : lines.join("\n"));
 		}
@@ -476,25 +483,36 @@ const subagentTool = defineTool({
 			if (nested) await api.commit((tx) => show(tx, agent!.conversationId), callContext);
 			return reply(`Stopped ${name}.`, agent!.conversationId);
 		}
-		if (message === undefined || message.trim() === "") return reply(`${action} needs a message.`);
-		const text = message;
+		// A send that only switches the model or effort needs no message.
+		const switching = args.model !== undefined || args.thinking !== undefined;
+		const hasMessage = message !== undefined && message.trim() !== "";
+		if (!hasMessage && !(action === "send" && switching)) return reply(`${action} needs a message.`);
 
-		// Another model or effort: one the server has credentials for, at a level it has (pi's clampThinkingLevel).
-		if (action === "spawn" && (args.model !== undefined || args.thinking !== undefined)) {
+		// Another model or effort: one the server has credentials for, at a level it has (pi's clampThinkingLevel). A
+		// spawn starts as a copy of this agent, a send changes the subagent's: what is not given stays theirs, and their
+		// thinking level is fitted to a new model, as the app's model picker fits it.
+		if (switching) {
+			const current = action === "send" ? ((await api.snapshot(AgentDoc, agent!.conversationId, callContext)) ?? {}) : await api.agent(callContext);
 			const available = await api.models.getAvailable();
 			let found = available.find((each) => args.model === undefined || `${each.provider}/${each.id}` === args.model || each.id === args.model);
 			if (args.model === undefined) {
-				const own = (await api.agent(callContext)).model;
-				found = own === undefined ? undefined : api.models.getModel(own.provider, own.modelId);
+				found = current.model === undefined ? undefined : api.models.getModel(current.model.provider, current.model.modelId);
 			} else if (found === undefined) {
 				const names = available.slice(0, 40).map((each) => `${each.provider}/${each.id}`);
 				return reply(`No model ${args.model}. Available: ${names.join(", ")}.`);
 			}
 			if (found !== undefined && args.model !== undefined) model = { provider: found.provider, modelId: found.id };
-			if (args.thinking !== undefined) thinkingLevel = found === undefined ? args.thinking : clampThinkingLevel(found, args.thinking);
+			const asked = args.thinking ?? current.thinkingLevel ?? "off";
+			const fitted = found === undefined ? asked : clampThinkingLevel(found, asked);
+			if (args.thinking !== undefined || fitted !== asked) thinkingLevel = fitted;
 		}
+		const change = {
+			...(model === undefined ? {} : { model }),
+			...(thinkingLevel === undefined ? {} : { thinkingLevel: thinkingLevel === "off" ? null : thinkingLevel }),
+		};
+		const runsOn = [model === undefined ? undefined : `${model.provider}/${model.modelId}`, thinkingLevel === undefined ? undefined : `thinking ${thinkingLevel}`].filter((each) => each !== undefined).join(", ");
 
-		type Created = { error: string } | { conversationId: ConversationId; reporter: boolean };
+		type Created = { error: string } | { conversationId: ConversationId; admit: boolean };
 		const created = await api.commit(async (tx): Promise<Created> => {
 			const state = await tx.doc(Subagents, api.conversationId);
 			// Tables are read before the first write.
@@ -510,18 +528,21 @@ const subagentTool = defineTool({
 				// Owned by a task of this conversation: it starts as a copy of this agent, and with fork, of its transcript.
 				const ownership = { kind: "task", taskId: anchor } as const;
 				const child = at === undefined ? await tx.createConversation({ ownership }) : await tx.forkConversation(api.conversationId, at, { ownership });
-				await configure(tx, child.id, {
-					...(await subagentAgent(tx, name, api.conversationId, depth + 1, at !== undefined)),
-					...(model === undefined ? {} : { model }),
-					...(thinkingLevel === undefined ? {} : { thinkingLevel: thinkingLevel === "off" ? null : thinkingLevel }),
-				});
-				(await tx.doc(MetaDoc, child.id)).title = `${name}: ${taskTitle(message)}`;
+				await configure(tx, child.id, { ...(await subagentAgent(tx, name, api.conversationId, depth + 1, at !== undefined)), ...change });
+				(await tx.doc(MetaDoc, child.id)).title = `${name}: ${taskTitle(message!)}`;
 				state.agents[name] = { conversationId: child.id, reported: [], ...(calledAt === undefined ? {} : { calledAt }) };
 				await lead(tx, api.conversationId, child.id, name);
-				return { conversationId: child.id, reporter: false };
+				return { conversationId: child.id, admit: true };
+			}
+			const conversationId = state.agents[name]!.conversationId;
+			// Before the message goes in, so that it runs on what the call switches to; after this commit's reads of tables.
+			const configureFirst = () => (switching ? configure(tx, conversationId, change) : Promise.resolve());
+			if (!hasMessage) {
+				await configureFirst();
+				await show(tx, conversationId);
+				return { conversationId, admit: false };
 			}
 			if (calledAt !== undefined) state.agents[name]!.calledAt = calledAt;
-			const conversationId = state.agents[name]!.conversationId;
 			// A subagent started before run-end reports, with a reporter still waiting on it: its messages go on through
 			// reporters, else it would report one answer twice. Without one, it reports its runs from now on.
 			const of = await tx.doc(SubagentOf, conversationId);
@@ -530,19 +551,22 @@ const subagentTool = defineTool({
 					const record = await tx.task(reporter);
 					const input = record?.input as ReporterInput | undefined;
 					if (input?.conversationId === conversationId && record!.state.status !== "terminal" && record!.state.status !== "completing") {
-						state.reporters[api.taskId] = await tx.createTask(Reporter, { name, conversationId, message, followUp: followUp === true }, { ownership: { kind: "conversation" }, background: true });
+						await configureFirst();
+						state.reporters[api.taskId] = await tx.createTask(Reporter, { name, conversationId, message: message!, followUp: followUp === true }, { ownership: { kind: "conversation" }, background: true });
 						await show(tx, conversationId);
-						return { conversationId, reporter: true };
+						return { conversationId, admit: false };
 					}
 				}
 				await lead(tx, api.conversationId, conversationId, name);
 			}
-			return { conversationId, reporter: false };
+			await configureFirst();
+			return { conversationId, admit: true };
 		}, callContext);
 		if ("error" in created) return reply(created.error);
 
 		const { conversationId } = created;
-		if (!created.reporter) {
+		const text = message!;
+		if (created.admit) {
 			// The message, admitted with what the call shows, under the call's request ID: a call cut off after it is not
 			// run again (replay: "unsafe").
 			const subagent = (await api.conversation(conversationId, callContext))!;
@@ -552,7 +576,8 @@ const subagentTool = defineTool({
 				await show(tx, conversationId);
 			}, callContext);
 		}
-		const result = action === "send" ? `Sent to ${name}.` : `Started ${name}. Its answer will arrive as a message.`;
+		const switched = runsOn === "" ? "" : ` It runs on ${runsOn} from its next request.`;
+		const result = !hasMessage ? `${name} runs on ${runsOn} from its next request.` : action === "send" ? `Sent to ${name}.${switched}` : `Started ${name}. Its answer will arrive as a message.`;
 		const current = (await api.snapshot(Subagents, api.conversationId, callContext))?.agents[name];
 		return reply(result, current?.conversationId);
 	},

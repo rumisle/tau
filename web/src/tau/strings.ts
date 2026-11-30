@@ -27,6 +27,7 @@ export const STRINGS = {
   CompactingStatus: 'compacting',
   ElapsedFor: 'for',
   Subagent: 'subagent',
+  SubagentSwitched: 'switched',
   Subagents: 'subagents',
   MenuSubagents: 'Subagents',
   AllModels: 'All Models…',

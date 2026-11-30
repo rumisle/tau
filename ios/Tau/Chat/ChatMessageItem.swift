@@ -2100,7 +2100,8 @@ final class ChatMessageItemNode: ListViewItemNode {
                 if let call = message.tool?.subagent {
                     let tool = message.tool!
                     let status = tool.status
-                    let working = status == .preparing || status == .pending || status == .running || tool.childBusy
+                    // A switch of model gives no work: the subagent working is not this card's.
+                    let working = status == .preparing || status == .pending || status == .running || (tool.childBusy && call.kind != .configure)
                     let accent = item.theme.accentColor
                     let cardWidth = contentWidth - freeTextInset * 2.0 + 8.0 - leftShift
                     let quoteInset: CGFloat = 6.0
@@ -2118,6 +2119,8 @@ final class ChatMessageItemNode: ListViewItemNode {
                         suffix = working ? "working" : status == .stopped ? "stopped" : (call.duration.map { "worked \(formatDuration($0))" } ?? "")
                     case .send:
                         suffix = "message"
+                    case .configure:
+                        suffix = "switched"
                     case .stop:
                         suffix = "stopped"
                     case .answer:
@@ -2133,7 +2136,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                     switch call.kind {
                     case .spawn, .send:
                         quoted = call.text
-                    case .answer, .failed, .stop:
+                    case .answer, .failed, .stop, .configure:
                         quoted = call.task ?? "Subagent"
                     }
                     let quoteLines = call.kind == .spawn ? (item.isExpanded ? 0 : 3) : (call.kind == .send ? 2 : 1)
@@ -2148,6 +2151,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                     var answerApply: ((InteractiveTextNode.ApplyArguments) -> InteractiveTextNode)?
                     var metaLayout: TextNodeLayout?
                     var metaApply: (() -> TextNode)?
+                    var metaText = ""
                     if call.kind == .answer || call.kind == .failed, !call.text.isEmpty {
                         var style = MarkdownStyle(fontSize: 15.0, textColor: call.kind == .failed ? theme.toolCardTextColor : theme.toolCardTitleColor, linkColor: theme.linkTextColor, accentColor: accent)
                         style.maxWidth = bodyWidth
@@ -2155,7 +2159,8 @@ final class ChatMessageItemNode: ListViewItemNode {
                         let (layout, apply) = makeSubagentAnswerLayout(InteractiveTextNodeLayoutArguments(attributedString: answer, maximumNumberOfLines: item.isExpanded ? 0 : 12, truncationType: .end, constrainedSize: CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)))
                         answerLayout = layout
                         answerApply = apply
-                    } else if call.kind == .spawn {
+                    } else if call.kind == .spawn || call.kind == .send || call.kind == .configure {
+                        // What it runs on: a spawn's, or what a message or a switch changed it to.
                         var parts: [String] = []
                         if let model = call.model {
                             parts.append(model.split(separator: "/").last.map(String.init) ?? model)
@@ -2166,8 +2171,9 @@ final class ChatMessageItemNode: ListViewItemNode {
                         if call.fork {
                             parts.append("forked from this chat")
                         }
+                        metaText = parts.joined(separator: ", ")
                         if !parts.isEmpty {
-                            let (layout, apply) = makeSubagentMetaLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: parts.joined(separator: ", "), font: Font.regular(13.0), textColor: theme.toolCardTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)))
+                            let (layout, apply) = makeSubagentMetaLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: metaText, font: Font.regular(13.0), textColor: theme.toolCardTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)))
                             metaLayout = layout
                             metaApply = apply
                         }
@@ -2203,7 +2209,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                         // Read as one: who and how it ended ("reader  failed"), then what it said.
                         self.isAccessibilityElement = true
                         self.accessibilityIdentifier = "subagentCard"
-                        self.accessibilityLabel = [header.string, call.kind == .answer || call.kind == .failed ? call.text : quoted].filter { !$0.isEmpty }.joined(separator: "\n")
+                        self.accessibilityLabel = [header.string, call.kind == .answer || call.kind == .failed ? call.text : quoted, metaText].filter { !$0.isEmpty }.joined(separator: "\n")
 
                         self.toolBackgroundNode.backgroundColor = theme.toolCardBackgroundColor
                         let cardFrame = CGRect(origin: CGPoint(x: params.leftInset + freeTextInset - 4.0 + leftShift, y: 0.0), size: cardSize)

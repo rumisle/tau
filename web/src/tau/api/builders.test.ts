@@ -126,6 +126,22 @@ describe('buildMessage', () => {
     expect(spawn({})).toMatchObject({ meta: undefined });
   });
 
+  it('shows a send that only switches a subagent\'s model as switched, under its task, and never as working', () => {
+    const arguments_ = { action: 'send', name: 'helper', model: 'dev/parrot', thinking: 'high' };
+    const card = (results?: Map<string, any>) => buildMessage(entry(4, 'pi.assistant', {
+      role: 'assistant',
+      stopReason: 'toolUse',
+      content: [{ type: 'toolCall', id: 's2', name: 'subagent', arguments: arguments_ }],
+    }), context(results, true))!.tau!.parts[0];
+    expect(card()).toMatchObject({ state: 'switched', isWorking: true, meta: 'parrot, thinking high' });
+    const result = {
+      details: { name: 'helper', conversationId: 9, action: 'send', model: 'dev/parrot', thinking: 'high' },
+    };
+    expect(card(new Map([['s2', result]]))).toMatchObject({
+      state: 'switched', isWorking: false, task: 'count to three', meta: 'parrot, thinking high',
+    });
+  });
+
   it('shows a subagent\'s report as its card, and leaves tool results and system entries out', () => {
     const report = buildMessage(entry(4, 'pi.user', {
       role: 'user', content: '<subagent name="helper" conversation="9" status="answered">Three.</subagent>',

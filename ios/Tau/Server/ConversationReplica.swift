@@ -405,10 +405,12 @@ enum TranscriptBuilder {
                     tool.startedAt = toolStart
                     if name == "subagent", var call = ToolSummary.subagent(arguments) {
                         call.startedAt = toolStart
-                        tool.subagent = call
                         if call.kind == .spawn {
                             subagentTasks[call.name] = call.text
+                        } else if call.kind == .configure {
+                            call.task = subagentTasks[call.name]
                         }
+                        tool.subagent = call
                         if call.kind == .spawn || call.kind == .send {
                             subagentCallRows[call.name] = rows.count
                         }
@@ -639,7 +641,7 @@ enum TranscriptBuilder {
                     guard let name = data.string("name") else {
                         continue
                     }
-                    let kind: SubagentCall.Kind
+                    var kind: SubagentCall.Kind
                     switch data.string("action") {
                     case "spawn":
                         kind = .spawn
@@ -648,9 +650,15 @@ enum TranscriptBuilder {
                     default:
                         kind = .stop
                     }
+                    if kind == .send, (data.string("message") ?? "").isEmpty, data.string("model") != nil || data.string("thinking") != nil {
+                        kind = .configure
+                    }
                     let at = data.double("at").map { Date(timeIntervalSince1970: $0 / 1000.0) } ?? rows.last?.date ?? Date()
                     var call = SubagentCall(kind: kind, name: name, text: data.string("message") ?? "", model: data.string("model"), thinking: data.string("thinking"), fork: data.bool("fork") ?? false)
                     call.startedAt = at
+                    if kind == .configure {
+                        call.task = subagentTasks[name]
+                    }
                     var arguments: JSONObject = ["action": data.string("action") ?? "stop", "name": name]
                     arguments["message"] = data.string("message")
                     var tool = ToolCallInfo(callId: data.string("callId") ?? "subagent-\(id)", name: "subagent", summary: ToolSummary.summary(name: "subagent", arguments: arguments), status: .done, output: nil, childConversationId: data.int("conversationId"))
@@ -1013,7 +1021,7 @@ enum ToolSummary {
             return nil
         }
         let message = arguments.string("message") ?? ""
-        let kind: SubagentCall.Kind
+        var kind: SubagentCall.Kind
         switch arguments.string("action") {
         case "send":
             kind = .send
@@ -1025,7 +1033,12 @@ enum ToolSummary {
             return nil
         }
         let fork = arguments.bool("fork") ?? (arguments.string("fork") == "true")
-        return SubagentCall(kind: kind, name: name, text: message, model: arguments.string("model"), thinking: arguments.string("thinking"), fork: fork)
+        let model = arguments.string("model")
+        let thinking = arguments.string("thinking")
+        if kind == .send, message.isEmpty, model != nil || thinking != nil {
+            kind = .configure
+        }
+        return SubagentCall(kind: kind, name: name, text: message, model: model, thinking: thinking, fork: fork)
     }
 
     static func summary(name: String, arguments: JSONObject) -> String {

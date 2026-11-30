@@ -1523,6 +1523,24 @@ final class SendingUITests: XCTestCase {
         self.shot("sub-2-answered")
     }
 
+    /// A send that only switches a subagent's model: a card that says so under its task, with what it runs on now, and
+    /// no spinner; the subagent's next answer is the new model's.
+    func testSubagentSwitch() {
+        self.launch(["-newChat", "YES"])
+        self.focusInput()
+        self.type("& scout: first look")
+        self.send()
+        self.app.waitForIdle()
+        self.type("!tool subagent action=send name=scout model=dev/parrot thinking=high")
+        self.send()
+        let card = self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'subagentCard' AND label BEGINSWITH 'scout  switched'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 20.0))
+        self.app.waitForIdle()
+        XCTAssertEqual(card.label, "scout  switched\nfirst look\nparrot, thinking high")
+        settle()
+        self.shot("subswitch-0-card")
+    }
+
     /// A subagent whose run fails: its note arrives as its card, which says it failed, not that it stopped.
     func testSubagentFailed() {
         self.launch(["-newChat", "YES"])

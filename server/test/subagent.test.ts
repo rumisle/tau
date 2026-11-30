@@ -60,6 +60,14 @@ async function started(client: TauClient, name: string, task: string): Promise<{
 	return { leader, child };
 }
 
+/** The text of each tool result in a conversation. */
+function toolResults(replica: ConversationReplica): string[] {
+	return replica
+		.ordered()
+		.filter((entry) => entry.kind === "pi.tool-result")
+		.map((entry) => ((entry.model as { content: { type: string; text?: string }[] }[])[0]!.content ?? []).map((part) => part.text ?? "").join(""));
+}
+
 async function send(client: TauClient, replica: ConversationReplica, content: string, requestId: string, whenBusy?: "steer" | "followUp"): Promise<void> {
 	await client.request("conversation.submit", { conversationId: replica.id, requestId, content, ...(whenBusy === undefined ? {} : { whenBusy }) });
 }
@@ -141,6 +149,43 @@ describe("subagent reports", () => {
 		await until(leader, () => reports(leader, "answered").length === 1 && idle(leader), 20_000);
 		assert.match(reports(leader)[0]!, /finished/);
 		await until(child, () => idle(child));
+	});
+
+	test("a send switches a subagent's model and effort, with or without a message, also while it works", async () => {
+		const { leader, child } = await started(client, "switcher", "first");
+		await until(leader, () => reports(leader, "answered").length === 1 && idle(leader) && idle(child));
+		const call = async (args: object, requestId: string) => {
+			const before = toolResults(leader).length;
+			await send(client, leader, `!tool subagent ${JSON.stringify(args)}`, requestId);
+			await until(leader, () => toolResults(leader).length > before && idle(leader));
+			return toolResults(leader).at(-1)!;
+		};
+		const answeredBy = () => (child.ordered().findLast((entry) => entry.kind === "pi.assistant")?.model as { model: string }[])[0]!.model;
+
+		// Without a message: nothing runs, the next request does on what it switched to.
+		assert.equal(await call({ action: "send", name: "switcher", model: "dev/parrot", thinking: "high" }, "switch-1"), "switcher runs on dev/parrot, thinking high from its next request.");
+		await settle();
+		assert.ok(idle(child));
+		assert.equal(reports(leader).length, 1);
+		assert.equal(await call({ action: "status" }, "status-1"), "switcher: idle, dev/parrot, thinking high");
+		await call({ action: "send", name: "switcher", message: "second" }, "send-2");
+		await until(leader, () => reports(leader, "answered").length === 2);
+		assert.match(reports(leader)[1]!, /as dev\/parrot, thinking high/);
+		await until(child, () => idle(child));
+
+		// While it works: its next request, after the command, runs on the new model.
+		await call({ action: "send", name: "switcher", message: "$ sleep 2 && echo slept" }, "send-3");
+		await until(child, () => !idle(child) && answeredBy() === "parrot" && child.ordered().at(-1)?.kind === "pi.assistant");
+		assert.match(await call({ action: "send", name: "switcher", model: "echo", thinking: "off" }, "switch-2"), /^switcher runs on dev\/echo, thinking off/);
+		await until(leader, () => reports(leader, "answered").length === 3, 20_000);
+		assert.match(reports(leader)[2]!, /slept/);
+		assert.equal(answeredBy(), "echo");
+		await until(child, () => idle(child));
+
+		// A model the server has no credentials for changes nothing.
+		assert.match(await call({ action: "send", name: "switcher", model: "nope/none" }, "switch-3"), /^No model nope\/none\. Available: /);
+		assert.equal(await call({ action: "send", name: "switcher" }, "switch-4"), "send needs a message.");
+		assert.equal(await call({ action: "status", name: "switcher" }, "status-2"), "switcher: idle, dev/echo");
 	});
 
 	test("the note says why in a few words, and nothing for a stop or a new context", () => {

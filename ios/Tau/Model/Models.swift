@@ -212,6 +212,8 @@ struct SubagentCall: Equatable {
     enum Kind: Equatable {
         case spawn
         case send
+        /// A send without a message, which only switches its model or effort.
+        case configure
         case stop
         /// Its answer, posted back to the conversation that started it.
         case answer

@@ -461,15 +461,23 @@ function buildToolPart(call: any, startedAt: number, result: any, context?: Mess
     }
     case 'subagent': {
       const childId = result?.details?.conversationId;
-      const isWorking = !result || (childId !== undefined && context?.isBusy(childId));
+      // A send without a message only switches its model or effort: no work of its own, and its quote is the task
+      const isSwitch = args.action === 'send' && !args.message
+        && (args.model !== undefined || args.thinking !== undefined);
+      const isWorking = !result || (!isSwitch && childId !== undefined && context?.isBusy(childId));
+      const task = isSwitch
+        ? (childId !== undefined && context?.subagentTask(childId)) || STRINGS.Subagent
+        : String(args.message ?? args.task ?? '');
       return {
         type: 'subagent',
         name: String(args.name ?? 'subagent'),
         conversationId: childId,
-        state: args.action === 'spawn' || !args.action ? (isWorking ? 'working' : '') : String(args.action),
+        state: isSwitch
+          ? STRINGS.SubagentSwitched
+          : args.action === 'spawn' || !args.action ? (isWorking ? 'working' : '') : String(args.action),
         isWorking,
         isFailed: result?.isError,
-        task: String(args.message ?? args.task ?? ''),
+        task,
         meta: subagentMeta({ ...args, ...result?.details }),
       };
     }
@@ -482,7 +490,7 @@ function buildToolPart(call: any, startedAt: number, result: any, context?: Mess
   }
 }
 
-/** What a spawn runs on (docs/protocol.md: `model`, `thinking`, `fork`), as iOS's card says it under the task */
+/** What a spawn runs on, or a send switched it to (docs/protocol.md: `model`, `thinking`, `fork`), as iOS's card says it under the task */
 function subagentMeta({ model, thinking, fork }: { model?: unknown; thinking?: unknown; fork?: unknown }) {
   const parts = [
     typeof model === 'string' ? model.split('/').pop() : undefined,
