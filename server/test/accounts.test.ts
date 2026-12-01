@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { AuthEvent, AuthPrompt, Credential, ProviderAuthInteraction } from "@earendil-works/pi-ai";
-import { Accounts, type AccountsState, shortProblem } from "../src/accounts.ts";
+import { Accounts, type AccountsState, identify, shortProblem } from "../src/accounts.ts";
 import { TauClient } from "../src/client.ts";
 import { PlanUsage } from "../src/plan-usage.ts";
 import { type Host, openHost } from "../src/host.ts";
@@ -301,6 +301,30 @@ describe("accounts: Claude's list of limits", () => {
 				{ id: "week-fable", label: "Fable", title: "Fable Weekly Limit", usedPercent: 4, seconds: 604_800 },
 			],
 		);
+	});
+});
+
+describe("accounts: a SuperGrok plan", () => {
+	const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+		const url = String(input);
+		assert.equal(new Headers(init?.headers).get("authorization"), "Bearer grok");
+		if (url === "https://cli-chat-proxy.grok.com/v1/billing?format=credits") {
+			assert.equal(new Headers(init?.headers).get("x-xai-token-auth"), "xai-grok-cli");
+			return Response.json({ config: { currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-12-01T07:38:14.003+00:00", end: "2026-12-08T07:38:14.003+00:00" }, creditUsagePercent: 12.5, isUnifiedBillingUser: true } });
+		}
+		if (url === "https://auth.x.ai/oauth2/userinfo") return Response.json({ sub: "1", email: "me@example.com" });
+		if (url === "https://cli-chat-proxy.grok.com/v1/settings") return Response.json({ subscription_tier_display: "SuperGrok", tips: [] });
+		return new Response("no", { status: 404 });
+	}) as typeof fetch;
+
+	test("the week's pool as the Grok CLI asks for it; who the account is and its plan", async () => {
+		const accounts = new Accounts();
+		const credential = { type: "oauth" as const, access: "grok", refresh: "r", expires: Date.now() + 3_600_000 };
+		const account = await accounts.add("xai", credential, {});
+		const usage = new PlanUsage({ accounts, models: {} as never, minAskMs: 0, fetch: fetchImpl, onChange: () => {} });
+		await usage.refresh(account.id);
+		assert.deepEqual(usage.of(account.id)?.windows, [{ id: "week", label: "Week", title: "Weekly Limit", usedPercent: 12.5, resetsAt: Date.parse("2026-12-08T07:38:14.003Z"), seconds: 604_800 }]);
+		assert.deepEqual(await identify("xai", credential, fetchImpl), { email: "me@example.com", plan: "SuperGrok" });
 	});
 });
 

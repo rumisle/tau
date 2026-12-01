@@ -124,6 +124,19 @@ const FETCHERS: Record<string, Fetcher> = {
 		const credits = body.credits?.unlimited ? "Unlimited credits" : body.credits?.has_credits ? `${body.credits.balance ?? "0"} credits` : undefined;
 		return { windows, ...(credits === undefined ? {} : { credits }) };
 	},
+	// A SuperGrok plan's one pool, the week from when the plan began, as the Grok CLI asks for it; the percent is left
+	// out while nothing is used
+	xai: async (credential, fetchImpl) => {
+		const body = (await getJson(fetchImpl, "https://cli-chat-proxy.grok.com/v1/billing?format=credits", {
+			authorization: `Bearer ${credential.access}`,
+			"x-xai-token-auth": "xai-grok-cli",
+		})) as { config?: { currentPeriod?: { type?: string; end?: string } | null; creditUsagePercent?: number } | null };
+		const period = body.config?.currentPeriod;
+		if (period?.type !== "USAGE_PERIOD_TYPE_WEEKLY") return { windows: [] };
+		const resetsAt = period.end ? Date.parse(period.end) : Number.NaN;
+		const usedPercent = Math.min(100, Math.max(0, body.config?.creditUsagePercent ?? 0));
+		return { windows: [{ id: "week", label: "Week", title: limitTitle(WEEK), usedPercent, ...(Number.isFinite(resetsAt) ? { resetsAt } : {}), seconds: WEEK }] };
+	},
 };
 
 /** Usage a provider tells an API key's holder: OpenCode Go's plan, Mistral's monthly budgets, OpenRouter's limits. */

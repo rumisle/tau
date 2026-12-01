@@ -609,7 +609,7 @@ export class AccountsService {
 }
 
 /** Who the account is, as its provider says: an email and a plan, when it says. */
-async function identify(provider: string, credential: Credential, fetchImpl: typeof fetch): Promise<{ email?: string; plan?: string }> {
+export async function identify(provider: string, credential: Credential, fetchImpl: typeof fetch): Promise<{ email?: string; plan?: string }> {
 	if (credential.type !== "oauth") return {};
 	if (provider === "anthropic") {
 		const response = await fetchImpl("https://api.anthropic.com/api/oauth/profile", {
@@ -629,6 +629,20 @@ async function identify(provider: string, credential: Credential, fetchImpl: typ
 		const email = (claims["https://api.openai.com/profile"] as { email?: string } | undefined)?.email;
 		const plan = (claims["https://api.openai.com/auth"] as { chatgpt_plan_type?: string } | undefined)?.chatgpt_plan_type;
 		return { ...(email === undefined ? {} : { email }), ...planName(plan) };
+	}
+	if (provider === "xai") {
+		// The email from the OpenID userinfo; the plan's name ("SuperGrok") from the Grok CLI's settings
+		const ask = async (url: string, headers: Record<string, string> = {}): Promise<Record<string, unknown>> => {
+			const response = await fetchImpl(url, { headers: { authorization: `Bearer ${(credential as OAuthCredential).access}`, accept: "application/json", ...headers }, signal: AbortSignal.timeout(15_000) });
+			return response.ok ? ((await response.json()) as Record<string, unknown>) : {};
+		};
+		const [user, settings] = await Promise.all([
+			ask("https://auth.x.ai/oauth2/userinfo").catch(() => ({}) as Record<string, unknown>),
+			ask("https://cli-chat-proxy.grok.com/v1/settings", { "x-xai-token-auth": "xai-grok-cli" }).catch(() => ({}) as Record<string, unknown>),
+		]);
+		const email = typeof user.email === "string" ? user.email : undefined;
+		const plan = typeof settings.subscription_tier_display === "string" && settings.subscription_tier_display !== "" ? settings.subscription_tier_display : undefined;
+		return { ...(email === undefined ? {} : { email }), ...(plan === undefined ? {} : { plan }) };
 	}
 	if (provider === "github-copilot") {
 		const response = await fetchImpl("https://api.github.com/user", {
