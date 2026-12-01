@@ -102,12 +102,19 @@
   text-align: end;
 }
 
-// Spend without a limit: across the bar's and the percent's columns
+// Spend without a limit: its label next to its figure at the right, across the columns, which a limit's line sets
 .smallAmount {
-  grid-column: span 2;
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 0.375rem;
+  justify-content: flex-end;
+
+  font-size: 0.8125rem;
+}
+
+.amount {
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
-  text-align: end;
 }
 
 .small[data-level='ahead'] .percent {

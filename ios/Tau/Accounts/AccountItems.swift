@@ -341,10 +341,15 @@ final class AccountRowItemNode: SyncListItemNode {
         // The usage: each window a line of its label, a bar and its percentage, in columns shared by the lines.
         let small = Font.regular(theme.scaled(12.0))
         let numbers = Font.with(size: theme.scaled(12.0), design: .regular, weight: .medium, traits: [.monospacedNumbers])
-        let labelWidth = windows.map { ceil(NSAttributedString(string: $0.label, font: small, textColor: .black).size().width) }.max() ?? 0.0
-        let valueWidth = ceil(NSAttributedString(string: "100%", font: numbers, textColor: .black).size().width)
+        // A limit's line is in columns (label, bar, percent) shared by the limits' lines; spend without a limit is its
+        // label and figure side by side at the right, as wide as they are.
+        let textWidth = { (text: String, font: UIFont) -> CGFloat in ceil(NSAttributedString(string: text, font: font, textColor: .black).size().width) }
+        let limits = windows.filter { $0.usedPercent != nil }
+        let labelWidth = limits.map { textWidth($0.label, small) }.max() ?? 0.0
+        let valueWidth = textWidth("100%", numbers)
         let barWidth: CGFloat = 44.0
-        let usageWidth = windows.isEmpty ? 0.0 : labelWidth + 6.0 + barWidth + 6.0 + valueWidth
+        let amountsWidth = windows.filter { $0.usedPercent == nil }.map { textWidth($0.label, small) + 6.0 + textWidth(usageShortText($0), numbers) }.max() ?? 0.0
+        let usageWidth = max(limits.isEmpty ? 0.0 : labelWidth + 6.0 + barWidth + 6.0 + valueWidth, amountsWidth)
         while self.windowNodes.count < windows.count {
             let entry = (label: ImmediateTextNode(), bar: UsageBarNode(), value: ImmediateTextNode())
             self.addSubnode(entry.label)
@@ -353,15 +358,15 @@ final class AccountRowItemNode: SyncListItemNode {
             self.windowNodes.append(entry)
         }
 
-        let textWidth = right - contentLeft - (usageWidth > 0 ? usageWidth + 12.0 : 0.0)
+        let titleWidth = right - contentLeft - (usageWidth > 0 ? usageWidth + 12.0 : 0.0)
         self.titleNode.attributedText = NSAttributedString(string: item.title, font: Font.regular(theme.scaled(17.0)), textColor: theme.list.itemPrimaryTextColor)
         self.titleNode.maximumNumberOfLines = 1
         self.titleNode.truncationType = .end
-        let titleSize = self.titleNode.updateLayout(CGSize(width: textWidth, height: 40.0))
+        let titleSize = self.titleNode.updateLayout(CGSize(width: titleWidth, height: 40.0))
         self.subtitleNode.attributedText = accountSubtitleString(item.subtitle, inUse: item.inUse, font: Font.regular(theme.scaled(14.0)), color: item.isProblem ? colorRed : theme.list.itemSecondaryTextColor, accentColor: theme.list.itemAccentColor)
         self.subtitleNode.maximumNumberOfLines = 1
         self.subtitleNode.truncationType = .end
-        let subtitleSize = self.subtitleNode.updateLayout(CGSize(width: textWidth, height: 40.0))
+        let subtitleSize = self.subtitleNode.updateLayout(CGSize(width: titleWidth, height: 40.0))
         let height = max(11.0 + titleSize.height + 1.0 + subtitleSize.height + 11.0, iconSize + 20.0)
         let textTop = floor((height - titleSize.height - 1.0 - subtitleSize.height) / 2.0)
         self.titleNode.frame = CGRect(origin: CGPoint(x: contentLeft, y: textTop), size: titleSize)
@@ -384,10 +389,10 @@ final class AccountRowItemNode: SyncListItemNode {
             entry.label.attributedText = NSAttributedString(string: window.label, font: small, textColor: theme.list.itemSecondaryTextColor)
             entry.value.attributedText = NSAttributedString(string: usageShortText(window), font: numbers, textColor: level == .normal ? theme.list.itemSecondaryTextColor : usageColor(level, theme: theme))
             let labelSize = entry.label.updateLayout(CGSize(width: 80.0, height: 20.0))
-            // Spend without a limit: its figure across the bar's and the percent's room, no bar.
-            let valueSize = entry.value.updateLayout(CGSize(width: window.usedPercent == nil ? barWidth + 6.0 + valueWidth : 60.0, height: 20.0))
-            entry.label.frame = CGRect(origin: CGPoint(x: usageLeft, y: y), size: labelSize)
+            let valueSize = entry.value.updateLayout(CGSize(width: window.usedPercent == nil ? usageWidth : 60.0, height: 20.0))
             entry.value.frame = CGRect(origin: CGPoint(x: right - valueSize.width, y: y), size: valueSize)
+            // Spend without a limit: its label next to its figure, no bar.
+            entry.label.frame = CGRect(origin: CGPoint(x: window.usedPercent == nil ? right - valueSize.width - 6.0 - labelSize.width : usageLeft, y: y), size: labelSize)
             if let used = window.usedPercent {
                 let barX = usageLeft + labelWidth + 6.0
                 entry.bar.frame = CGRect(x: barX, y: y + floor((lineHeight - 4.0) / 2.0), width: barWidth, height: 4.0)

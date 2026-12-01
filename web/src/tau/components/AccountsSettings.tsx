@@ -254,9 +254,9 @@ function SmallWindow({ window, now }: { window: UsageWindow; now: number }) {
   // Spend without a limit: its figure where the bar and the percent would be
   if (window.usedPercent === undefined) {
     return (
-      <span className={styles.small} data-level={level}>
+      <span className={styles.smallAmount} data-level={level}>
         <span className={styles.label}>{window.label}</span>
-        <span className={styles.smallAmount}>{shortAmount(window.amount ?? '')}</span>
+        <span className={styles.amount}>{shortAmount(window.amount ?? '')}</span>
       </span>
     );
   }
