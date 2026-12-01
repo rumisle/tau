@@ -390,6 +390,31 @@ describe("accounts: a Mistral key's budgets", () => {
 	});
 });
 
+describe("accounts: a Moonshot key's balance", () => {
+	test("what is left, in yuan on the China platform and dollars on the global one; in debt, below zero", async () => {
+		const accounts = new Accounts();
+		const china = await accounts.add("moonshotai-cn", { type: "api_key", key: "sk-cn" }, {});
+		const global = await accounts.add("moonshotai", { type: "api_key", key: "sk-global" }, {});
+		const asked: string[] = [];
+		const usage = new PlanUsage({
+			accounts,
+			models: {} as never,
+			minAskMs: 0,
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				asked.push(`${String(input)} ${new Headers(init?.headers).get("authorization")}`);
+				const balance = String(input).includes(".cn/") ? 59.90591 : -3.2;
+				return Response.json({ code: 0, data: { available_balance: balance, voucher_balance: 0, cash_balance: balance }, scode: "0x0", status: true });
+			}) as typeof fetch,
+			onChange: () => {},
+		});
+		await usage.refresh(china.id);
+		await usage.refresh(global.id);
+		assert.deepEqual(asked, ["https://api.moonshot.cn/v1/users/me/balance Bearer sk-cn", "https://api.moonshot.ai/v1/users/me/balance Bearer sk-global"]);
+		assert.deepEqual(usage.of(china.id)?.windows, [{ id: "balance", label: "Balance", title: "Balance", amount: "¥59.91 left" }]);
+		assert.equal(usage.of(global.id)?.windows[0]?.amount, "-$3.20 left");
+	});
+});
+
 describe("accounts: an OpenRouter key's limits", () => {
 	test("the key's limit and the account's credits, with what is left of them", async () => {
 		const accounts = new Accounts();

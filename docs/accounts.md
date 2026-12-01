@@ -38,7 +38,9 @@ login refresh it in turn, and each refresh rotates the refresh token, so the one
   Vibe CLI reads it: `vibe_budget`, the month's allowance a plan's key draws on, and `api_budget`, a pay-as-you-go
   key's, each a `usage_percentage` from 0 to 100 and `reset_at`) and OpenRouter (`GET openrouter.ai/api/v1/key`: the
   key's `budgets`, each `limit_usd`, `spend_usd`, `reset_interval` and `resets_at`; `GET /api/v1/credits`: the account's
-  `total_credits` and `total_usage`, a window of its own with what is left, not extra usage), and a provider from
+  `total_credits` and `total_usage`, a window of its own with what is left, not extra usage) and Moonshot
+  (`GET api.moonshot.cn/v1/users/me/balance`, `api.moonshot.ai` for the global platform: `data.available_balance`, in
+  yuan or dollars, below zero in debt; a window with only its amount, as there is no limit), and a provider from
   outside tau whose file says how (`usage.apiKey`, docs/deploy.md), asked on the same schedule, its answer checked
   (`usageReport`): a malformed one, a throw or none in 30 s is the account's usage error. Other keys show none: tau
   does not split its cost counters by account.

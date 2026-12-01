@@ -139,7 +139,7 @@ const FETCHERS: Record<string, Fetcher> = {
 	},
 };
 
-/** Usage a provider tells an API key's holder: OpenCode Go's plan, Mistral's monthly budgets, OpenRouter's limits. */
+/** Usage a provider tells an API key's holder: OpenCode Go's plan, Mistral's monthly budgets, Moonshot's balance, OpenRouter's limits. */
 export type KeyFetcher = (key: string, fetchImpl: typeof fetch, signal: AbortSignal) => Promise<Omit<Usage, "at">>;
 
 const KEY_FETCHERS: Record<string, KeyFetcher> = {
@@ -190,6 +190,10 @@ const KEY_FETCHERS: Record<string, KeyFetcher> = {
 		}
 		return { windows };
 	},
+	// Moonshot's balance (platform.moonshot.cn/docs/api/misc): what is left, vouchers first, then cash, which goes below
+	// zero when the account is in debt; no limit, so no percent
+	"moonshotai-cn": (key, fetchImpl) => moonshotBalance("https://api.moonshot.cn", "CNY", key, fetchImpl),
+	moonshotai: (key, fetchImpl) => moonshotBalance("https://api.moonshot.ai", "USD", key, fetchImpl),
 	// The key's spending limits (its own, and guardrails over it), and the account's credits: what is left of them
 	openrouter: async (key, fetchImpl) => {
 		type Budget = { scope?: string; limit_usd?: number | null; spend_usd?: number; reset_interval?: string | null; resets_at?: string | null };
@@ -229,6 +233,15 @@ const KEY_FETCHERS: Record<string, KeyFetcher> = {
 		return { windows };
 	},
 };
+
+async function moonshotBalance(host: string, currency: string, key: string, fetchImpl: typeof fetch): Promise<Omit<Usage, "at">> {
+	const body = (await getJson(fetchImpl, `${host}/v1/users/me/balance`, { authorization: `Bearer ${key}` })) as {
+		data?: { available_balance?: number; voucher_balance?: number; cash_balance?: number };
+	};
+	const balance = body.data?.available_balance;
+	if (typeof balance !== "number") return { windows: [] };
+	return { windows: [{ id: "balance", label: "Balance", title: "Balance", amount: `${money(balance, currency)} left` }] };
+}
 
 type CodexWindow = { used_percent?: number; limit_window_seconds?: number; reset_at?: number };
 type CodexLimit = { primary_window?: CodexWindow | null; secondary_window?: CodexWindow | null };
@@ -567,8 +580,10 @@ function limitTitle(seconds: number, scope?: string): string {
 
 /** "$9.63", "€255.00": an amount in its currency, US dollars when none is said. */
 function money(amount: number, currency = "USD"): string {
-	const symbol = ({ USD: "$", EUR: "€", GBP: "£" } as Record<string, string>)[currency.toUpperCase()];
-	return symbol === undefined ? `${amount.toFixed(2)} ${currency.toUpperCase()}` : `${symbol}${amount.toFixed(2)}`;
+	const symbol = ({ USD: "$", EUR: "€", GBP: "£", CNY: "¥" } as Record<string, string>)[currency.toUpperCase()];
+	// "-¥3.20", not "¥-3.20": a balance in debt
+	const sign = amount < 0 ? "-" : "";
+	return symbol === undefined ? `${amount.toFixed(2)} ${currency.toUpperCase()}` : `${sign}${symbol}${Math.abs(amount).toFixed(2)}`;
 }
 
 function dollars(cents: number | undefined): string {
