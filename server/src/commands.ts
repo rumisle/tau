@@ -94,6 +94,16 @@ function read(path: string): string | undefined {
 	}
 }
 
+/**
+ * The file a call's CPU time is written to: `<conversation>-<call>.cpu`, the call ID hashed when it would pass a file
+ * name's 255 bytes. Gemini's call IDs carry the thought signature, hundreds of characters.
+ */
+export function cpuFileName(conversationId: number, callId: string): string {
+	const name = `${conversationId}-${callId.replace(/[^\w-]/g, "_")}.cpu`;
+	if (name.length <= 200) return name;
+	return `${conversationId}-${createHash("sha256").update(callId).digest("hex").slice(0, 32)}.cpu`;
+}
+
 export class CommandFacts {
 	/** The boot ID the previous server run wrote, if any; undefined in memory or before the first run that kept one. */
 	readonly previousBoot: string | undefined;
@@ -167,7 +177,7 @@ export class CommandFacts {
 
 	/** Where a call's CPU time is written. */
 	#cpuFile(conversationId: number, callId: string): string {
-		return join(this.#ready(), `${conversationId}-${callId.replace(/[^\w-]/g, "_")}.cpu`);
+		return join(this.#ready(), cpuFileName(conversationId, callId));
 	}
 
 	/** durable's bash `prepare`: notes the count as the command starts, and names the file for its CPU time. */

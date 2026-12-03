@@ -107,6 +107,26 @@ describe("commands: how they ended", () => {
 	});
 });
 
+describe("commands: a call ID longer than a file name", () => {
+	test("Gemini's, with its thought signature: the command runs and its CPU time is read, the file named by a hash", async () => {
+		const facts = new CommandFacts();
+		try {
+			const callId = `call_1__thought_signature__${"Cq0BAX9a".repeat(80)}`;
+			const execution = { command: "true", cwd: "/", env: {} as Record<string, string>, inheritEnv: true };
+			await facts.prepare(execution, { conversationId: 7, callId } as never, {} as never);
+			const file = execution.env.TAU_CMD_CPU!;
+			assert.ok(Buffer.byteLength(file.split("/").at(-1)!) <= 255, file);
+			const run = spawnSync(facts.shellPath, ["-c", "true"], { env: { ...process.env, ...execution.env } });
+			assert.equal(run.status, 0, run.stderr.toString());
+			const result = { isError: false, structuredOutput: { output: "", truncated: false, exitCode: 0 } } as const;
+			const finished = await facts.finish(7, callId, result);
+			assert.equal(typeof (finished.details as { cpuMs?: unknown }).cpuMs, "number");
+		} finally {
+			facts.close();
+		}
+	});
+});
+
 describe("commands: interrupted by a restart", () => {
 	const dir = mkdtempSync(join(tmpdir(), "tau-commands-"));
 	after(() => rmSync(dir, { recursive: true, force: true }));
