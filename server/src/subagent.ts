@@ -9,6 +9,13 @@
 // `afterRun`): created with the run's end, resumed after a crash, and sent under a request ID of its answer, so it
 // arrives once. A run that fails sends the leader a short note instead (`SubagentFailures`, from `pi.live.runFailure`);
 // one stopped sends nothing.
+//
+// A subagent works only between a message and its answer, which the leader's model easily forgets when an answer ends
+// with what it will do next. So each place the leader looks says what the subagent does: a report's `then` (idle, or
+// the steering messages and follow-ups queued for it, which start its next run), a send's result (it starts now; or it
+// is running bash for 4m and reads the message at its next step, or once it has answered), and status (what it runs,
+// for how long, and what is queued). A send with `interrupt` stops its work and withdraws its queue first, so the
+// message starts a run at once: steering otherwise waits for the call in progress, which can take minutes.
 import type { Context } from "@earendil-works/chord/context";
 import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { type AssistantMessage, clampThinkingLevel, type ModelThinkingLevel } from "@earendil-works/pi-ai";
@@ -27,7 +34,10 @@ import {
 	GenerationTask,
 	type Harness,
 	hook,
+	InboxDoc,
+	type InboxState,
 	LiveDoc,
+	type LiveState,
 	type ModelRef,
 	hookTask,
 	type TaskId,
@@ -36,6 +46,7 @@ import {
 import { onCommit } from "./commits.ts";
 import { MetaDoc, ServerDoc, SettingsDoc } from "./host.ts";
 import { isNested, modelCallId, SubagentEntry } from "./shown.ts";
+import { formatDuration } from "./time.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
 
 function taskTitle(task: string): string {
@@ -55,11 +66,47 @@ function escapeAttribute(value: string): string {
 }
 
 /**
- * How an answer comes back: `<subagent name="…" conversation="…" status="answered">…</subagent>`. The model reads it
- * as a report; the app shows it as the subagent's card, not as the user's message.
+ * How an answer comes back: `<subagent name="…" conversation="…" status="answered">…</subagent>`, and as the run's
+ * report (`RunReport`) with `then="…"`, what the subagent does after it: nothing until it is sent a message, or the
+ * messages queued for it meanwhile. The model reads it as a report; the app shows it as the subagent's card, not as the
+ * user's message.
  */
 export function subagentReport(name: string, conversationId: ConversationId, status: "answered" | "failed", text: string): string {
 	return `<subagent name="${escapeAttribute(name)}" conversation="${conversationId}" status="${status}">\n${text}\n</subagent>`;
+}
+
+/** "1 steering message and 2 follow-ups": the messages queued for a conversation; undefined for none. */
+export function queuedText(inbox: InboxState | undefined): string | undefined {
+	const items = inbox?.items ?? [];
+	const steering = items.filter((item) => item.mode === "steer").length;
+	const followUps = items.filter((item) => item.mode === "followUp").length;
+	const parts = [
+		...(steering === 0 ? [] : [`${steering} steering message${steering === 1 ? "" : "s"}`]),
+		...(followUps === 0 ? [] : [`${followUps} follow-up${followUps === 1 ? "" : "s"}`]),
+	];
+	return parts.length === 0 ? undefined : parts.join(" and ");
+}
+
+/** What a report says the subagent does after its answer: idle, or the messages queued for it, which start its next run. */
+export function thenText(inbox: InboxState | undefined): string {
+	const queued = queuedText(inbox);
+	return queued === undefined ? "idle until sent a message" : `working on the ${queued} queued for it`;
+}
+
+/**
+ * What a working subagent is doing, as its live state and newest answer tell: "running bash for 4m 10s", "writing its
+ * answer"; undefined while idle. `since` is the time of the answer that called the running tools.
+ */
+export function doingText(live: LiveState | undefined, since: number | undefined, now: number): string | undefined {
+	if (live?.run === undefined) return undefined;
+	const running = (live.tools ?? []).filter((slot) => slot.status === "running" || slot.status === "sleeping" || slot.status === "waiting");
+	if (running.length > 0) {
+		const names = [...new Set(running.map((slot) => slot.name))].join(", ");
+		const verb = running.every((slot) => slot.status !== "running") ? "waiting on" : "running";
+		return `${verb} ${names}${since === undefined ? "" : ` for ${formatDuration(Math.max(0, now - since))}`}`;
+	}
+	if (live.run.afterRun !== undefined) return "finishing its answer";
+	return "writing its next message";
 }
 
 /** Said in a report whose work was given in a part of the chat an edit hid (src/versions.ts). */
@@ -233,7 +280,10 @@ const RunReport = defineTask<RunReportInput, { phase: "report" }, null>({
 		report: async (task, runtime, taskContext) => {
 			const leader = await runtime.conversation(task.input.leader, taskContext);
 			await runtime.commit(async (tx) => {
-				const content = (await editedAway(tx, task.input.leader, task.input.name)) ? withFact(task.input.report, EDITED_AWAY) : task.input.report;
+				// What the subagent does next: its run ends with this task, and what is queued for it starts the next.
+				const then = thenText(await tx.doc(InboxDoc, runtime.conversationId));
+				const report = task.input.report.replace(/^(<subagent [^>]*?)>/, `$1 then="${escapeAttribute(then)}">`);
+				const content = (await editedAway(tx, task.input.leader, task.input.name)) ? withFact(report, EDITED_AWAY) : report;
 				// As a steer: it starts a turn when the leader is idle, or reaches it at its next step, so a leader still
 				// working reads it then, not after its whole answer. The leader's Stop keeps it queued (REPORT_INPUT).
 				if (leader !== undefined) await leader.admit(tx, { type: "input", content, ...REPORT_INPUT, requestId: task.input.requestId });
@@ -409,9 +459,13 @@ const subagentTool = defineTool({
 		"Run work in the background with named subagents, each with the same tools and working directory and its own " +
 		"conversation. They never block you: start them, keep answering, and each answer arrives later as a message " +
 		'starting with <subagent name="…">, at your next step if you are still working; it needs no reply unless the ' +
-		"user should hear about it. Actions: spawn " +
-		"(name, message: the task), send (name, message; followUp: true waits for its current answer instead of " +
-		"steering it), stop (name: stops its current work), status (name, or every subagent without one). Use subagents " +
+		"user should hear about it. A subagent works only between a message and its answer: once it answers it is idle " +
+		"until it is sent another message, whatever its answer says it will do next; the report's then says which. " +
+		"Actions: spawn (name, message: the task), send (name, message: steering by default, which a working subagent " +
+		"reads at its next step, after the call it is running, which can take minutes; followUp: true waits for its " +
+		"current answer instead; interrupt: true stops what it is doing first, so it reads the message at once, and " +
+		"withdraws what was queued for it), stop (name: stops its current work and withdraws what was queued), status " +
+		"(name, or every subagent without one: what it is doing and what is queued for it). Use subagents " +
 		"for independent investigations that would fill this conversation with tool output; start several to work in " +
 		"parallel. A spawn can take fork: true to start from a copy of this conversation, for work that needs what was " +
 		"said so far; model (provider/id) and thinking to run on another model or effort, such as a fast one for search. " +
@@ -422,6 +476,7 @@ const subagentTool = defineTool({
 		name: opt(str({ description: "A short name, such as reader or tests" })),
 		message: opt(str({ description: "The task for spawn, or the message for send" })),
 		followUp: opt(bool()),
+		interrupt: opt(bool({ description: "send: stop the subagent's current work first, so it reads the message at once" })),
 		fork: opt(bool({ description: "spawn: start from a copy of this conversation instead of empty" })),
 		model: opt(str({ description: 'spawn or send: provider/id of the model to run on; on spawn, yours when omitted. The ones available: models.getAvailableOfType("chat") in code mode' })),
 		thinking: opt(union(THINKING_LEVELS.map((level) => lit(level)))),
@@ -430,7 +485,7 @@ const subagentTool = defineTool({
 	// interrupted and can ask with status.
 	replay: "unsafe",
 	execute: async (args, api, callContext: Context) => {
-		const { action, name, message, followUp, fork } = args;
+		const { action, name, message, followUp, fork, interrupt } = args;
 		let model: ModelRef | undefined;
 		let thinkingLevel: ModelThinkingLevel | undefined;
 		const nested = isNested(api.callId);
@@ -458,6 +513,25 @@ const subagentTool = defineTool({
 				: { details: { name, conversationId, action, ...(model === undefined ? {} : { model: `${model.provider}/${model.modelId}` }), ...(thinkingLevel === undefined ? {} : { thinking: thinkingLevel }), ...(fork === true ? { fork: true } : {}) } }),
 		});
 		const registry = (await api.snapshot(Subagents, api.conversationId, callContext)) ?? { agents: {}, reporters: {} };
+		/**
+		 * What a subagent is doing and what is queued for it: "working (running bash for 4m 10s; 1 steering message
+		 * queued)", "idle". A running call's time counts from when its task started.
+		 */
+		const describe = async (conversationId: ConversationId) => {
+			const live = await api.snapshot(LiveDoc, conversationId, callContext);
+			const starts: number[] = [];
+			for (const slot of live?.tools ?? []) {
+				if (slot.taskId === undefined || slot.status === "pending" || slot.status === "done") continue;
+				const startedAt = (await api.getTask(slot.taskId, callContext))?.startedAt;
+				if (startedAt !== undefined) starts.push(startedAt);
+			}
+			const since = starts.length === 0 ? undefined : Math.min(...starts);
+			const inbox = await api.snapshot(InboxDoc, conversationId, callContext);
+			const doing = doingText(live, since, api.now());
+			const queued = queuedText(inbox);
+			const details = [...(doing === undefined ? [] : [doing]), ...(queued === undefined ? [] : [`${queued} queued`])];
+			return { busy: doing !== undefined, doing, queued, text: `${doing === undefined ? "idle" : "working"}${details.length === 0 ? "" : ` (${details.join("; ")})`}` };
+		};
 
 		if (action === "status") {
 			const names = name === undefined ? Object.keys(registry.agents) : [name];
@@ -465,10 +539,10 @@ const subagentTool = defineTool({
 			for (const each of names) {
 				const found = Object.hasOwn(registry.agents, each) ? registry.agents[each] : undefined;
 				if (found === undefined) continue;
-				const busy = (await api.snapshot(LiveDoc, found.conversationId, callContext))?.run !== undefined;
+				const state = await describe(found.conversationId);
 				// What it runs on, so that a switch (send with model or thinking) knows what it switches from.
 				const runsOn = await api.snapshot(AgentDoc, found.conversationId, callContext);
-				const parts = [busy ? "working" : "idle", runsOn?.model === undefined ? "the server's default model" : `${runsOn.model.provider}/${runsOn.model.modelId}`];
+				const parts = [state.text, runsOn?.model === undefined ? "the server's default model" : `${runsOn.model.provider}/${runsOn.model.modelId}`];
 				if (runsOn?.thinkingLevel !== undefined) parts.push(`thinking ${runsOn.thinkingLevel}`);
 				lines.push(`${each}: ${parts.join(", ")}`);
 			}
@@ -566,18 +640,35 @@ const subagentTool = defineTool({
 
 		const { conversationId } = created;
 		const text = message!;
+		const whenBusy = action === "send" && followUp === true ? "followUp" : "steer";
+		// What the subagent was doing when the message went in, which says when it reads it.
+		let delivery = "";
 		if (created.admit) {
+			const subagent = (await api.conversation(conversationId, callContext))!;
+			let before = action === "send" ? await describe(conversationId) : undefined;
+			// Interrupted: its run and what was queued for it stop first, so the message starts a run of its own at once.
+			if (action === "send" && interrupt === true && before !== undefined && (before.busy || before.queued !== undefined)) {
+				await subagent.abort(callContext);
+				delivery = ` Stopped ${before.doing ?? "it"}${before.queued === undefined ? "" : ` and withdrew the ${before.queued} queued for it`}; it starts on this now.`;
+				before = undefined;
+			}
 			// The message, admitted with what the call shows, under the call's request ID: a call cut off after it is not
 			// run again (replay: "unsafe").
-			const subagent = (await api.conversation(conversationId, callContext))!;
-			await api.commit(async (tx) => {
-				const whenBusy = action === "send" && followUp === true ? "followUp" : "steer";
+			const busy = await api.commit(async (tx) => {
+				// Read before the admission, which starts a run in this commit when there is none.
+				const wasBusy = (await tx.doc(LiveDoc, conversationId)).run !== undefined;
 				await subagent.admit(tx, { type: "input", content: text, whenBusy, requestId: `subagent:${api.taskId}` });
 				await show(tx, conversationId);
+				return wasBusy;
 			}, callContext);
+			if (action === "send" && delivery === "") {
+				if (!busy) delivery = " It was idle and starts on it now.";
+				else if (whenBusy === "followUp") delivery = ` Queued as a follow-up: it is ${before?.doing ?? "working"} and reads it once it has answered.`;
+				else delivery = ` Queued as steering: it is ${before?.doing ?? "working"} and reads it at its next step, when that is done. Send with interrupt: true to have it read it now.`;
+			}
 		}
 		const switched = runsOn === "" ? "" : ` It runs on ${runsOn} from its next request.`;
-		const result = !hasMessage ? `${name} runs on ${runsOn} from its next request.` : action === "send" ? `Sent to ${name}.${switched}` : `Started ${name}. Its answer will arrive as a message.`;
+		const result = !hasMessage ? `${name} runs on ${runsOn} from its next request.` : action === "send" ? `Sent to ${name}.${delivery}${switched}` : `Started ${name}. Its answer will arrive as a message.`;
 		const current = (await api.snapshot(Subagents, api.conversationId, callContext))?.agents[name];
 		return reply(result, current?.conversationId);
 	},

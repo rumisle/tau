@@ -92,7 +92,7 @@ describe("subagent reports", () => {
 	test("every run that answers reports to the leader, also one the user starts in the subagent's chat", async () => {
 		const { leader, child } = await started(client, "helper", "first task");
 		await until(leader, () => reports(leader, "answered").length === 1);
-		assert.match(reports(leader)[0]!, /^<subagent name="helper" conversation="\d+" status="answered">\nYou said: first task/);
+		assert.match(reports(leader)[0]!, /^<subagent name="helper" conversation="\d+" status="answered" then="idle until sent a message">\nYou said: first task/);
 		await until(child, () => idle(child));
 		// The user follows up in the subagent's own chat: its answer goes to the leader too.
 		await send(client, child, "a question from the user", "user-1");
@@ -186,6 +186,40 @@ describe("subagent reports", () => {
 		assert.match(await call({ action: "send", name: "switcher", model: "nope/none" }, "switch-3"), /^No model nope\/none\. Available: /);
 		assert.equal(await call({ action: "send", name: "switcher" }, "switch-4"), "send needs a message.");
 		assert.equal(await call({ action: "status", name: "switcher" }, "status-2"), "switcher: idle, dev/echo");
+	});
+
+	test("what a subagent does, what is queued for it, and when it reads a message: in status, a send's result and the report", async () => {
+		const { leader, child } = await started(client, "runner", "$ sleep 30 && echo long");
+		const call = async (args: object, requestId: string) => {
+			const before = toolResults(leader).length;
+			await send(client, leader, `!tool subagent ${JSON.stringify(args)}`, requestId);
+			await until(leader, () => toolResults(leader).length > before && idle(leader));
+			return toolResults(leader).at(-1)!;
+		};
+		await until(child, () => (child.docs["pi.live"] as { tools?: { status: string }[] } | undefined)?.tools?.some((slot) => slot.status === "running") === true);
+		await until(leader, () => idle(leader));
+		assert.match(await call({ action: "status", name: "runner" }, "status-1"), /^runner: working \(running bash for [\d.]+s\), /);
+		// Steering waits for the command; a follow-up for the answer. Both show as queued.
+		assert.match(await call({ action: "send", name: "runner", message: "steer later" }, "steer-1"), /^Sent to runner\. Queued as steering: it is running bash for [\d.]+s and reads it at its next step, when that is done\. Send with interrupt: true to have it read it now\.$/);
+		assert.match(await call({ action: "send", name: "runner", message: "after that", followUp: true }, "follow-1"), /Queued as a follow-up: it is running bash for [\d.]+s and reads it once it has answered\.$/);
+		assert.match(await call({ action: "status", name: "runner" }, "status-2"), /^runner: working \(running bash for [\d.]+s; 1 steering message and 1 follow-up queued\), /);
+		// Interrupted: the command and what was queued stop, and the message starts a run at once.
+		assert.match(await call({ action: "send", name: "runner", message: "urgent", interrupt: true }, "urgent-1"), /^Sent to runner\. Stopped running bash for [\d.]+s and withdrew the 1 steering message and 1 follow-up queued for it; it starts on this now\.$/);
+		await until(leader, () => reports(leader, "answered").length === 1, 10_000);
+		assert.match(reports(leader)[0]!, /then="idle until sent a message">\n[\s\S]*urgent/);
+		await until(child, () => idle(child));
+		assert.equal(await call({ action: "status", name: "runner" }, "status-3").then((text) => text.split(",")[0]), "runner: idle");
+		assert.equal(await call({ action: "send", name: "runner", message: "hello again" }, "idle-1"), "Sent to runner. It was idle and starts on it now.");
+		await until(leader, () => reports(leader, "answered").length === 2 && idle(leader));
+		await until(child, () => idle(child));
+
+		// A follow-up sent while it works: its report says it goes on with it.
+		await call({ action: "send", name: "runner", message: "$ sleep 2 && echo short" }, "short-1");
+		await call({ action: "send", name: "runner", message: "then this", followUp: true }, "follow-2");
+		await until(leader, () => reports(leader, "answered").length === 4 && idle(leader), 20_000);
+		assert.match(reports(leader)[2]!, /then="working on the 1 follow-up queued for it">\n[\s\S]*short/);
+		assert.match(reports(leader)[3]!, /then="idle until sent a message">\n[\s\S]*then this/);
+		await until(child, () => idle(child));
 	});
 
 	test("the note says why in a few words, and nothing for a stop or a new context", () => {

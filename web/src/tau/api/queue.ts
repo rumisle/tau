@@ -21,7 +21,9 @@ export type QueuedMessage = {
 };
 
 /** A subagent's report as the server submits it: `<subagent name="…" conversation="…" status="…">answer</subagent>` */
-export const SUBAGENT_REPORT = /^<subagent name="([^"]*)" conversation="(\d+)" status="(\w+)">([\s\S]*)<\/subagent>$/;
+// Newer reports have `then="…"` after `status`: what the subagent does next, for the model.
+export const SUBAGENT_REPORT
+  = /^<subagent name="([^"]*)" conversation="(\d+)" status="(\w+)"[^>]*>([\s\S]*)<\/subagent>$/;
 
 /** Whether a message on its way shows in the panel rather than as a bubble */
 export function isInQueue(item: OutgoingMessage) {

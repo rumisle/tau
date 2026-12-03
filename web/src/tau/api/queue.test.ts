@@ -61,5 +61,9 @@ describe('buildQueue', () => {
     expect(queued.isReport).toBe(true);
     expect(queuedPreview(queued)).toBe('helper answered: All done.');
     expect(buildQueue([{ id: 10, mode: 'steer', content: 'hi' }], [], true)[0].isReport).toBeUndefined();
+    // A newer report says what the subagent does next, for the model: the panel shows the same
+    const then = text.replace('status="answered"', 'status="answered" then="idle until sent a message"');
+    const [newer] = buildQueue([{ id: 11, mode: 'steer', content: then }], [], true);
+    expect(queuedPreview(newer)).toBe('helper answered: All done.');
   });
 });
