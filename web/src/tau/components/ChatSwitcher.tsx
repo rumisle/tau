@@ -109,11 +109,9 @@ const ChatSwitcher = ({ isOpen, onClose }: OwnProps) => {
 
   const global = getGlobal();
   return (
+    // No title nor close button, as a desktop's switcher: the field is the top, Esc or a click outside closes it
     <Modal
       isOpen={isOpen}
-      title={lang('SelectChat')}
-      hasCloseButton
-      headerClassName="modal-header-condensed-wide"
       className={buildClassName('ChatOrUserPicker', styles.root)}
       onClose={onClose}
     >

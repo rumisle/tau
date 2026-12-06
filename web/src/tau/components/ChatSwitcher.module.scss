@@ -1,6 +1,19 @@
 // Cmd+K (ChatSwitcher.tsx), in Web A's picker's look
 
 .root {
+  // As tall as its rows, from the top of the window as a desktop's switcher, the field its top
+  :global(.modal-dialog) {
+    align-self: flex-start;
+    height: auto;
+    max-height: min(30rem, 80%);
+    margin-top: 12vh;
+  }
+
+  :global(.modal-dialog .modal-content) {
+    padding-top: 0.75rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+
   // Its list as tall as its rows, under the field
   :global(.picker-list) {
     height: auto;
