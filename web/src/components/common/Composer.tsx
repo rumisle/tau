@@ -1599,6 +1599,11 @@ const Composer = ({
 
         const shouldSkipCollapseLatch = Boolean(editingMessage) || Boolean(scheduledAt && !isInScheduledList);
 
+        // tau: cleared at once, as a text message is
+        if (IS_TAU) { // tau: see above
+          resetComposer(false, shouldSkipCollapseLatch); // tau: see above
+          return; // tau: see above
+        } // tau: see above
         requestMeasure(() => {
           resetComposer(false, shouldSkipCollapseLatch);
         });
@@ -1647,6 +1652,11 @@ const Composer = ({
         applyIosAutoCapitalizationFix(messageInput);
       }
 
+      // tau: cleared at once, so what is typed right after Enter goes into the next message, not away with this one
+      if (IS_TAU) { // tau: see above
+        resetComposer(false, Boolean(scheduledAt && !isInScheduledList)); // tau: see above
+        return; // tau: see above
+      } // tau: see above
       // Wait until message animation starts
       requestMeasure(() => {
         resetComposer(false, Boolean(scheduledAt && !isInScheduledList));

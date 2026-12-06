@@ -107,6 +107,22 @@ test('what is typed is sent as typed: no dash for `--`, no guillemets for `<<`',
     .filter({ hasText: 'The user said "also check the `--fast` flag: git log --oneline << EOF"' }).last()).toBeVisible();
 });
 
+test('what is typed right after Enter goes into the next message, whole', async ({ app, api }) => {
+  await api.chat('Typed fast', ['hello']);
+  await openChat(app, 'Typed fast');
+  await app.locator(field).click();
+  // As fast as keys come: no pause between Enter and the next message's first key
+  for (const text of ['!quiet first one', '!quiet second two', '!quiet third three']) {
+    await app.keyboard.type(text);
+    await app.keyboard.press('Enter');
+  }
+  await expect(app.locator('.Message.own .text-content')).toContainText([
+    'hello', '!quiet first one', '!quiet second two', '!quiet third three',
+  ]);
+  await expect(app.locator('.Message.own')).toHaveCount(4);
+  await expect(app.locator(field)).toHaveText('');
+});
+
 test('while the agent works and has written nothing, the τ is where its answer will be; the answer takes its place', async ({ app, api }) => {
   const id = await api.chat('Waiting', ['hello']);
   const replica = new ConversationReplica(id);

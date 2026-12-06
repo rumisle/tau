@@ -137,7 +137,8 @@ web/src/tau/
   its button, with Markdown's blocks only (headings, quotes, dividers, lists, tables, links, code, formulas). No AI
   button, no spoiler, underline or date marks, no Premium badges, no microphone (no voice messages): Send shows once
   there is something to send, as iOS's. A message may be as long as the server takes (Web A's `fetchAppConfig`
-  answered with a million in place of Telegram's 4096).
+  answered with a million in place of Telegram's 4096). Enter clears the field at once (Web A waits a frame, for its
+  send animation, and clears away what is typed meanwhile).
 - **Stop is Web A's Stop for a bot's streamed answer.** The chat's typing status carries `tauRun` while its own run
   works; the composer shows Stop for it unless the field has text (Send steers then); Stop withdraws the queued messages
   back to the field and aborts the run. Its `tauText` is what the title and the chat list say in Telegram's typing
