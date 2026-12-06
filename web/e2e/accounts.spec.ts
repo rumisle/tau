@@ -7,8 +7,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
 async function openAccounts(app: Page) {
-  // At the bottom of the list, as iOS's tab
-  await app.getByRole('button', { name: 'Accounts', exact: true }).click();
+  // Settings' first row
+  await app.getByRole('button', { name: 'Settings', exact: true }).click();
+  await app.locator('.settings-main-scroll .ListItem').filter({ hasText: 'Accounts' }).click();
   await expect(app.locator('[data-tau-accounts]')).toBeVisible();
 }
 

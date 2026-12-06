@@ -1,7 +1,7 @@
 // Settings, tau's (ios/Tau/Settings/SettingsController.swift) in place of Web A's main settings screen, whose profile,
-// Log Out, Premium, Stars and Telegram's help are a Telegram account's: tau with its servers' state, Servers, then
-// Appearance, Notifications, Usage, Data and Storage, and About tau. Its screens are Web A's settings screens, tau's own
-// in their places (Usage in Privacy's, About in Experimental's).
+// Log Out, Premium, Stars and Telegram's help are a Telegram account's: tau with its servers' state, Accounts and
+// Servers, then Appearance, Notifications, Usage, Data and Storage, and About tau. Its screens are Web A's settings
+// screens, tau's own in their places (Usage in Privacy's, About in Experimental's).
 import { memo, useEffect, useState } from '../../lib/teact/teact';
 import { getActions, withGlobal } from '../../global';
 
@@ -15,6 +15,7 @@ import useHistoryBack from '../../hooks/useHistoryBack';
 
 import Island, { IslandDescription, IslandTitle } from '../../components/gili/layout/Island';
 import ListItem from '../../components/ui/ListItem';
+import { useAccountsAttention } from './AccountsSettings';
 import { openServers } from './ServersModal';
 
 import styles from './TauSettings.module.scss';
@@ -56,11 +57,21 @@ const TauSettings = ({ isActive, onReset, hasNotifications }: OwnProps & StatePr
   useHistoryBack({ isActive, onBack: onReset });
   const serversLabel = list.length === 1 ? hostOf(list[0].origin) : String(list.length);
   const isNotifying = hasNotifications && 'Notification' in window && Notification.permission === 'granted';
+  const attention = useAccountsAttention();
 
   return (
     <div className={buildClassName(styles.root, 'settings-main-scroll', 'custom-scroll')}>
       <Profile subtitle={serversSummary(list)} />
       <Island>
+        <ListItem
+          icon="user"
+          iconBg="pink"
+          narrow
+          rightElement={attention > 0 ? <span className={styles.badge}>{attention}</span> : undefined}
+          onClick={() => openSettingsScreen({ screen: SettingsScreens.ActiveSessions })}
+        >
+          {STRINGS.Accounts}
+        </ListItem>
         <ListItem
           icon="link"
           iconBg="blue"

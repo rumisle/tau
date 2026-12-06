@@ -48,20 +48,28 @@ test('the header: the context\'s ring shows the usage; the title opens nothing; 
   await expect(header.locator('.chat-info-wrapper')).toHaveCSS('cursor', 'default');
 });
 
-test('Accounts and Settings at the bottom of the list; Settings is tau\'s', async ({ app }) => {
-  await app.getByRole('button', { name: 'Accounts', exact: true }).click();
-  await expect(app.locator('[data-tau-accounts]')).toBeVisible();
-  // Back to the list, as from a tab of its own
-  await app.keyboard.press('Escape');
-  await expect(app.locator('#LeftColumn-main')).toBeVisible();
+test('the list\'s header: fold, search, New Chat, Settings; no bar below; Settings is tau\'s, Accounts in it', async ({ app }) => {
+  const header = app.locator('#LeftMainHeader');
+  // In this order, left to right
+  const xs = await Promise.all([
+    header.getByRole('button', { name: 'Hide Chat List' }), header.locator('#telegram-search-input'),
+    header.getByRole('button', { name: 'New Chat' }), header.getByRole('button', { name: 'Settings', exact: true }),
+  ].map(async (each) => (await each.boundingBox())!.x));
+  expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+  await expect(app.getByRole('button', { name: 'Accounts', exact: true })).toHaveCount(0);
   await expect(app.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
-  await app.getByRole('button', { name: 'Settings', exact: true }).click();
+  await header.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = app.locator('.settings-main-scroll');
   await expect(settings).toContainText('tau');
   await expect(settings.locator('.ListItem')).toHaveText([
-    /^Servers127\.0\.0\.1:\d+$/, 'Appearance', 'Notifications', 'Usage', 'Data and Storage', 'About tau',
+    'Accounts', /^Servers127\.0\.0\.1:\d+$/, 'Appearance', 'Notifications', 'Usage', 'Data and Storage', 'About tau',
   ]);
   await expect(app.locator('.left-header.secondary').last()).toHaveText('Settings');
+  // Accounts, and back to Settings
+  await settings.locator('.ListItem').filter({ hasText: 'Accounts' }).click();
+  await expect(app.locator('[data-tau-accounts]')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(settings).toBeVisible();
 
   await settings.locator('.ListItem').filter({ hasText: 'Appearance' }).click();
   await expect(app.locator('.left-header.secondary').last()).toContainText('Appearance');

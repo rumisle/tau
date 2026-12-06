@@ -29,7 +29,9 @@ import { useHotkeys } from '../../../hooks/useHotkeys';
 import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
 
-import { TauComposeButton, TauListButton } from '../../../tau/components/ChatListChrome'; // tau: see below
+import {
+  TauComposeButton, TauListButton, TauSettingsButton,
+} from '../../../tau/components/ChatListChrome'; // tau: see below
 import Icon from '../../common/icons/Icon';
 import MainMenuDropdown from '../../common/MainMenuDropdown';
 import PeerChip from '../../common/PeerChip';
@@ -290,6 +292,7 @@ const LeftMainHeader = ({
           />
         </SearchInput>
         {IS_TAU && <TauComposeButton />/* tau: New Chat, as iOS's compose button */}
+        {IS_TAU && <TauSettingsButton />/* tau: Settings, in the list's column as Web A opens its own */}
         {isCurrentUserPremium && <StatusButton />}
         {hasPasscode && (
           <Button

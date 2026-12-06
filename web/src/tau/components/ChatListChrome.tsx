@@ -1,15 +1,14 @@
 // The chat list's chrome, iOS's in Web A's left column (docs/web.md "The chat list's chrome"):
 // - the button at the top of the list folds it away, the chat taking the whole window, and unfolds it again from the
-//   chat's header (Web A's main menu is not there: what it held has a place below);
+//   chat's header (Web A's main menu is not there: what it held has a place in Settings);
 // - New Chat at the top right of the list, as iOS's compose button in its navigation bar (a right-click picks the
 //   server, with several), and in the chat's header while the list is folded, as iOS's chat has it;
-// - Accounts and Settings at the bottom of the list, iOS's other two tabs; Servers are in Settings, as iOS has them.
+// - Settings, a gear after it, opened in the list's column as Web A opens its own; Accounts and Servers are rows in it.
 import { memo, useEffect, useState } from '../../lib/teact/teact';
 import { getActions } from '../../global';
 
 import { SettingsScreens } from '../../types';
 
-import buildClassName from '../../util/buildClassName';
 import { hostOf, openNewChat, servers } from '../api/session';
 import { STRINGS } from '../strings';
 
@@ -139,36 +138,22 @@ export const TauComposeButton = memo(({ isInHeader }: ComposeProps) => {
   );
 });
 
-// Accounts opened from the list goes back to it, as a tab of its own (iOS's), not to Settings
-let isAccountsFromList = false;
-
-export function takeAccountsFromList() {
-  const value = isAccountsFromList;
-  isAccountsFromList = false;
-  return value;
-}
-
-/** Accounts and Settings, at the bottom of the list, as iOS's tabs beside Chats */
-export const TauListFooter = memo(() => {
+/** Settings, opened in the list's column as Web A opens its own; a dot when an account needs attention (its row in
+ * Settings says how many), as Telegram marks its menu button */
+export const TauSettingsButton = memo(() => {
   const attention = useAccountsAttention();
-  const openAccounts = () => {
-    isAccountsFromList = true;
-    getActions().openSettingsScreen({ screen: SettingsScreens.ActiveSessions });
-  };
-  const openSettings = () => getActions().openSettingsScreen({ screen: SettingsScreens.Main });
   return (
-    <div className={styles.footer}>
-      <button type="button" className={styles.tab} onClick={openAccounts}>
-        <span className={styles.tabIcon}>
-          <Icon name="user" />
-          {attention > 0 && <span className={styles.badge}>{attention}</span>}
-        </span>
-        <span className={styles.tabTitle}>{STRINGS.Accounts}</span>
-      </button>
-      <button type="button" className={buildClassName(styles.tab)} onClick={openSettings}>
-        <span className={styles.tabIcon}><Icon name="settings" /></span>
-        <span className={styles.tabTitle}>{STRINGS.Settings}</span>
-      </button>
+    <div className={styles.settings}>
+      <Button
+        round
+        size="smaller"
+        color="translucent"
+        ariaLabel={STRINGS.Settings}
+        onClick={() => getActions().openSettingsScreen({ screen: SettingsScreens.Main })}
+      >
+        <Icon name="settings" />
+      </Button>
+      {attention > 0 && <span className={styles.dot} />}
     </div>
   );
 });

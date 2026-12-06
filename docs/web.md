@@ -250,13 +250,15 @@ web/src/tau/
   away, the chat taking the window, and the chat's header has it to unfold it (kept in localStorage; a window too
   narrow for both columns has Web A's own toggle); New Chat is the compose button at the list's top right, as iOS's in
   its navigation bar (a right-click picks the server, with several), and in the chat's header while the list is folded,
-  as iOS's chat has it; Accounts and Settings are at the bottom of the list, iOS's other two tabs (Accounts opened there
-  goes back to the list); Servers are in Settings, as iOS has them. Web A's New Message button (shown on hover) is not
-  there.
+  as iOS's chat has it; a gear after it opens Settings in the list's column, as Web A opens its own (its back arrow
+  returns to the list), with a dot when an account needs attention, as Telegram marks its menu button. No bar under the
+  list: a phone's tab bar has no place on a desktop page. Accounts and Servers are Settings' first rows (Accounts with
+  the count of accounts that need attention). Web A's New Message button (shown on hover) is not there.
 - **Cmd+K** (Ctrl+K elsewhere; `components/ChatSwitcher.tsx`, in place of Web A's chat picker, whose list is Telegram's:
   Saved Messages, contacts, chats to forward to): New Chat first while nothing is typed, then the chats most recently
   active first; typing filters them by title, the archived ones too; Up and Down move, Enter opens the one marked, the
-  first by default. In the field it is the switcher's too, unless text is selected (then a link, Web A's).
+  first by default. No title or close button, as a desktop's switcher: the field is its top; Esc or a click outside
+  closes it. In the field it is the switcher's too, unless text is selected (then a link, Web A's).
 - **The chat's header** (`components/UsageRing.tsx`): Web A's search button is a ring of how full the context is (the
   share of the model's window the latest response used, as iOS counts it: `computeUsage`), in the accent color, orange
   from 80% and red from 95%; a click shows the usage, as iOS's Usage submenu does (the context, the spend, tokens, the
