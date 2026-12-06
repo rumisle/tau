@@ -34,4 +34,6 @@ After updating icon sources on Windows, generated [`icons.scss`](src/styles/icon
 
 ## Escape does not close a modal opened from a settings screen
 
+<!-- tau: found in tau's settings screens -->
+
 Observed in tau's Settings > Accounts (src/tau/components/AccountsSettings.tsx, LoginModal.tsx): with the account's or the login's [Modal](src/components/ui/Modal.tsx) open over the Accounts screen, Escape reaches the document's capture listener ([captureKeyboardListeners](src/util/captureKeyboardListeners.ts)) and stops there, but the modal's `onClose` is not called and the screen stays as it was; the close button and the backdrop close it. The same modals opened over a chat (tau's Rename) close on Escape. Which later-registered Escape handler takes the key was not found; [LeftColumn](src/components/left/LeftColumn.tsx) registers one for settings screens.
