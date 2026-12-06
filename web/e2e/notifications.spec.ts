@@ -64,14 +64,16 @@ test('an answer in another chat notifies once its run ends; a click opens the ch
   await expect(app.locator('.MiddleHeader')).toContainText('Open here');
   // A tool round, then the answer: one notification, for the answer
   await api.send(other, '$ echo from the shell');
-  await expect.poll(() => shown(app)).toHaveLength(1);
-  const [notification] = await shown(app);
-  expect(notification.title).toBe('Elsewhere');
+  // (Its own: the worker's server can still be finishing an earlier test's run)
+  const mine = async () => (await shown(app)).filter((each) => each.title === 'Elsewhere');
+  await expect.poll(mine).toHaveLength(1);
+  const [notification] = await mine();
   expect(notification.body).toBe('Ran it: from the shell');
   // The system's sound, not one the page plays (Web A's is Telegram's)
   expect(notification.silent).toBe(false);
   expect(await app.evaluate(() => (window as unknown as { __played: number }).__played)).toBe(0);
-  await app.evaluate(() => (window as unknown as { __shown: { click(): void }[] }).__shown[0].click());
+  await app.evaluate(() => (window as unknown as { __shown: { title: string; click(): void }[] }).__shown
+    .find((each) => each.title === 'Elsewhere')!.click());
   await expect(app.locator('.MiddleHeader')).toContainText('Elsewhere');
 });
 

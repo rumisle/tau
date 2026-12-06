@@ -38,7 +38,11 @@ test('the header: the context\'s ring shows the usage; the title opens nothing; 
   await expect(menu.locator('.tau-usage-row').filter({ hasText: 'Context' })).toContainText(/\d+%, .* of 200k/);
   await expect(menu.locator('.tau-usage-row').filter({ hasText: 'Tokens' })).toContainText(/ in, .* out/);
   await expect(menu.locator('.tau-usage-row').filter({ hasText: 'Cost' })).toContainText('$');
-  await app.keyboard.press('Escape');
+  // (Again if a loaded machine had the key come before the menu's listeners)
+  await expect(async () => {
+    await app.keyboard.press('Escape');
+    await expect(app.locator('.Menu > .backdrop')).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
   await header.locator('.chat-info-wrapper').click();
   await expect(app.locator('#RightColumn').getByText('User Info')).toHaveCount(0);
   await expect(header.locator('.chat-info-wrapper')).toHaveCSS('cursor', 'default');

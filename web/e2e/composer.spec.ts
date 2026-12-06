@@ -88,4 +88,6 @@ test('no AI button; a long message goes; the large editor keeps its text inside 
   await expect(own(app)).toContainText('word word', { timeout: 15_000 });
   await expect(app.locator('.Notification')).toHaveCount(0);
   await expect(app.locator('[data-tau-row="assistant"]').filter({ hasText: 'end' }).last()).toBeVisible();
+  // Its run ended, not to answer into a later test
+  await expect(app.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 15_000 });
 });
