@@ -99,3 +99,21 @@ test('the ⋯ menu lists the chat\'s subagents, what each does and for how long;
   await expect(app.locator('.MiddleHeader')).toContainText('done-one');
   await expect(app.locator('.MessageList').last()).toContainText('finished');
 });
+
+test('a subagent\'s conversation open while it works stays out of the chat list, as iOS keeps it', async ({ app, api }) => {
+  await api.chat('Subagent unlisted', ['hello']);
+  await listItem(app, 'Subagent unlisted').click();
+  await app.locator(field).click();
+  const gate = api.gate();
+  await app.keyboard.type(`& lister: ${gate.command}`);
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.MiddleHeader')).toContainText('lister working');
+  // Its card opens its conversation, where its answer then comes
+  await app.locator('[data-tau-part="subagent"]').first().click();
+  await expect(app.locator('.MiddleHeader')).toContainText('lister');
+  gate.open();
+  await expect(app.locator('[data-tau-row="assistant"]:not([data-tau-draft])').filter({ hasText: 'Ran it' }))
+    .toBeVisible();
+  await expect(listItem(app, 'Subagent unlisted')).toBeVisible();
+  await expect(app.locator('.chat-list .ListItem .fullName').filter({ hasText: /^lister/ })).toHaveCount(0);
+});

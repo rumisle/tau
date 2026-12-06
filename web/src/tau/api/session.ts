@@ -566,10 +566,12 @@ function applyDialog(dialog: Dialog) {
   if (dialog.conversation.owner) refreshSubagentCard(id);
   if (!wasConnected) return;
   if (!isListed(dialog)) {
-    // A subagent's conversation open in Web A: kept up to date, not listed
-    if (dialog.conversation.owner && getGlobal().chats.byId[buildChatId(id)]) sendUnlisted(dialog);
-    // Hidden (here or on another device): out of Web A's lists
-    if (dialog.hidden && isInWebAList(buildChatId(id))) send({ '@type': 'updateChatLeave', id: buildChatId(id) });
+    const chatId = buildChatId(id);
+    // Out of Web A's lists: hidden (here or on another device), or a subagent's, as iOS's list leaves them out, whatever
+    // put it there (Web A adds a chat to its list on a message of it, or on its Dialog before the owner was known)
+    if (isInWebAList(chatId)) send({ '@type': 'updateChatLeave', id: chatId });
+    // A subagent's conversation open in Web A: kept up to date, not listed (and joined again after the leave above)
+    if (dialog.conversation.owner && getGlobal().chats.byId[chatId]) sendUnlisted(dialog);
     return;
   }
   sendDialog(dialog);
