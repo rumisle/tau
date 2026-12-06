@@ -128,6 +128,17 @@ web/src/tau/
   adopts the outboxes of tabs gone, so a reload or a crash sends what was left. New Chat (Web A's New Message button,
   without its menu) is a draft chat with an ID of its own, not listed, whose messages wait in the outbox for the
   conversation's create; once created, the conversation opens in its place.
+- **The composer** is Web A's rich field, made a field for Markdown (`components/composerMarkdown.ts`,
+  `composerInputRules.ts`): Markdown typed in it stays the text it is, as iOS's field keeps it (Web A makes `# ` a
+  heading, `---` a divider, `$x$` a formula, `==x==` and `||x||` Telegram's marks as they are typed); bold, italic,
+  strikethrough, code, code blocks, quotes and links are Web A's entities, sent as their Markdown (`toMarkdown`, a
+  quote as its lines' `> `). What Telegram's entities cannot hold (a pasted heading, list or table, or what the large
+  editor makes) goes as the Markdown it stands for, so a message is never Web A's "rich" one, which wants Telegram
+  Premium, opens the large editor by itself and shows the field as a preview to click. The large editor stays, behind
+  its button, with Markdown's blocks only (headings, quotes, dividers, lists, tables, links, code, formulas). No AI
+  button, no spoiler, underline or date marks, no Premium badges, no microphone (no voice messages): Send shows once
+  there is something to send, as iOS's. A message may be as long as the server takes (Web A's `fetchAppConfig`
+  answered with a million in place of Telegram's 4096).
 - **Stop is Web A's Stop for a bot's streamed answer.** The chat's typing status carries `tauRun` while its own run
   works; the composer shows Stop for it unless the field has text (Send steers then); Stop withdraws the queued messages
   back to the field and aborts the run. Its `tauText` is what the title and the chat list say in Telegram's typing

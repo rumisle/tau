@@ -26,3 +26,12 @@ describe('toMarkdown', () => {
     expect(toMarkdown('a spoiler', [{ type: ApiMessageEntityTypes.Spoiler, offset: 2, length: 7 }])).toBe('a spoiler');
   });
 });
+
+describe('toMarkdown, quotes', () => {
+  it('puts `> ` before each line of a quote, outside the marks in it', () => {
+    expect(toMarkdown('before\nquoted line\nand bold\nafter', [
+      { type: ApiMessageEntityTypes.Blockquote, offset: 7, length: 20 },
+      { type: ApiMessageEntityTypes.Bold, offset: 23, length: 4 },
+    ])).toBe('before\n> quoted line\n> and **bold**\nafter');
+  });
+});

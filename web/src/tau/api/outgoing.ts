@@ -27,11 +27,20 @@ const MARKS: Partial<Record<ApiMessageEntityTypes, (entity: ApiMessageEntity) =>
   [ApiMessageEntityTypes.TextUrl]: (entity) => ['[', `](${(entity as { url: string }).url})`],
 };
 
-/** A formatted text as Markdown: each entity Markdown has becomes its marks again, the others their text */
+/** A formatted text as Markdown: each entity Markdown has becomes its marks again (a quote its lines' `> `), the others their text */
 export function toMarkdown(text: string, entities: ApiMessageEntity[] = []) {
   type Mark = { at: number; isClose: boolean; length: number; index: number; mark: string };
   const marks: Mark[] = [];
   entities.forEach((entity, index) => {
+    // A quote: `> ` before each of its lines
+    if (entity.type === ApiMessageEntityTypes.Blockquote) {
+      for (let at = entity.offset; at < entity.offset + entity.length; at = text.indexOf('\n', at) + 1 || Infinity) {
+        marks.push({
+          at, isClose: false, length: entity.length, index, mark: '> ',
+        });
+      }
+      return;
+    }
     const pair = MARKS[entity.type]?.(entity);
     if (!pair) return;
     marks.push({

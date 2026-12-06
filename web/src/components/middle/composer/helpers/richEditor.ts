@@ -72,6 +72,7 @@ import {
 import { getRichEditorMediaAttrs, getRichMediaUpload } from '../../../../util/tiptap/richMedia';
 import setEditorContentWithoutHistory from '../../../../util/tiptap/setEditorContentWithoutHistory';
 import styles from '../../../../util/tiptap/styling.module.scss';
+import { gateTauInputRules } from '../../../../tau/components/composerInputRules'; // tau: see below
 import { buildRichEditorFormatting } from '../../../ui/textInput/richEditorFormatting';
 import { buildRichEditorBlockquote } from './richEditorBlockquote';
 import { RichEditorBotApiHtml } from './richEditorBotApiHtml';
@@ -292,9 +293,9 @@ function buildRichEditorExtensions(
   customEmojiOptions: CustomEmojiNodeOptions,
 ) {
   const extensions = [
-    ...buildRichEditorSchemaExtensions(
+    ...gateTauInputRules(buildRichEditorSchemaExtensions( // tau: Markdown typed in the small field stays as typed
       getIsRichInputExpanded, customEmojiOptions, onMediaEdit, onMediaFiles, onDateClick,
-    ),
+    ), getIsRichInputExpanded),
     RichEditorMarkdown,
     RichEditorHistory,
     RichEditorTextReplacements,

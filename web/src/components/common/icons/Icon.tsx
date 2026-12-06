@@ -5,6 +5,7 @@ import type { IconName } from '../../../types/icons';
 
 import { selectIsCurrentUserPremium } from '../../../global/selectors';
 import buildClassName from '../../../util/buildClassName';
+import { IS_TAU } from '../../../tau/config'; // tau: no Telegram Premium
 
 import useSelector from '../../../hooks/data/useSelector';
 
@@ -23,7 +24,7 @@ type OwnProps = {
 };
 
 const Icon = (props: OwnProps) => {
-  if (props.hasPremiumBadge) {
+  if (props.hasPremiumBadge && !IS_TAU) { // tau: no Telegram Premium
     return <IconWithPremiumBadge {...props} />;
   }
 

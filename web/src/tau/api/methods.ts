@@ -5,6 +5,7 @@ import type {
 } from '../../api/types';
 
 import { ALL_FOLDER_ID, ARCHIVED_FOLDER_ID } from '../../config';
+import { DEFAULT_APP_CONFIG } from '../../limits';
 import { draftsOf, writeDraft } from '../db/drafts';
 import { agentPatchOf } from './agent';
 import {
@@ -21,10 +22,23 @@ import {
 // Telegram's seven peer colors, which its server sends with `help.getPeerColors`; without them avatars are black
 const PEER_COLORS = ['#CC5049', '#D67722', '#955CDB', '#40A920', '#309EBA', '#368AD1', '#C7508B'];
 
+// The longest message the server takes (connection.ts `MAX_TEXT_CHARS`), counted as Web A counts, in UTF-8 bytes: tighter
+// for text outside ASCII, and far past any prompt; Telegram's 4096, Web A's default, refused a pasted log
+const MAX_MESSAGE_LENGTH = 1_000_000;
+
 // A page of the chat list's message search, as Telegram's (docs/search.md "In the app")
 const SEARCH_PAGE = 20;
 
 export const methods: Record<string, (...args: any[]) => unknown> = {
+  /** Telegram's app config with tau's limits: a message and a caption as long as the server takes */
+  fetchAppConfig() {
+    const limit: [number, number] = [MAX_MESSAGE_LENGTH, MAX_MESSAGE_LENGTH];
+    return {
+      ...DEFAULT_APP_CONFIG,
+      limits: { ...DEFAULT_APP_CONFIG.limits, messageLength: limit, captionLength: limit },
+    };
+  },
+
   /** No contacts: an empty list, which Web A's search results wait for */
   fetchContactList() {
     return { users: [], userStatusesById: {} };

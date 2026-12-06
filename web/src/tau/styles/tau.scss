@@ -300,3 +300,21 @@
 .MessageList.with-bottom-snap {
   scroll-snap-type: none !important;
 }
+
+// The large editor spans the field from edge to edge: Web A's width for it takes away room for an emoji button at the
+// end too, which tau's field does not have, so the text ran past the field's right edge
+.composer-wrapper.rich-input-expanded #message-input-text {
+  --rich-editor-inline-end-gap: calc(var(--composer-row-gap) + var(--composer-pill-padding)) !important;
+}
+
+// Send shows once there is something to send, as iOS's action button does: an empty field has none (Web A has its
+// microphone there, for voice messages tau has none of)
+.Composer .main-button {
+  transition: opacity 150ms, transform 150ms;
+
+  &.tau-nothing-to-send {
+    pointer-events: none;
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}

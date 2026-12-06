@@ -16,6 +16,7 @@ import {
   MATH_INLINE_NODE_NAME,
 } from '../../../util/tiptap/constants';
 import { BUTTON_ROW_NODE_NAME, EMPTY_BUTTON_ROW } from '../../../util/tiptap/richButton';
+import { IS_TAU } from '../../../tau/config'; // tau: Telegram's AI and blocks left out
 import {
   checkCanInsertRichEditorList,
   getCurrentRichEditorList,
@@ -345,13 +346,15 @@ const RichEditorToolbar = ({ editor, isEnabled, onOpenAiEditor }: OwnProps) => {
   return (
     <div className="rich-editor-toolbar-viewport" aria-hidden={!isEnabled} inert={!isEnabled}>
       <div className="rich-editor-toolbar">
-        <Button
-          color="translucent"
-          iconName="ai"
-          ariaLabel={lang('AiMessageEditor')}
-          disabled={!onOpenAiEditor}
-          onClick={onOpenAiEditor}
-        />
+        {!IS_TAU && ( // tau: no AI editor: the agent is the AI
+          <Button
+            color="translucent"
+            iconName="ai"
+            ariaLabel={lang('AiMessageEditor')}
+            disabled={!onOpenAiEditor}
+            onClick={onOpenAiEditor}
+          />
+        )}
         <DropdownMenu
           className="rich-editor-toolbar-menu"
           positionX="left"
@@ -388,14 +391,16 @@ const RichEditorToolbar = ({ editor, isEnabled, onOpenAiEditor }: OwnProps) => {
           >
             {lang('RichEditorHeading')}
           </NestedMenuItem>
-          <MenuItem
-            icon="footer"
-            hasIconPremiumBadge
-            disabled={!availability.canToggleFooter}
-            onClick={handleToggleFooter}
-          >
-            {lang('RichEditorFooter')}
-          </MenuItem>
+          {!IS_TAU && ( // tau: Telegram's blocks, which Markdown has none of
+            <MenuItem
+              icon="footer"
+              hasIconPremiumBadge
+              disabled={!availability.canToggleFooter}
+              onClick={handleToggleFooter}
+            >
+              {lang('RichEditorFooter')}
+            </MenuItem>
+          )}
           <MenuItem
             icon="blockquote"
             disabled={!availability.canSetBlockquote}
@@ -403,22 +408,26 @@ const RichEditorToolbar = ({ editor, isEnabled, onOpenAiEditor }: OwnProps) => {
           >
             {lang('RichEditorBlockquote')}
           </MenuItem>
-          <MenuItem
-            icon="pullquote"
-            hasIconPremiumBadge
-            disabled={!availability.canTogglePullquote}
-            onClick={handleTogglePullquote}
-          >
-            {lang('RichEditorPullquote')}
-          </MenuItem>
-          <MenuItem
-            icon="details-block"
-            hasIconPremiumBadge
-            disabled={!availability.canSetDetails}
-            onClick={handleSetDetails}
-          >
-            {lang('RichEditorDetails')}
-          </MenuItem>
+          {!IS_TAU && ( // tau: Telegram's blocks, which Markdown has none of
+            <MenuItem
+              icon="pullquote"
+              hasIconPremiumBadge
+              disabled={!availability.canTogglePullquote}
+              onClick={handleTogglePullquote}
+            >
+              {lang('RichEditorPullquote')}
+            </MenuItem>
+          )}
+          {!IS_TAU && ( // tau: Telegram's blocks, which Markdown has none of
+            <MenuItem
+              icon="details-block"
+              hasIconPremiumBadge
+              disabled={!availability.canSetDetails}
+              onClick={handleSetDetails}
+            >
+              {lang('RichEditorDetails')}
+            </MenuItem>
+          )}
           <MenuItem
             icon="remove"
             hasIconPremiumBadge
@@ -427,14 +436,16 @@ const RichEditorToolbar = ({ editor, isEnabled, onOpenAiEditor }: OwnProps) => {
           >
             {lang('RichEditorDivider')}
           </MenuItem>
-          <MenuItem
-            icon="button"
-            hasIconPremiumBadge
-            disabled={!availability.canInsertButtonRow}
-            onClick={handleInsertButtonRow}
-          >
-            {lang('RichButtonRow')}
-          </MenuItem>
+          {!IS_TAU && ( // tau: Telegram's blocks, which Markdown has none of
+            <MenuItem
+              icon="button"
+              hasIconPremiumBadge
+              disabled={!availability.canInsertButtonRow}
+              onClick={handleInsertButtonRow}
+            >
+              {lang('RichButtonRow')}
+            </MenuItem>
+          )}
         </DropdownMenu>
         <DropdownMenu
           className="rich-editor-toolbar-menu"

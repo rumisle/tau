@@ -9,6 +9,7 @@ import { formatLinkUrl } from '../../../util/browser/url';
 import buildClassName from '../../../util/buildClassName';
 import stopEvent from '../../../util/stopEvent';
 import { EMPTY_RICH_BUTTON } from '../../../util/tiptap/richButton';
+import { IS_TAU } from '../../../tau/config'; // tau: marks Markdown has none of left out
 import { isRichEditorBlockquoteActive } from './richEditorFormatting';
 import { buildRichTextFromTiptapContent, buildTiptapInlineContentFromRichText } from './richText';
 
@@ -256,13 +257,15 @@ const TextFormatter = ({
           iconName="blockquote"
           onClick={() => handleStructuralText('blockquote')}
         />
-        <FormatButton
-          ariaLabel={lang('FormattingSpoilerAria')}
-          className={getFormatButtonClassName('spoiler')}
-          iconName="spoiler-text"
-          isDisabled={isFormatButtonDisabled('spoiler')}
-          onClick={() => handleToggleEditorMark('spoiler')}
-        />
+        {!IS_TAU && ( // tau: marks Markdown has none of (src/tau/api/outgoing.ts)
+          <FormatButton
+            ariaLabel={lang('FormattingSpoilerAria')}
+            className={getFormatButtonClassName('spoiler')}
+            iconName="spoiler-text"
+            isDisabled={isFormatButtonDisabled('spoiler')}
+            onClick={() => handleToggleEditorMark('spoiler')}
+          />
+        )}
         <div className={styles.divider} />
         <FormatButton
           ariaLabel={lang('FormattingBoldAria')}
@@ -278,13 +281,15 @@ const TextFormatter = ({
           isDisabled={isFormatButtonDisabled('italic')}
           onClick={() => handleToggleEditorMark('italic')}
         />
-        <FormatButton
-          ariaLabel={lang('FormattingUnderlineAria')}
-          className={getFormatButtonClassName('underline')}
-          iconName="underlined"
-          isDisabled={isFormatButtonDisabled('underline')}
-          onClick={() => handleToggleEditorMark('underline')}
-        />
+        {!IS_TAU && ( // tau: see above
+          <FormatButton
+            ariaLabel={lang('FormattingUnderlineAria')}
+            className={getFormatButtonClassName('underline')}
+            iconName="underlined"
+            isDisabled={isFormatButtonDisabled('underline')}
+            onClick={() => handleToggleEditorMark('underline')}
+          />
+        )}
         <FormatButton
           ariaLabel={lang('FormattingStrikethroughAria')}
           className={getFormatButtonClassName('strikethrough')}
@@ -299,17 +304,19 @@ const TextFormatter = ({
           onClick={() => handleStructuralText('code')}
         />
         <div className={styles.divider} />
-        <FormatButton
-          ariaLabel={lang('FormattingAddDateAria')}
-          iconName="calendar"
-          onClick={handleOpenDatePicker}
-        />
+        {!IS_TAU && ( // tau: see above
+          <FormatButton
+            ariaLabel={lang('FormattingAddDateAria')}
+            iconName="calendar"
+            onClick={handleOpenDatePicker}
+          />
+        )}
         <FormatButton
           ariaLabel={lang(selectedLinkHref !== undefined ? 'EditLink' : 'FormattingAddLinkAria')}
           iconName="link"
           onClick={handleOpenLinkControl}
         />
-        {capabilities === 'full' && isRichInputExpanded && (
+        {capabilities === 'full' && isRichInputExpanded && !IS_TAU && ( // tau: see above
           <>
             <FormatButton ariaLabel={lang('RichButtonInline')} iconName="button" onClick={handleInsertButton} />
             <div className={styles.divider} />

@@ -1244,7 +1244,7 @@ const Composer = ({
       return MainButtonState.Stop;
     }
 
-    if ((IS_VOICE_RECORDING_SUPPORTED || IS_VIDEO_RECORDING_SUPPORTED)
+    if (!IS_TAU && (IS_VOICE_RECORDING_SUPPORTED || IS_VIDEO_RECORDING_SUPPORTED) // tau: no voice or video messages
       && !activeVoiceRecording && !activeVideoRecording && !isForwarding && !isRichInputExpansionActive
       && !(hasInputContent && !hasAttachments)) {
       return MainButtonState.Record;
@@ -2728,7 +2728,8 @@ const Composer = ({
     && !isComposerBlocked && !isEditingMedia;
   const canCloseRichInput = Boolean(isRichInputExpansionActive && !isComposerBlocked);
   const canToggleRichInput = canOpenRichInput || canCloseRichInput;
-  const shouldShowAiButton = (isRichInputExpansionActive || (shouldShowRichInputButton && hasInputContent))
+  const shouldShowAiButton = !IS_TAU // tau: no AI editor: the agent is the AI
+    && (isRichInputExpansionActive || (shouldShowRichInputButton && hasInputContent))
     && !isInStoryViewer && !hasAttachments && !isComposerBlocked && !activeRecording && !hasRichMediaBlocking;
   const {
     ref: voiceRecordBarRef, shouldRender: shouldRenderVoiceRecordBar,
@@ -3261,6 +3262,9 @@ const Composer = ({
           isRecordingVideoMode && 'record-video',
           Boolean(paidMessagesStars) && 'has-paid-stars',
           isPaidSend && 'paid',
+          // tau: Send only once there is something to send, as iOS's (src/tau/styles/tau.scss)
+          IS_TAU && mainButtonState === MainButtonState.Send && !hasInputContent && !hasAttachments // tau: see above
+          && 'tau-nothing-to-send',
         )}
         disabled={areRecordingsNotAllowed || hasRichMediaBlocking}
         allowDisabledClick

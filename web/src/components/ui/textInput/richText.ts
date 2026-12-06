@@ -55,6 +55,8 @@ import {
   type RichEditorMediaAttrs,
   type RichEditorMediaItem,
 } from '../../../util/tiptap/richMedia';
+import { tauBlockAsFormatted } from '../../../tau/components/composerMarkdown'; // tau: the composer's blocks as Markdown
+import { IS_TAU } from '../../../tau/config'; // tau: see above
 
 type InlineEntityType =
   ApiMessageEntityTypes.Bold
@@ -145,7 +147,8 @@ export function getRichInputAsFormatted(
   const parts: ApiFormattedText[] = [];
 
   for (let i = 0; i < value.blocks.length; i++) {
-    const part = getBlockAsFormatted(value.blocks[i], isApproximate);
+    const part = getBlockAsFormatted(value.blocks[i], isApproximate)
+      ?? (IS_TAU ? tauBlockAsFormatted(value.blocks[i], (block) => getBlockAsFormatted(block, true)) : undefined); // tau:
     if (!part) {
       return undefined;
     }
@@ -162,7 +165,7 @@ export function getRichInputAsFormatted(
   );
   const normalized = prepareTelegramEntities(formatted.text, formatted.entities);
 
-  return normalized.isValid || isApproximate ? {
+  return normalized.isValid || isApproximate || IS_TAU ? { // tau: Markdown, not Telegram's entities, is what is sent
     text: formatted.text,
     entities: normalized.entities.length ? normalized.entities : undefined,
   } : undefined;
