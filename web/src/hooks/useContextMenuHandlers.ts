@@ -7,6 +7,7 @@ import type { Signal } from '../util/signals';
 
 import { requestMutation } from '../lib/fasterdom/fasterdom';
 import { IS_IOS, IS_PWA, IS_TOUCH_ENV } from '../util/browser/windowEnvironment';
+import { IS_TAU } from '../tau/config'; // tau: a closing menu opens again where clicked
 import useLastCallback from './useLastCallback';
 
 const LONG_TAP_DURATION_MS = 200;
@@ -60,7 +61,7 @@ const useContextMenuHandlers = (
     e.preventDefault();
     e.stopPropagation();
 
-    if (contextMenuAnchor) {
+    if (contextMenuAnchor && (isContextMenuOpen || !IS_TAU)) { // tau: a closing menu opens again where clicked
       return;
     }
 

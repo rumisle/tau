@@ -281,3 +281,16 @@
 .tau-accent {
   color: var(--tau-accent);
 }
+
+// Menus open and close at one quick pace: Web A's close is a slower ease-in (opacity still above half 150 ms on) than
+// its open, so a menu seemed to linger. A closing menu takes no clicks: it stays mounted for a while after it is gone.
+.Menu .bubble {
+  --tau-menu-transition: 120ms cubic-bezier(0.2, 0, 0.2, 1);
+
+  transition: opacity var(--tau-menu-transition), transform var(--tau-menu-transition) !important;
+
+  &.closing {
+    pointer-events: none;
+    transition: opacity var(--tau-menu-transition), transform var(--tau-menu-transition) !important;
+  }
+}

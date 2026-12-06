@@ -7,6 +7,7 @@ import type { MenuPositionOptions } from '../../hooks/useMenuPosition';
 import { IS_BACKDROP_BLUR_SUPPORTED } from '../../util/browser/windowEnvironment';
 import buildClassName from '../../util/buildClassName';
 import captureEscKeyListener from '../../util/captureEscKeyListener';
+import { IS_TAU } from '../../tau/config'; // tau: menus close as fast as they open
 import { preventMessageInputBlurWithBubbling } from '../middle/helpers/preventMessageInputBlur';
 
 import useAppLayout from '../../hooks/useAppLayout';
@@ -52,6 +53,7 @@ type OwnProps =
   & MenuPositionOptions;
 
 const ANIMATION_DURATION = 200;
+const TAU_CLOSE_DURATION = 150; // tau: see above
 
 const Menu = ({
   ref: externalRef,
@@ -84,6 +86,7 @@ const Menu = ({
   const { ref: bubbleRef } = useShowTransition({
     isOpen,
     ref: externalRef,
+    closeDuration: IS_TAU ? TAU_CLOSE_DURATION : undefined, // tau: gone with its 120 ms fade (src/tau/styles/tau.scss)
     onCloseAnimationEnd,
   });
 
