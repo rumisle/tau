@@ -66,3 +66,19 @@ test('Accounts and Settings at the bottom of the list; Settings is tau\'s', asyn
   await settings.locator('.ListItem').filter({ hasText: 'About tau' }).click();
   await expect(app.locator('.settings-content').last()).toContainText(/pi [0-9a-f]{7}/);
 });
+
+test('the accent where iOS has it: the user\'s bubble, "working" in the list, a call\'s spinner', async ({ app, api }) => {
+  await api.chat('Accent other', ['hello']);
+  const id = await api.chat('Accent busy', ['hello']);
+  await app.locator('.chat-list .fullName').getByText('Accent other', { exact: true }).click();
+  await expect(app.locator('.Message.own .message-content').last()).toHaveCSS('background-color', 'rgb(235, 108, 164)');
+  await expect(app.locator('.Message.own .message-content').last()).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const gate = api.gate();
+  await api.send(id, gate.command, { wait: false });
+  const row = app.locator('.chat-list .ListItem').filter({ hasText: 'Accent busy' });
+  await expect(row.locator('.typing-status')).toHaveCSS('color', 'rgb(235, 108, 164)');
+  await row.click();
+  const spinner = app.locator('[data-tau-part="tool"] .Spinner > *, [data-tau-part="tool"] [class*="spinner"] > *').first();
+  await expect(spinner).toHaveCSS('background-color', 'rgb(235, 108, 164)');
+  gate.open();
+});

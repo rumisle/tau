@@ -155,6 +155,13 @@
   margin-left: auto;
 }
 
+// Web A's spinner is an image in one of its colors; a call at work spins in the accent, as iOS's
+.spinner > * {
+  background-color: var(--tau-accent);
+  background-image: none !important;
+  mask: var(--spinner-gray-data) center / 100% no-repeat;
+}
+
 .toolTime + .spinner {
   margin-left: 0;
 }

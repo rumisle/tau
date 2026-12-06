@@ -1,5 +1,6 @@
 // tau's theme over Web A's, after the iOS app's (ios/Tau/Theme/Theme.swift): the chat on a plain color, text on it
-// without bubbles, cards in the incoming bubble's color, the user's bubbles in the accent's tint. Light is Telegram's
+// without bubbles, cards in the incoming bubble's color, the user's bubbles in the accent, as Telegram's outgoing
+// bubbles take an accent, white on it. Light is Telegram's
 // Classic with tau's pink accent; dark is the tinted night the iOS screenshots show.
 
 :root.theme-light {
@@ -28,11 +29,13 @@
   --color-code: #d4528d !important;
   --color-primary: #eb6ca4 !important;
   --color-links: #d4528d !important;
-  --color-background-own: #fbe0ec !important;
-  --color-background-own-selected: #f3c6da !important;
-  --color-message-meta-own: #b9668b !important;
-  --color-accent-own: #c9568a !important;
-  --color-text-meta-colored: #b9668b !important;
+  --color-background-own: #eb6ca4 !important;
+  --color-background-own-selected: #d95e95 !important;
+  --color-message-meta-own: rgba(255, 255, 255, 0.75) !important;
+  --color-accent-own: #ffffff !important;
+  --color-text-meta-colored: rgba(255, 255, 255, 0.75) !important;
+  --color-code-own: #ffffff !important;
+  --color-code-own-bg: rgba(255, 255, 255, 0.2) !important;
 }
 
 :root.theme-dark {
@@ -64,8 +67,10 @@
   --color-background: #241a1d !important;
   --color-background-secondary: #1e1517 !important;
   --color-chat-hover: #2e2226 !important;
-  --color-background-own: #895e70 !important;
-  --color-background-own-selected: #9c6c80 !important;
+  --color-background-own: #eb6ca4 !important;
+  --color-background-own-selected: #d95e95 !important;
+  --color-code-own: #ffffff !important;
+  --color-code-own-bg: rgba(255, 255, 255, 0.2) !important;
   --color-message-meta-own: rgba(255, 255, 255, 0.6) !important;
   --color-accent-own: #ffffff !important;
   --color-text-meta-colored: rgba(255, 255, 255, 0.6) !important;
@@ -336,4 +341,21 @@
 // The title is no button (ChatListChrome.tsx, MiddleHeader): no profile to show
 .MiddleHeader .chat-info-wrapper {
   cursor: default;
+}
+
+// The user's text, white on the accent's bubble (its links, code and checks too, by Web A's own colors above)
+.Message.own .message-content {
+  --color-text: #ffffff;
+
+  color: #ffffff;
+}
+
+// What an agent does, in the accent as Telegram's typing: "working", "reader working" in the chat list, as in the
+// chat's header; white on the chat that is open
+.chat-list .ListItem.Chat .typing-status {
+  color: var(--color-primary);
+}
+
+.chat-list .ListItem.Chat.selected .typing-status {
+  color: var(--color-white);
 }
