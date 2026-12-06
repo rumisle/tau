@@ -116,8 +116,7 @@ test('the page tells the server whether the user looks at it', async ({ app }) =
 });
 
 test('Settings > Notifications: answers and their sound, nothing of Telegram\'s chat kinds', async ({ app }) => {
-  await app.locator('#LeftMainHeader .DropdownMenu button').first().click();
-  await app.locator('.MenuItem').filter({ hasText: 'Settings' }).click();
+  await app.getByRole('button', { name: 'Settings', exact: true }).click();
   await app.locator('.settings-main-scroll .ListItem').filter({ hasText: 'Notifications' }).first().click();
   await expect(app.locator('.settings-content').getByText('Answers', { exact: true })).toBeVisible();
   await expect(app.locator('.settings-content')).toContainText('Sound');

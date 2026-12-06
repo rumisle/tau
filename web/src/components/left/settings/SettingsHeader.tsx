@@ -155,7 +155,7 @@ const SettingsHeader = ({
       case SettingsScreens.EditProfile:
         return <h3>{lang('SettingsInformation')}</h3>;
       case SettingsScreens.General:
-        return <h3>{lang('General')}</h3>;
+        return <h3>{IS_TAU ? STRINGS.Appearance : lang('General')}</h3>; // tau: Appearance, as iOS calls it
       case SettingsScreens.QuickReaction:
         return <h3>{lang('DoubleTapSetting')}</h3>;
       case SettingsScreens.CustomEmoji:
@@ -175,7 +175,7 @@ const SettingsHeader = ({
       case SettingsScreens.Stickers:
         return <h3>{lang('Stickers')}</h3>;
       case SettingsScreens.Experimental:
-        return <h3>{lang('SettingsExperimental')}</h3>;
+        return <h3>{IS_TAU ? STRINGS.AboutTau : lang('SettingsExperimental')}</h3>; // tau: About, in its place
 
       case SettingsScreens.GeneralChatBackground:
         return <h3>{lang('ChatBackground')}</h3>;
@@ -337,6 +337,7 @@ const SettingsHeader = ({
         return <h3>{lang('SettingsPasskeyTitle')}</h3>;
 
       default:
+        if (IS_TAU) return <h3>{lang('Settings')}</h3>; // tau: no search, profile or Log Out: a Telegram account's
         return (
           <div className="settings-main-header">
             <h3 onClick={handleMultiClick}>

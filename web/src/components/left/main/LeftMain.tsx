@@ -12,6 +12,7 @@ import { selectCommunityPanelId } from '../../../global/selectors';
 import { IS_TAURI } from '../../../util/browser/globalEnvironment';
 import { IS_TOUCH_ENV } from '../../../util/browser/windowEnvironment';
 import buildClassName from '../../../util/buildClassName';
+import { IS_TAU } from '../../../tau/config'; // tau: the list's chrome
 
 import useSelector from '../../../hooks/data/useSelector';
 import useInterval from '../../../hooks/schedulers/useInterval';
@@ -20,6 +21,7 @@ import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
 import useShowTransitionDeprecated from '../../../hooks/useShowTransitionDeprecated';
 
+import { TauListFooter } from '../../../tau/components/ChatListChrome'; // tau: see below
 import Button from '../../ui/Button';
 import Transition from '../../ui/Transition';
 import NewChatButton from '../NewChatButton';
@@ -270,13 +272,16 @@ const LeftMain = ({
           onCloseAnimationEnd={handleForumPanelAnimationEnd}
         />
       )}
-      <NewChatButton
-        isShown={isNewChatButtonShown}
-        onNewPrivateChat={handleSelectContacts}
-        onNewChannel={handleSelectNewChannel}
-        onNewGroup={handleSelectNewGroup}
-        isAccountFrozen={isAccountFrozen}
-      />
+      {IS_TAU && <TauListFooter />/* tau: Accounts and Settings, as iOS's tabs (ChatListChrome.tsx) */}
+      {!IS_TAU && (
+        <NewChatButton // tau: New Chat is in the list's header, as iOS's compose button
+          isShown={isNewChatButtonShown}
+          onNewPrivateChat={handleSelectContacts}
+          onNewChannel={handleSelectNewChannel}
+          onNewGroup={handleSelectNewGroup}
+          isAccountFrozen={isAccountFrozen}
+        />
+      )}
     </div>
   );
 };

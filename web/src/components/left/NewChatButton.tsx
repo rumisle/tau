@@ -4,8 +4,6 @@ import {
 import { getActions } from '../../global';
 
 import buildClassName from '../../util/buildClassName';
-import { hostOf, openNewChat, servers } from '../../tau/api/session'; // tau: New Chat is a draft at once
-import { IS_TAU } from '../../tau/config'; // tau: New Chat is a draft at once
 
 import useLang from '../../hooks/useLang';
 
@@ -51,10 +49,6 @@ const NewChatButton = ({
   );
 
   const toggleIsMenuOpen = useCallback(() => {
-    if (IS_TAU) { // tau: New Chat is a draft at once, no menu
-      openNewChat();
-      return;
-    }
     if (isAccountFrozen) {
       openFrozenAccountModal();
       return;
@@ -81,10 +75,6 @@ const NewChatButton = ({
         color="primary"
         className={isMenuOpen ? 'active' : ''}
         onClick={toggleIsMenuOpen}
-        onContextMenu={IS_TAU ? (e) => { // tau: New Chat on another server, with several
-          e.preventDefault(); // tau: see above
-          if (servers().length > 1) setIsMenuOpen(true); // tau: see above
-        } : undefined} // tau: see above
         ariaLabel={lang(isMenuOpen ? 'Close' : 'NewMessageTitle')}
         tabIndex={-1}
       >
@@ -98,11 +88,7 @@ const NewChatButton = ({
         autoClose
         onClose={handleClose}
       >
-        {IS_TAU ? servers().map((server) => ( // tau: the servers, New Chat on one (a right-click, with several)
-          <MenuItem key={server.slot} icon="new-chat-filled" onClick={() => openNewChat(server.slot)}>
-            {hostOf(server.origin)}
-          </MenuItem>
-        )) : menuItems}
+        {menuItems}
       </Menu>
     </div>
   );

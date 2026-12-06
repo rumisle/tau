@@ -125,8 +125,7 @@ web/src/tau/
   bubble is a local message (a fraction above the chat's last ID) with Telegram's clock, one check once queued, the red
   badge when refused, and `updateMessageSendSucceeded` when its entry comes, matched by text before the record if need
   be. The outbox lasts in IndexedDB, one per tab (`db/outbox.ts`): each tab holds a Web Lock, and a tab that opens
-  adopts the outboxes of tabs gone, so a reload or a crash sends what was left. New Chat (Web A's New Message button,
-  without its menu) is a draft chat with an ID of its own, not listed, whose messages wait in the outbox for the
+  adopts the outboxes of tabs gone, so a reload or a crash sends what was left. New Chat (the list's compose button, below) is a draft chat with an ID of its own, not listed, whose messages wait in the outbox for the
   conversation's create; once created, the conversation opens in its place.
 - **The composer** is Web A's rich field, made a field for Markdown (`components/composerMarkdown.ts`,
   `composerInputRules.ts`): Markdown typed in it stays the text it is, as iOS's field keeps it (Web A makes `# ` a
@@ -237,11 +236,27 @@ web/src/tau/
   again after 40 seconds or more, or the browser back online, replaces each socket at once; after less, a socket that
   does not answer within 3 seconds is replaced; a wait for a backoff is cut short. A fork with nothing kept starts
   from its original's entries up to its point, so its subscribe asks only for what came after (`seedFork`).
+- **The chat list's chrome is iOS's** (`components/ChatListChrome.tsx`), in place of Web A's main menu (its Archived,
+  night mode, Telegram's features, bug report, app install, versions): the button at the top left of the list folds it
+  away, the chat taking the window, and the chat's header has it to unfold it (kept in localStorage; a window too
+  narrow for both columns has Web A's own toggle); New Chat is the compose button at the list's top right, as iOS's in
+  its navigation bar (a right-click picks the server, with several), and in the chat's header while the list is folded,
+  as iOS's chat has it; Accounts and Settings are at the bottom of the list, iOS's other two tabs (Accounts opened there
+  goes back to the list); Servers are in Settings, as iOS has them. Web A's New Message button (shown on hover) is not
+  there.
+- **The chat's header** (`components/UsageRing.tsx`): Web A's search button is a ring of how full the context is (the
+  share of the model's window the latest response used, as iOS counts it: `computeUsage`), in the accent color, orange
+  from 80% and red from 95%; a click shows the usage, as iOS's Usage submenu does (the context, the spend, tokens, the
+  cache, the spend by model). The title opens nothing, as iOS's: Web A's User Info is a Telegram profile.
+- **Settings is tau's** (`components/TauSettings.tsx`, iOS's SettingsController): tau with its servers' state, Servers,
+  then Appearance (Web A's General without its wallpaper: text size, theme, time format, keyboard), Notifications,
+  Usage, Data and Storage, and About tau (each server's host and pi commit, what tau is made of), with no search,
+  profile, Log Out or Telegram's rows. Its screens are Web A's settings screens, tau's in their places.
 - **The chat's ⋯ menu is tau's** (`components/ChatMenu.tsx`, in Web A's header menu, with its nested submenus): the
   model, in a picker (`components/ModelPicker.tsx`: Web A's searchable picker in a modal of its own root, recent models
   first, Enter takes the first match), the thinking level (`api/agent.ts`: shown at once, sent in order with the chat's
-  messages, believed until the `pi.agent` doc agrees, as iOS's `ServerStore.agent`), Usage (how full the context is and
-  the spend, the numbers a level down, as iOS counts them: `computeUsage`), and Compact Context, never repeated after a
+  messages, believed until the `pi.agent` doc agrees, as iOS's `ServerStore.agent`), Search (Web A's chat search, whose
+  header button the context's ring has replaced), and Compact Context, never repeated after a
   lost connection. Its changes and notices are Web A's toasts, as iOS's are Telegram's: "Model changed to **…**",
   "Thinking set to **…**", "Compacting the context".
 - **Rename** (`components/RenameModal.tsx`), in the chat's ⋯ menu and the chat list's: a small dialog with the title
@@ -357,13 +372,13 @@ to each, cross-origin for all but the one that served it. That needs:
 - the serving server's CSP listing the servers added (a `connect-src` the app asks the server to extend, or `https:`
   and `wss:` on a tailnet).
 
-Built so (`api/servers.ts`, `components/ServersModal.tsx`): Servers, in the main menu, lists this page's server and
+Built so (`api/servers.ts`, `components/ServersModal.tsx`): Servers, in Settings, lists this page's server and
 those added, with their status as Telegram's proxy list says it ("Connected, ping 42 ms", the ping `/auth`'s time); Add
 Server takes an address and a token, which `/auth` must take; a right-click removes one (its chats leave the list). The
 session keeps a link per server: its socket, chat list, outbox (in IndexedDB per origin) and models. Conversation IDs
 become global on each socket (a server's slot above bit 40, as iOS's MultiStore; the first server's IDs are its own), so
 the replicas, the outbox and Web A's chat IDs need no server beside them; a kept file's media ID carries its slot. New
-Chat goes to the server used last; the New Message button's right-click picks another. The server answers CORS on
+Chat goes to the server used last; the compose button's right-click picks another. The server answers CORS on
 `/auth` and `/files`; its CSP already lets the page connect anywhere.
 
 ## 4. Tests, fast

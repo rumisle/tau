@@ -318,3 +318,22 @@
     opacity: 0;
   }
 }
+
+// The chat list folded away (components/ChatListChrome.tsx): the chat takes the window, where the list sits beside it
+@media (min-width: 926px) {
+  body.tau-chat-list-collapsed {
+    #Main {
+      grid-template-columns: 1fr;
+    }
+
+    #LeftColumn,
+    #FoldersSidebar {
+      display: none;
+    }
+  }
+}
+
+// The title is no button (ChatListChrome.tsx, MiddleHeader): no profile to show
+.MiddleHeader .chat-info-wrapper {
+  cursor: default;
+}

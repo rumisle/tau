@@ -35,13 +35,13 @@ test('a chat\'s draft outlives a reload, shows as Draft: in the list, and goes o
 
 test('New Chat keeps what was written in it', async ({ app }) => {
   await app.locator('.chat-list').hover();
-  await app.getByRole('button', { name: 'New Message' }).click();
+  await app.getByRole('button', { name: 'New Chat' }).first().click();
   await expect(app.locator('.MiddleHeader').getByText('New Chat')).toBeVisible();
   await app.locator(field).click();
   await app.keyboard.type('an idea for later');
   await app.waitForTimeout(200);
   await app.reload();
   await app.locator('.chat-list').hover();
-  await app.getByRole('button', { name: 'New Message' }).click();
+  await app.getByRole('button', { name: 'New Chat' }).first().click();
   await expect(app.locator(field)).toHaveText('an idea for later');
 });

@@ -54,7 +54,7 @@ test('Rename from the chat\'s ⋯ menu; Esc leaves the title as it was', async (
 
 test('New Chat renamed before its first message is created with that name', async ({ app }) => {
   await app.locator('.chat-list').hover();
-  await app.getByRole('button', { name: 'New Message' }).click();
+  await app.getByRole('button', { name: 'New Chat' }).first().click();
   await expect(app.locator('.MiddleHeader').getByText('New Chat')).toBeVisible();
   await app.getByRole('button', { name: 'More options' }).click();
   await app.locator('.HeaderMenuContainer .MenuItem').filter({ hasText: 'Rename' }).click();

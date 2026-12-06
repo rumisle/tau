@@ -23,6 +23,7 @@ import {
 import captureEscKeyListener from '../../util/captureEscKeyListener';
 import { resolveTransitionName } from '../../util/resolveTransitionName';
 import { captureControlledSwipe } from '../../util/swipeController';
+import { IS_TAU } from '../../tau/config'; // tau: see above
 import { isComposerHasSelection } from '../middle/composer/helpers/selection';
 
 import useFoldersReducer from '../../hooks/reducers/useFoldersReducer';
@@ -33,6 +34,7 @@ import { useStateRef } from '../../hooks/useStateRef';
 import useSyncEffect from '../../hooks/useSyncEffect';
 import useSyncEffectWithPrevDeps from '../../hooks/useSyncEffectWithPrevDeps';
 
+import { takeAccountsFromList } from '../../tau/components/ChatListChrome'; // tau: Accounts from the list
 import Transition from '../ui/Transition';
 import ArchivedChats from './ArchivedChats.async';
 import LeftMain from './main/LeftMain';
@@ -179,7 +181,9 @@ function LeftColumn({
       }, RESET_TRANSITION_DELAY_MS);
     }
 
-    if (forceReturnToChatList === true) {
+    if (forceReturnToChatList === true
+      || (IS_TAU && contentKey === LeftColumnContent.Settings // tau: Accounts opened from the list goes back to it
+        && settingsScreen === SettingsScreens.ActiveSessions && takeAccountsFromList())) { // tau: see above
       fullReset();
       return;
     }

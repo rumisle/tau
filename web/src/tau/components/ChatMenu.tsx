@@ -6,8 +6,8 @@ import { getActions, getGlobal } from '../../global';
 import type { Agent } from '../api/agent';
 
 import {
-  agentOf, cachedModels, compact, configureAgent, describeContext, formatCost, formatTokens, loadModels, modelName,
-  onAgentChange, recentModels, rememberModel, summarizeUsage, thinkingLevels, thinkingTitle, usageOf,
+  agentOf, cachedModels, compact, configureAgent, loadModels, modelName,
+  onAgentChange, recentModels, rememberModel, thinkingLevels, thinkingTitle,
 } from '../api/agent';
 import {
   compactionSince, openConversation, slotOfChat, subagentsOf,
@@ -77,21 +77,11 @@ function quickModels(agent: Agent, slot: number) {
     .filter((model): model is NonNullable<typeof model> => Boolean(model));
 }
 
-function UsageRow({ title, value }: { title: string; value: string }) {
-  return (
-    <MenuItem disabled className="tau-usage-row">
-      <MenuItemTitle>{title}</MenuItemTitle>
-      <MenuItemSubtitle>{value}</MenuItemSubtitle>
-    </MenuItem>
-  );
-}
-
 const ChatMenu = ({
   chatId, isOpen, x, y, shouldCloseFast, canSearch, onSearch, onClose,
 }: OwnProps) => {
   const [agent, setAgent] = useState<Agent>(() => agentOf(chatId));
   useEffect(() => onAgentChange(() => setAgent(agentOf(chatId))), [chatId]);
-  const usage = usageOf(chatId);
   // Also while it closes: its rows stay until its animation ends
   const subagents = subagentsOf(chatId);
   // While it is open, the working ones' times keep going, row by row in place
@@ -173,31 +163,6 @@ const ChatMenu = ({
         <MenuItemSubtitle>{thinkingTitle(agent.thinkingLevel)}</MenuItemSubtitle>
       </NestedMenuItem>
       <MenuSeparator />
-      <NestedMenuItem
-        icon="info"
-        submenu={(
-          <>
-            <UsageRow title={STRINGS.UsageContext} value={describeContext(usage)} />
-            <UsageRow title={STRINGS.UsageCost} value={formatCost(usage.cost)} />
-            <MenuSeparator />
-            <UsageRow
-              title={STRINGS.UsageTokens}
-              value={`${formatTokens(usage.total.input)} in, ${formatTokens(usage.total.output)} out`}
-            />
-            <UsageRow
-              title={STRINGS.UsageCached}
-              value={`${formatTokens(usage.total.cacheRead)} read, ${formatTokens(usage.total.cacheWrite)} written`}
-            />
-            {usage.models.length > 1 && <MenuSeparator />}
-            {usage.models.length > 1 && usage.models.map(({ model, usage: each }) => (
-              <UsageRow key={model} title={model.split('/').at(-1)!} value={formatCost(each.cost)} />
-            ))}
-          </>
-        )}
-      >
-        <MenuItemTitle>{STRINGS.MenuUsage}</MenuItemTitle>
-        <MenuItemSubtitle>{summarizeUsage(usage)}</MenuItemSubtitle>
-      </NestedMenuItem>
       {subagents.length > 0 && (
         <NestedMenuItem
           icon="bots"

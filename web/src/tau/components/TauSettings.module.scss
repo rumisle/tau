@@ -1,0 +1,45 @@
+// tau's Settings (TauSettings.tsx): iOS's profile row, the app's icon and its servers' state
+
+.root {
+  overflow-y: scroll;
+  height: calc(100% - var(--column-header-height));
+  padding: 0 1rem 1rem;
+  background-color: var(--color-background-secondary);
+}
+
+.profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.5rem 1rem 1.25rem;
+}
+
+.logo {
+  width: 5.5rem;
+  height: 5.5rem;
+  border-radius: 50%;
+}
+
+.name {
+  margin-top: 0.75rem;
+  font-size: 1.25rem;
+  font-weight: var(--font-weight-medium);
+}
+
+.subtitle {
+  margin-top: 0.125rem;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.value {
+  overflow: hidden;
+
+  max-width: 10rem;
+  margin-inline-start: auto;
+
+  font-size: 0.9375rem;
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

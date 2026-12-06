@@ -1,0 +1,68 @@
+// The window's chrome, tau's (docs/web.md "The chat list's chrome", "The chat's header", "Settings"): the button at
+// the top of the list folds it away and the chat's header brings it back, with New Chat there meanwhile; Accounts and
+// Settings at the bottom of the list, as iOS's tabs; the chat's header has the context's ring, whose click shows the
+// usage, and a title that opens nothing; Settings is tau's, not a Telegram account's.
+import { expect, test } from './fixtures.ts';
+
+const field = '#editable-message-text';
+
+test('the list folds away and back; New Chat is in the chat\'s header meanwhile; the choice outlives a reload', async ({ app, api }) => {
+  await api.chat('Chrome fold', ['hello']);
+  await app.locator('.chat-list .fullName').getByText('Chrome fold', { exact: true }).click();
+  await expect(app.locator(field)).toBeVisible();
+  const header = app.locator('.MiddleHeader');
+  await expect(header.getByRole('button', { name: 'New Chat' })).toHaveCount(0);
+  await app.getByRole('button', { name: 'Hide Chat List' }).click();
+  await expect(app.locator('#LeftColumn')).toBeHidden();
+  await expect(header.getByRole('button', { name: 'New Chat' })).toBeVisible();
+  // The chat takes the window
+  const width = await app.locator('#MiddleColumn').evaluate((element) => element.getBoundingClientRect().width);
+  expect(width).toBeGreaterThan(app.viewportSize()!.width - 40);
+  await app.reload();
+  await expect(app.locator('#LeftColumn')).toBeHidden();
+  await app.getByRole('button', { name: 'Show Chat List' }).click();
+  await expect(app.locator('.chat-list .fullName').getByText('Chrome fold', { exact: true })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Show Chat List' })).toHaveCount(0);
+});
+
+test('the header: the context\'s ring shows the usage; the title opens nothing; no search button', async ({ app, api }) => {
+  await api.chat('Chrome header', ['hello']);
+  await app.locator('.chat-list .fullName').getByText('Chrome header', { exact: true }).click();
+  await expect(app.locator(field)).toBeVisible();
+  const header = app.locator('.MiddleHeader');
+  await expect(header.locator('button[aria-label*="Search"]')).toHaveCount(0);
+  const ring = header.getByRole('button', { name: /^Context \d+% full$/ });
+  await expect(ring).toBeVisible();
+  await ring.click();
+  const menu = app.locator('.tau-usage-menu');
+  await expect(menu.locator('.tau-usage-row').filter({ hasText: 'Context' })).toContainText(/\d+%, .* of 200k/);
+  await expect(menu.locator('.tau-usage-row').filter({ hasText: 'Tokens' })).toContainText(/ in, .* out/);
+  await expect(menu.locator('.tau-usage-row').filter({ hasText: 'Cost' })).toContainText('$');
+  await app.keyboard.press('Escape');
+  await header.locator('.chat-info-wrapper').click();
+  await expect(app.locator('#RightColumn').getByText('User Info')).toHaveCount(0);
+  await expect(header.locator('.chat-info-wrapper')).toHaveCSS('cursor', 'default');
+});
+
+test('Accounts and Settings at the bottom of the list; Settings is tau\'s', async ({ app }) => {
+  await app.getByRole('button', { name: 'Accounts', exact: true }).click();
+  await expect(app.locator('[data-tau-accounts]')).toBeVisible();
+  // Back to the list, as from a tab of its own
+  await app.keyboard.press('Escape');
+  await expect(app.locator('#LeftColumn-main')).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+  await app.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = app.locator('.settings-main-scroll');
+  await expect(settings).toContainText('tau');
+  await expect(settings.locator('.ListItem')).toHaveText([
+    /^Servers127\.0\.0\.1:\d+$/, 'Appearance', 'Notifications', 'Usage', 'Data and Storage', 'About tau',
+  ]);
+  await expect(app.locator('.left-header.secondary')).toHaveText('Settings');
+
+  await settings.locator('.ListItem').filter({ hasText: 'Appearance' }).click();
+  await expect(app.locator('.left-header.secondary').last()).toContainText('Appearance');
+  await expect(app.locator('.settings-content').last()).not.toContainText('Chat Wallpaper');
+  await app.keyboard.press('Escape');
+  await settings.locator('.ListItem').filter({ hasText: 'About tau' }).click();
+  await expect(app.locator('.settings-content').last()).toContainText(/pi [0-9a-f]{7}/);
+});

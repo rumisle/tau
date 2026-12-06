@@ -1,5 +1,5 @@
 // Several servers (docs/web.md "Several servers"): another server added by its address and token in Servers, its chats
-// in the one list beside this page's server's, sent to and answered there; New Chat on it from the New Message
+// in the one list beside this page's server's, sent to and answered there; New Chat on it from the New Chat
 // button's right-click; the list kept over a reload; removed, its chats leave.
 import type { Page } from '@playwright/test';
 
@@ -16,8 +16,10 @@ const listItem = (app: Page, title: string) => app.locator('.chat-list .ListItem
   .filter({ has: app.locator('.fullName').getByText(title, { exact: true }) });
 
 async function openServers(app: Page) {
-  await app.getByRole('button', { name: 'Open menu' }).click();
-  await app.locator('.MenuItem').filter({ hasText: 'Servers' }).click();
+  // Settings > Servers, as iOS has them
+  const row = app.locator('.settings-main-scroll .ListItem').filter({ hasText: 'Servers' });
+  if (!await row.isVisible()) await app.getByRole('button', { name: 'Settings', exact: true }).click();
+  await row.click();
   await expect(app.locator('.tau-servers .modal-dialog')).toBeVisible();
 }
 
@@ -44,6 +46,8 @@ test('a second server: added, its chats in the list and answered there, New Chat
     const row = app.locator('.tau-server').filter({ hasText: second.host });
     await expect(row).toContainText('Connected');
     await app.keyboard.press('Escape');
+    // Back from Settings to the list
+    await app.keyboard.press('Escape');
 
     // Its chat in the one list, sent to and answered on that server
     await listItem(app, 'Over there').click();
@@ -58,7 +62,7 @@ test('a second server: added, its chats in the list and answered there, New Chat
 
     // New Chat on it, from the button's right-click
     await app.locator('.chat-list').hover();
-    await app.getByRole('button', { name: 'New Message' }).click({ button: 'right' });
+    await app.getByRole('button', { name: 'New Chat' }).first().click({ button: 'right' });
     await app.locator('.MenuItem:visible').filter({ hasText: second.host }).click();
     await expect(app.locator('.MiddleHeader')).toContainText(second.host);
     // Once the last chat has slid out of sight
@@ -82,6 +86,7 @@ test('a second server: added, its chats in the list and answered there, New Chat
     await app.locator('.tau-server').filter({ hasText: second.host }).click({ button: 'right' });
     await app.locator('.MenuItem:visible').filter({ hasText: 'Remove' }).click();
     await expect(app.locator('.tau-server')).toHaveCount(1);
+    await app.keyboard.press('Escape');
     await app.keyboard.press('Escape');
     await expect(listItem(app, 'Over there')).toHaveCount(0);
     await expect(listItem(app, 'Over here')).toBeVisible();

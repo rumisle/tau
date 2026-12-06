@@ -21,6 +21,7 @@ import { IS_APP, IS_MAC_OS } from '../../../util/browser/windowEnvironment';
 import buildClassName from '../../../util/buildClassName';
 import captureEscKeyListener from '../../../util/captureEscKeyListener';
 import { formatDateTime, secondsToDate } from '../../../util/localization/dateFormat';
+import { IS_TAU } from '../../../tau/config'; // tau: the list's chrome
 
 import useAppLayout from '../../../hooks/useAppLayout';
 import useConnectionStatus from '../../../hooks/useConnectionStatus';
@@ -28,6 +29,7 @@ import { useHotkeys } from '../../../hooks/useHotkeys';
 import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
 
+import { TauComposeButton, TauListButton } from '../../../tau/components/ChatListChrome'; // tau: see below
 import Icon from '../../common/icons/Icon';
 import MainMenuDropdown from '../../common/MainMenuDropdown';
 import PeerChip from '../../common/PeerChip';
@@ -250,13 +252,16 @@ const LeftMainHeader = ({
         data-tauri-drag-region={IS_WITH_WINDOW_BUTTONS ? true : undefined}
       >
         {lang.isRtl && <div className="DropdownMenuFiller" />}
-        <MainMenuDropdown
-          trigger={MainButton}
-          className={buildClassName(
-            hasMenu && isFoldersSidebarShown && !IS_WITH_WINDOW_BUTTONS && !isSearchButton && 'hide-menu-button',
-            isSearchButton && 'forum-search-button',
-          )}
-        />
+        {IS_TAU && hasMenu && <TauListButton />/* tau: folds the list away, no main menu (ChatListChrome.tsx) */}
+        {(!IS_TAU || !hasMenu) && (
+          <MainMenuDropdown // tau: see above
+            trigger={MainButton}
+            className={buildClassName(
+              hasMenu && isFoldersSidebarShown && !IS_WITH_WINDOW_BUTTONS && !isSearchButton && 'hide-menu-button',
+              isSearchButton && 'forum-search-button',
+            )}
+          />
+        )}
         <SearchInput
           inputId="telegram-search-input"
           resultsItemSelector=".LeftSearch .ListItem-button"
@@ -284,6 +289,7 @@ const LeftMainHeader = ({
             canShow={withStoryToggler}
           />
         </SearchInput>
+        {IS_TAU && <TauComposeButton />/* tau: New Chat, as iOS's compose button */}
         {isCurrentUserPremium && <StatusButton />}
         {hasPasscode && (
           <Button

@@ -6,7 +6,7 @@ test('New Chat is a draft; its first message makes the chat, opened with the ans
   await api.chat('Before the draft', ['hello']);
   await expect(app.locator('.chat-list').getByText('Before the draft', { exact: true })).toBeVisible();
   await app.locator('.chat-list').hover();
-  await app.getByRole('button', { name: 'New Message' }).click();
+  await app.getByRole('button', { name: 'New Chat' }).first().click();
   await expect(app.locator('.MiddleHeader').getByText('New Chat')).toBeVisible();
   await app.locator('#editable-message-text').click();
   await app.keyboard.type('the first message');

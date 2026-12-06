@@ -41,6 +41,8 @@ import { useHotkeys } from '../../hooks/useHotkeys';
 import useLang from '../../hooks/useLang';
 import useLastCallback from '../../hooks/useLastCallback';
 
+import { TauComposeButton } from '../../tau/components/ChatListChrome'; // tau: see below
+import UsageRing from '../../tau/components/UsageRing'; // tau: see below
 import CustomEmoji from '../common/CustomEmoji';
 import Icon from '../common/icons/Icon';
 import Button from '../ui/Button';
@@ -345,9 +347,11 @@ const HeaderActions = ({
           </MenuItem>
         </DropdownMenu>
       )}
+      {IS_TAU && <TauComposeButton isInHeader />/* tau: New Chat while the list is folded away, as iOS's chat has it */}
+      {IS_TAU && <UsageRing chatId={chatId} />/* tau: how full the context is, in the search button's place */}
       {!isMobile && (
         <>
-          {canSearch && (
+          {canSearch && !IS_TAU && ( // tau: Search is in the ⋯ menu
             <Button
               round
               ripple={isRightColumnShown}

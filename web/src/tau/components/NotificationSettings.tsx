@@ -59,7 +59,7 @@ const NotificationSettings = ({
           onChange={handleChange}
         />
         <Checkbox
-          label={lang('NotificationsSound')}
+          label={STRINGS.NotificationsSound}
           checked={isOn && notificationSoundVolume > 0}
           disabled={!isOn}
           onChange={handleSoundChange}

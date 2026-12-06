@@ -5,8 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
 async function openUsage(app: Page) {
-  await app.locator('#LeftMainHeader .DropdownMenu button').first().click();
-  await app.locator('.MenuItem').filter({ hasText: 'Settings' }).click();
+  await app.getByRole('button', { name: 'Settings', exact: true }).click();
   await app.locator('.settings-main-scroll .ListItem').filter({ hasText: 'Usage' }).click();
   await expect(app.locator('[data-tau-usage="ready"]')).toBeVisible();
 }

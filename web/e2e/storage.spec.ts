@@ -8,8 +8,7 @@ const listItem = (app: Page, title: string) => app.locator('.chat-list .ListItem
   .filter({ has: app.locator('.fullName').getByText(title, { exact: true }) });
 
 async function openDataAndStorage(app: Page) {
-  await app.locator('#LeftMainHeader .DropdownMenu button').first().click();
-  await app.locator('.MenuItem').filter({ hasText: 'Settings' }).click();
+  await app.getByRole('button', { name: 'Settings', exact: true }).click();
   await app.locator('.settings-main-scroll .ListItem').filter({ hasText: 'Data and Storage' }).click();
 }
 

@@ -21,6 +21,7 @@ import useSettingsHighlight from './hooks/useSettingsHighlight';
 import AccountsSettings from '../../../tau/components/AccountsSettings'; // tau: Accounts, in Devices' place
 import DataSettings from '../../../tau/components/DataSettings'; // tau: its own
 import NotificationSettings from '../../../tau/components/NotificationSettings'; // tau: its own
+import TauSettings, { TauAbout } from '../../../tau/components/TauSettings'; // tau: tau's Settings
 import UsageSettings from '../../../tau/components/UsageSettings'; // tau: Usage, in Privacy's place
 import Transition from '../../ui/Transition';
 import SettingsFolders from './folders/SettingsFolders';
@@ -295,6 +296,7 @@ const Settings = ({
 
     switch (currentScreen) {
       case SettingsScreens.Main:
+        if (IS_TAU) return <TauSettings isActive={isActive} onReset={handleReset} />; // tau: tau's Settings
         return (
           <SettingsMain isActive={isActive} onReset={handleReset} />
         );
@@ -376,6 +378,7 @@ const Settings = ({
           <SettingsStickers isActive={isScreenActive} onReset={handleReset} />
         );
       case SettingsScreens.Experimental:
+        if (IS_TAU) return <TauAbout isActive={isScreenActive} onReset={handleReset} />; // tau: About, in its place
         return (
           <SettingsExperimental isActive={isScreenActive} onReset={handleReset} />
         );

@@ -13,6 +13,7 @@ import {
   IS_ANDROID, IS_IOS, IS_MAC_OS,
 } from '../../../util/browser/windowEnvironment';
 import { getSystemTheme } from '../../../util/systemTheme';
+import { IS_TAU } from '../../../tau/config'; // tau: no wallpaper
 
 import useAppLayout from '../../../hooks/useAppLayout';
 import useHistoryBack from '../../../hooks/useHistoryBack';
@@ -134,14 +135,16 @@ const SettingsGeneral = ({
           value={messageTextSize}
           onChange={handleMessageTextSizeChange}
         />
-        <ListItem
-          icon="appearance-filled"
-          iconBg="orange"
-          narrow
-          onClick={() => openSettingsScreen({ screen: SettingsScreens.GeneralChatBackground })}
-        >
-          {lang('ChatBackground')}
-        </ListItem>
+        {!IS_TAU && ( // tau: the chat is on a plain color (src/tau/styles/tau.scss)
+          <ListItem
+            icon="appearance-filled"
+            iconBg="orange"
+            narrow
+            onClick={() => openSettingsScreen({ screen: SettingsScreens.GeneralChatBackground })}
+          >
+            {lang('ChatBackground')}
+          </ListItem>
+        )}
       </Island>
 
       <IslandTitle dir={lang.isRtl ? 'rtl' : undefined}>{lang('Theme')}</IslandTitle>

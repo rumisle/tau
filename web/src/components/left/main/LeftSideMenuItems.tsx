@@ -31,15 +31,12 @@ import { IS_MULTIACCOUNT_SUPPORTED, IS_TAURI } from '../../../util/browser/globa
 import { getPromptInstall } from '../../../util/installPrompt';
 import { switchPermanentWebVersion } from '../../../util/permanentWebVersion';
 import { getSystemTheme } from '../../../util/systemTheme';
-import { IS_TAU } from '../../../tau/config'; // tau: Telegram-only UI left out
-import { STRINGS } from '../../../tau/strings'; // tau: servers
 
 import useFlag from '../../../hooks/useFlag';
 import { useFolderManagerForUnreadCounters } from '../../../hooks/useFolderManager';
 import useLang from '../../../hooks/useLang';
 import useLastCallback from '../../../hooks/useLastCallback';
 
-import { openServers } from '../../../tau/components/ServersModal'; // tau: servers
 import AttachBotItem from '../../middle/composer/AttachBotItem';
 import ConfirmDialog from '../../ui/ConfirmDialog';
 import MenuItem from '../../ui/MenuItem';
@@ -191,9 +188,18 @@ const LeftSideMenuItems = ({
           <MenuSeparator />
         </>
       )}
-      {/* tau: no profile or saved messages */}
-      {!IS_TAU && <MenuItem icon="user" onClick={handleSelectMyProfile}>{lang('MenuMyProfile')}</MenuItem>}
-      {!IS_TAU && <MenuItem icon="saved-messages" onClick={handleSelectSaved}>{lang('MenuSavedMessages')}</MenuItem>}
+      <MenuItem
+        icon="user"
+        onClick={handleSelectMyProfile}
+      >
+        {lang('MenuMyProfile')}
+      </MenuItem>
+      <MenuItem
+        icon="saved-messages"
+        onClick={handleSelectSaved}
+      >
+        {lang('MenuSavedMessages')}
+      </MenuItem>
       {archiveSettings.isHidden && (
         <MenuItem
           icon="archive"
@@ -205,9 +211,13 @@ const LeftSideMenuItems = ({
           )}
         </MenuItem>
       )}
-      {/* tau: no contacts or wallet */}
-      {!IS_TAU && <MenuItem icon="group" onClick={onSelectContacts}>{lang('MenuContacts')}</MenuItem>}
-      {!IS_TAU && isWalletAvailable && (
+      <MenuItem
+        icon="group"
+        onClick={onSelectContacts}
+      >
+        {lang('MenuContacts')}
+      </MenuItem>
+      {isWalletAvailable && (
         <MenuItem
           icon="gram-outline"
           onClick={handleOpenWallet}
@@ -226,7 +236,6 @@ const LeftSideMenuItems = ({
           onMenuClosed={onBotMenuClosed}
         />
       ))}
-      {IS_TAU && <MenuItem icon="link" onClick={openServers}>{STRINGS.MenuServers}</MenuItem>/* tau: servers */}
       <MenuItem
         icon="settings"
         onClick={onSelectSettings}

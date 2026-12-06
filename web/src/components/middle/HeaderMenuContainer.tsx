@@ -645,7 +645,7 @@ const HeaderMenuContainer = ({
             x={x}
             y={y}
             shouldCloseFast={shouldCloseFast}
-            canSearch={isMobile && canSearch}
+            canSearch={canSearch}
             onSearch={handleSearch}
             onClose={closeMenu}
           />

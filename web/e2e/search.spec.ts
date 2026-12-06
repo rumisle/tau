@@ -51,7 +51,9 @@ test('the chat list\'s search: chats by title, then messages with their words ma
 test('a chat\'s own search lists its matches newest first and goes to each', async ({ app, api }) => {
   await api.chat('Own search', ['the axolotl sleeps', 'nothing here', 'one more axolotl fact', 'filler']);
   await app.locator('.chat-list .fullName').getByText('Own search', { exact: true }).click();
-  await app.locator('.MiddleHeader button[aria-label*="Search"]').first().click();
+  // In the ⋯ menu: the header has the context's ring in the search button's place
+  await app.getByRole('button', { name: 'More options' }).click();
+  await app.locator('.HeaderMenuContainer .MenuItem').filter({ hasText: 'Search' }).click();
   await expect(app.locator('#MiddleSearch input')).toBeFocused();
   await app.keyboard.type('axolotl');
   await app.keyboard.press('Enter');

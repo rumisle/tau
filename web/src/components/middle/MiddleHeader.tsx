@@ -36,6 +36,7 @@ import { IS_TAURI } from '../../util/browser/globalEnvironment';
 import { IS_MAC_OS } from '../../util/browser/windowEnvironment';
 import buildClassName from '../../util/buildClassName';
 import { isUserId } from '../../util/entities/ids';
+import { IS_TAU } from '../../tau/config'; // tau: the list's chrome, the title
 
 import useAppLayout from '../../hooks/useAppLayout';
 import useConnectionStatus from '../../hooks/useConnectionStatus';
@@ -45,6 +46,7 @@ import useLongPress from '../../hooks/useLongPress';
 import usePreviousDeprecated from '../../hooks/usePreviousDeprecated';
 import useWindowSize from '../../hooks/window/useWindowSize';
 
+import { TauShowListButton } from '../../tau/components/ChatListChrome'; // tau: see below
 import GroupChatInfo from '../common/GroupChatInfo';
 import PrivateChatInfo from '../common/PrivateChatInfo';
 import UnreadCounter from '../common/UnreadCounter';
@@ -153,8 +155,8 @@ const MiddleHeader = ({
     onTouchStart: handleLongPressTouchStart,
     onTouchEnd: handleLongPressTouchEnd,
   } = useLongPress({
-    onStart: handleOpenSearch,
-    onClick: handleOpenChat,
+    onStart: IS_TAU ? undefined : handleOpenSearch, // tau: the title does nothing, as iOS's (no profile to show)
+    onClick: IS_TAU ? undefined : handleOpenChat, // tau: see above
     threshold: SEARCH_LONGTAP_THRESHOLD,
   });
 
@@ -297,6 +299,7 @@ const MiddleHeader = ({
     return (
       <>
         {(isLeftColumnHideable || currentTransitionKey > 0) && renderBackButton(shouldShowCloseButton, !isSavedDialog)}
+        {IS_TAU && <TauShowListButton />/* tau: the list back, while it is folded away (ChatListChrome.tsx) */}
         <div
           className="chat-info-wrapper"
           onMouseDown={handleLongPressMouseDown}
