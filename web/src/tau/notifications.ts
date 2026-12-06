@@ -6,7 +6,6 @@ import { getActions, getGlobal } from '../global';
 import type { Answer } from './api/answers';
 
 import { selectCurrentMessageList, selectSettingsKeys } from '../global/selectors';
-import { playNotifySoundDebounced } from '../util/notifications';
 
 /** The user looks at the page: the window has focus and the tab shows */
 export function isLooking() {
@@ -19,11 +18,12 @@ export function notifyAnswer(answer: Answer, chatId: string) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   if (isLooking() && selectCurrentMessageList(global)?.chatId === chatId) return;
   // One per chat: a newer answer replaces the one before
-  const notification = new Notification(answer.title, { body: answer.text, tag: chatId });
+  // The system's sound, as iOS's banner has it, not one of the page's (Web A's is Telegram's)
+  const silent = selectSettingsKeys(global).notificationSoundVolume === 0;
+  const notification = new Notification(answer.title, { body: answer.text, tag: chatId, silent });
   notification.onclick = () => {
     notification.close();
     window.focus();
     getActions().openChat({ id: chatId, shouldReplaceHistory: true });
   };
-  notification.onshow = () => playNotifySoundDebounced(chatId);
 }

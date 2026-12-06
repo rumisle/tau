@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures.ts';
 
-type Shown = { title: string; body?: string; tag?: string };
+type Shown = { title: string; body?: string; tag?: string; silent?: boolean | null };
 
 const listItem = (app: Page, title: string) => app.locator('.chat-list .ListItem')
   .filter({ has: app.locator('.fullName').getByText(title, { exact: true }) });
@@ -22,11 +22,19 @@ async function spyNotifications(app: Page) {
       onclick?: () => void;
       onshow?: () => void;
       constructor(title: string, options: NotificationOptions = {}) {
-        const record = { title, body: options.body, tag: options.tag, click: () => this.onclick?.() };
+        const record = {
+          title, body: options.body, tag: options.tag, silent: options.silent, click: () => this.onclick?.(),
+        };
         shown.push(record);
+        setTimeout(() => this.onshow?.());
       }
       close() {}
     }
+    Object.assign(window, { __played: 0 });
+    HTMLMediaElement.prototype.play = function play() {
+      (window as unknown as { __played: number }).__played += 1;
+      return Promise.resolve();
+    };
     Object.assign(window, { Notification: Recorded });
     const hasFocus = document.hasFocus.bind(document);
     document.hasFocus = () => !(window as unknown as { __away?: boolean }).__away && hasFocus();
@@ -35,7 +43,11 @@ async function spyNotifications(app: Page) {
 }
 
 const shown = (app: Page) => app.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown
-  .map(({ title, body, tag }) => ({ title, body, tag })));
+  .map(({
+    title, body, tag, silent,
+  }) => ({
+    title, body, tag, silent,
+  })));
 
 async function goAway(app: Page) {
   await app.evaluate(() => {
@@ -56,6 +68,9 @@ test('an answer in another chat notifies once its run ends; a click opens the ch
   const [notification] = await shown(app);
   expect(notification.title).toBe('Elsewhere');
   expect(notification.body).toBe('Ran it: from the shell');
+  // The system's sound, not one the page plays (Web A's is Telegram's)
+  expect(notification.silent).toBe(false);
+  expect(await app.evaluate(() => (window as unknown as { __played: number }).__played)).toBe(0);
   await app.evaluate(() => (window as unknown as { __shown: { click(): void }[] }).__shown[0].click());
   await expect(app.locator('.MiddleHeader')).toContainText('Elsewhere');
 });

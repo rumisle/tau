@@ -1,19 +1,19 @@
 // Settings > Notifications (iOS's NotificationsController, "In-App Notifications"): the page's notifications of
-// answers (src/tau/notifications.ts) and their sound; in place of Web A's screen, whose kinds of chats, contacts and
+// answers (src/tau/notifications.ts) and whether they make the system's sound; in place of Web A's screen, whose kinds of chats, contacts and
 // Web Push tau has none of.
 import { memo, useCallback } from '../../lib/teact/teact';
 import { getActions, withGlobal } from '../../global';
 
-import { playNotifySound } from '../../util/notifications';
 import { STRINGS } from '../strings';
 
 import useHistoryBack from '../../hooks/useHistoryBack';
 import useLang from '../../hooks/useLang';
-import useRunDebounced from '../../hooks/useRunDebounced';
 
 import Island, { IslandDescription, IslandTitle } from '../../components/gili/layout/Island';
 import Checkbox from '../../components/ui/Checkbox';
-import RangeSlider from '../../components/ui/RangeSlider';
+
+// Web A's default volume, which stands for on
+const SOUND_ON = 5;
 
 type OwnProps = {
   isActive?: boolean;
@@ -30,7 +30,6 @@ const NotificationSettings = ({
 }: OwnProps & StateProps) => {
   const { updateWebNotificationSettings } = getActions();
   const lang = useLang();
-  const runDebounced = useRunDebounced(500, true);
   useHistoryBack({ isActive, onBack: onReset });
 
   const isSupported = 'Notification' in window;
@@ -41,10 +40,10 @@ const NotificationSettings = ({
     updateWebNotificationSettings({ hasWebNotifications: e.target.checked });
   }, [updateWebNotificationSettings]);
 
-  const handleVolumeChange = useCallback((volume: number) => {
-    updateWebNotificationSettings({ notificationSoundVolume: volume });
-    runDebounced(() => playNotifySound(undefined, volume));
-  }, [runDebounced, updateWebNotificationSettings]);
+  // The system's notification sound, or none (Web A's volume was for its own sound, Telegram's)
+  const handleSoundChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    updateWebNotificationSettings({ notificationSoundVolume: e.target.checked ? SOUND_ON : 0 });
+  }, [updateWebNotificationSettings]);
 
   const isOn = hasWebNotifications && !isBlocked && isSupported;
   return (
@@ -59,13 +58,11 @@ const NotificationSettings = ({
           disabled={!isSupported || isBlocked}
           onChange={handleChange}
         />
-        <RangeSlider
+        <Checkbox
           label={lang('NotificationsSound')}
-          min={0}
-          max={10}
+          checked={isOn && notificationSoundVolume > 0}
           disabled={!isOn}
-          value={notificationSoundVolume}
-          onChange={handleVolumeChange}
+          onChange={handleSoundChange}
         />
       </Island>
       <IslandDescription>{STRINGS.NotificationsFooter}</IslandDescription>
