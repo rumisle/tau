@@ -108,6 +108,12 @@
   }
 }
 
+// The chat menu (ChatMenu.tsx): at the window's right edge it is as narrow as a menu may be (Menu.scss's 13.5rem), so
+// its rows' values with the submenus' arrows beside them need a little more
+.tau-chat-menu .bubble {
+  min-width: 15rem;
+}
+
 // The chat menu's usage numbers: rows to read, not actions, at full strength (ChatMenu.tsx)
 .MenuItem.tau-usage-row.disabled {
   opacity: 1 !important;
@@ -207,10 +213,42 @@
   }
 }
 
-// A subagent's avatar in the ⋯ menu's Subagents list, where a menu item's icon is
+// A menu item with a title and a subtitle (Web A's grid, components/ui/MenuItem.scss) used as tau uses it, which Web A
+// does not: a submenu's arrow in a column of its own at the end, not in the icon's; an avatar for an icon, beside both
+// lines as an icon is
+.MenuItem:has(> .menuItemTitle) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+
+  > .icon {
+    align-self: center;
+  }
+
+  > .submenu-icon {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin-inline: 0.75rem 0 !important;
+  }
+
+  > .tau-subagent-avatar {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  // One line, as the title: a value ("Dev echo", "1 working, 2 subagents"), not a sentence to wrap
+  > .menuItemSubtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+// A subagent's avatar in the ⋯ menu's Subagents list, where a menu item's icon is: centered on the icons' column, its
+// text where theirs starts (a compact item's icon: 0.5rem, 1.25rem wide, 1.25rem after)
 .tau-subagent-avatar {
   flex-shrink: 0;
-  margin-inline-end: 1rem;
+  margin-inline: 0.125rem 0.875rem;
 }
 
 // The chat list's search (docs/search.md "In the app"): chats, then messages, without Telegram's tabs (channels, apps,

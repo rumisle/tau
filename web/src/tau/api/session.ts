@@ -48,7 +48,7 @@ import { buildParagraph } from './markdown';
 import { compactionError, modelErrorReason } from './modelErrors';
 import { buildOutgoingRows, outgoingRowCount, prepareUploads } from './outgoing';
 import { buildQueue, isInQueue } from './queue';
-import { mappedSocket, readServers, slotOf, writeServers } from './servers';
+import { localId as localIdOf, mappedSocket, readServers, slotOf, writeServers } from './servers';
 import { countSocket } from './usage';
 import { mergeReports } from './usageReport';
 
@@ -2179,6 +2179,18 @@ export function authHeaders(slot = 0): Record<string, string> {
 export function getOutbox(chatId: string) {
   if (isDraftChat(chatId)) return outboxOfDraft(chatId === DRAFT_CHAT_ID ? newChatDraft() : draftChats.get(chatId)!);
   return outboxOf(Number(chatId));
+}
+
+/**
+ * A chat's link, or one entry's (docs/links.md): `tau://<the server's ID's first eight>/<conversation>[/<entry>]`;
+ * undefined for a draft, or before its server's hello
+ */
+export function chatLink(chatId: string, entryId?: number) {
+  if (isDraftChat(chatId)) return undefined;
+  const id = Number(chatId);
+  const serverId = links.get(slotOf(id))?.serverId;
+  if (!serverId) return undefined;
+  return `tau://${serverId.slice(0, 8).toLowerCase()}/${localIdOf(id)}${entryId === undefined ? '' : `/${entryId}`}`;
 }
 
 /** The server a chat is on: a draft's, or its conversation's */

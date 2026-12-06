@@ -1,6 +1,7 @@
 // A message's context menu, tau's in place of Web A's (ios/Tau/Chat/ChatController.swift, "Context menu"): Copy, or
-// Copy Selected Text when part of the message is selected (Telegram's text selection lifted into the menu); for a
-// message that did not go, the reason, Resend and Delete; one on its way can be deleted; the user's message, Edit.
+// Copy Selected Text when part of the message is selected (Telegram's text selection lifted into the menu); its link
+// (docs/links.md), as a channel message's; for a message that did not go, the reason, Resend and Delete; one on its
+// way can be deleted; the user's message, Edit.
 import { memo, useRef } from '../../lib/teact/teact';
 import { getActions } from '../../global';
 
@@ -11,7 +12,7 @@ import { getMessageHtmlId } from '../../global/helpers';
 import { copyTextToClipboard } from '../../util/clipboard';
 import { isLocalMessageId } from '../../util/keys/messageKey';
 import {
-  deleteOutgoing, isDraftChat, outgoingForMessage, resendOutgoing, restoreFullContext, retryAfterError,
+  chatLink, deleteOutgoing, isDraftChat, outgoingForMessage, resendOutgoing, restoreFullContext, retryAfterError,
 } from '../api/session';
 import { STRINGS } from '../strings';
 
@@ -55,14 +56,18 @@ const MessageMenu = ({
   // The user's message in the transcript: an edit forks the chat before it (Web A's edit in the field, then a fork)
   const canEdit = message.isOutgoing && !outgoing && !isLocalMessageId(message.id) && !isDraftChat(message.chatId);
 
+  // An entry of the server's: not one on its way or an answer still streaming, which have local IDs
+  const link = !isLocalMessageId(message.id) && !outgoing && !message.isTypingDraft
+    ? chatLink(message.chatId, message.id) : undefined;
+
   const getTriggerElement = useLastCallback(() => document.getElementById(getMessageHtmlId(message.id)));
   const getRootElement = useLastCallback(() => document.querySelector('.MessageList') ?? document.body);
   const getMenuElement = useLastCallback(() => menuRef.current);
   const getLayout = useLastCallback(() => ({ withPortal: true }));
 
-  const copy = (value: string) => {
+  const copy = (value: string, toast: 'TextCopied' | 'LinkCopied' = 'TextCopied') => {
     copyTextToClipboard(value);
-    getActions().showNotification({ message: { key: 'TextCopied' } });
+    getActions().showNotification({ message: { key: toast } });
     onClose();
   };
 
@@ -105,6 +110,9 @@ const MessageMenu = ({
         <MenuItem icon="copy" onClick={() => copy(selected)}>{lang('ContextCopySelected')}</MenuItem>
       ) : text && (
         <MenuItem icon="copy" onClick={() => copy(text)}>{lang('Copy')}</MenuItem>
+      )}
+      {link && (
+        <MenuItem icon="link" onClick={() => copy(link, 'LinkCopied')}>{lang('ContextCopyMessageLink')}</MenuItem>
       )}
       {message.tau?.parts.some((part) => part.type === 'error') && (
         <MenuItem

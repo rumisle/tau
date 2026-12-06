@@ -21,8 +21,8 @@ test('Copy on an answer copies its Markdown; with part of it selected, the selec
   await openChat(app, 'Menu copy');
   const row = app.locator(answer).last();
   await row.locator('[data-tau-part="text"] p').first().click({ button: 'right' });
-  await expect(menu(app).locator('.MenuItem')).toHaveText(['Copy']);
-  await menu(app).locator('.MenuItem').filter({ hasText: 'Copy' }).click();
+  await expect(menu(app).locator('.MenuItem')).toHaveText(['Copy', 'Copy Message Link']);
+  await menu(app).locator('.MenuItem').filter({ hasText: /^Copy$/ }).click();
   expect(await clipboard(app)).toBe('You said: hello\n\nThis is the dev echo model as dev/echo, thinking off (turn 1). '
     + 'Start a message with `$ ` to run a shell command.');
 
@@ -32,6 +32,11 @@ test('Copy on an answer copies its Markdown; with part of it selected, the selec
   await row.locator('[data-tau-part="text"] p').first().click({ button: 'right' });
   await menu(app).locator('.MenuItem').filter({ hasText: 'Copy Selected Text' }).click();
   expect(await clipboard(app)).toBe('You said: hello');
+
+  // Its link (docs/links.md): the server's ID's first eight, the conversation, the entry
+  await row.locator('[data-tau-part="text"] p').first().click({ button: 'right' });
+  await menu(app).locator('.MenuItem').filter({ hasText: 'Copy Message Link' }).click();
+  expect(await clipboard(app)).toMatch(new RegExp(`^tau://[0-9a-f]{8}/\\d+/${await row.getAttribute('data-message-id')}$`));
 });
 
 test('the user\'s bubble has tau\'s menu, not Telegram\'s', async ({ app, api }) => {
@@ -39,8 +44,8 @@ test('the user\'s bubble has tau\'s menu, not Telegram\'s', async ({ app, api })
   await api.chat('Menu bubble', ['a message of mine']);
   await openChat(app, 'Menu bubble');
   await app.locator('.Message.own').filter({ hasText: 'a message of mine' }).click({ button: 'right' });
-  await expect(menu(app).locator('.MenuItem')).toHaveText(['Copy', 'Edit']);
-  await menu(app).locator('.MenuItem').filter({ hasText: 'Copy' }).click();
+  await expect(menu(app).locator('.MenuItem')).toHaveText(['Copy', 'Copy Message Link', 'Edit']);
+  await menu(app).locator('.MenuItem').filter({ hasText: /^Copy$/ }).click();
   expect(await clipboard(app)).toBe('a message of mine');
 });
 

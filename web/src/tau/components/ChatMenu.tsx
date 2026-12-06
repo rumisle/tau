@@ -92,9 +92,10 @@ const ChatMenu = ({
   const [agent, setAgent] = useState<Agent>(() => agentOf(chatId));
   useEffect(() => onAgentChange(() => setAgent(agentOf(chatId))), [chatId]);
   const usage = usageOf(chatId);
-  const subagents = isOpen ? subagentsOf(chatId) : [];
+  // Also while it closes: its rows stay until its animation ends
+  const subagents = subagentsOf(chatId);
   // While it is open, the working ones' times keep going, row by row in place
-  useIntervalForceUpdate(subagents.some((each) => each.isBusy) ? TICK_MS : undefined);
+  useIntervalForceUpdate(isOpen && subagents.some((each) => each.isBusy) ? TICK_MS : undefined);
 
   // Names and thinking levels come with the models; their load is an agent change
   useEffect(() => {
@@ -110,6 +111,7 @@ const ChatMenu = ({
   return (
     <Menu
       isOpen={isOpen}
+      className="tau-chat-menu"
       positionX="right"
       style={`left: ${x}px;top: ${y}px;`}
       onClose={onClose}
@@ -235,10 +237,11 @@ const ChatMenu = ({
       </MenuItem>
       {compactionSince(chatId) !== undefined ? (
         // Its pill over the chat shows it working; the chat goes on meanwhile
-        <MenuItem icon="replace" disabled>{STRINGS.MenuCompactingContext}</MenuItem>
+        <MenuItem icon="table-merge-vertical" disabled>{STRINGS.MenuCompactingContext}</MenuItem>
       ) : (
         <MenuItem
-          icon="replace"
+          // iOS's CellMergeV: the context's messages merged into one summary
+          icon="table-merge-vertical"
           onClick={() => {
             void compact(chatId).catch(() => undefined);
             onClose();
