@@ -369,7 +369,7 @@ function MiddleColumn({
         // Let the Right Column (profile, management, etc.) handle Esc first while it is open
         if (isRightColumnShown) return false;
         // tau: a menu open takes the Esc (its own listener can be the older one, when it opened before a render here)
-        if (IS_TAU && document.querySelector('.Menu .bubble.open')) return false;
+        if (IS_TAU && document.querySelector('.Menu > .backdrop')) return false;
         openChat({ id: undefined });
         return undefined;
       })
