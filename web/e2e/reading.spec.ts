@@ -59,7 +59,8 @@ test('left right after sending, reopened after a long answer: the user\'s messag
   await app.keyboard.type(gate.command);
   await app.keyboard.press('Enter');
   await expect(app.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-  await expect.poll(() => topOf(app, gate.command)).toBeLessThan(60);
+  // At the end, the call under it
+  await expect.poll(() => fromEnd(app)).toBeLessThan(4);
   await openChat(app, 'Elsewhere 1');
   gate.open();
   await api.send(id, '!doc 6');
@@ -72,29 +73,27 @@ test('left right after sending, reopened after a long answer: the user\'s messag
   expect(await fromEnd(app)).toBeGreaterThan(200);
 });
 
-test('left half way down an answer, reopened after more came: the last lines seen near the top', async ({ app, api }) => {
+test('left half way through an answer, reopened after it ended: the last lines seen near the top', async ({ app, api }) => {
   const id = await api.chat('Half read', ['hello']);
   await api.chat('Elsewhere 2', ['hello']);
   await openChat(app, 'Half read');
-  // Sent here: at the top, the long answer grows below the view, unseen but for its start
+  // Sent here: the view follows the long answer as it streams, and is left while it does
   await app.locator(field).click();
-  await app.keyboard.type('!doc 8');
+  await app.keyboard.type('!doc 12');
   await app.keyboard.press('Enter');
-  await expect(app.locator('[data-tau-row="assistant"]').filter({ hasText: 'Section 8' })).toHaveCount(1);
-  await settled(app);
-  // Read down a little, by hand
-  await scrollBy(app, 500);
-  await settled(app);
+  await expect(app.locator('[data-tau-row="assistant"]').filter({ hasText: 'Section 2' })).toBeVisible();
   const left = await list(app).evaluate((element) => element.scrollTop);
   const height = await list(app).evaluate((element) => element.clientHeight);
   await openChat(app, 'Elsewhere 2');
+  expect(await app.locator('.chat-list .ListItem').filter({ hasText: 'Half read' }).textContent()).toContain('working');
   await api.send(id, 'more after that');
   await openChat(app, 'Half read');
   await settled(app);
   // Moved down past what was seen, which ends near the top
   const scrollTop = await list(app).evaluate((element) => element.scrollTop);
+  // (Left a moment after `left` was read, as the view followed the answer: not as far down as the end)
   expect(scrollTop).toBeGreaterThan(left + height / 2);
-  expect(scrollTop).toBeLessThan(left + height);
+  expect(await fromEnd(app)).toBeGreaterThan(200);
 });
 
 test('scrolled back and left, reopened after more came: exactly where it was, with the down button', async ({ app, api }) => {

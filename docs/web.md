@@ -144,15 +144,13 @@ web/src/tau/
   typing draft whose only part is `waiting`, sent while the run is on and no call runs; the answer then streams in the
   same draft (`streamsIn` maps its generation's draft ID to the τ's), and it is sent again every 5 s against Web A's
   draft expiry. The run is the server's, so the τ shows only once the server has the message.
-- **A message sent goes to the top; the web differs from iOS here, at the user's choice** (`liveTail.ts`, in Web A's
-  `MessageList`). As ChatGPT does, and Web A for a bot's streamed answer: the user's message goes to the top of the
-  view and the answer grows below it, past the screen without moving it; the user scrolls. iOS stays at the bottom
-  and follows the answer (docs/reading-position.md). Web A starts its live tail at an incoming typing draft, which in
-  tau comes late or not at all (a call runs first, the τ waits for the server); tau starts it at the user's message,
-  sent here (focused wherever the view was) or on another device (when the view is at the end), and keeps it through
-  the τ, streaming, calls and reconnects until a newer message is sent. A draft's first frame does not scroll to its
-  end, and an answer that outgrew the view leaves it where it is. A chat opened mid-run opens at its end. The reading
-  position's other parts apply in their desktop form, below.
+- **The end of the chat is followed, as iOS follows it** (docs/reading-position.md; `readingPosition.ts`): at the end
+  (within 120 px) the view follows what arrives and a streaming answer as it grows, after layout and before the paint,
+  so it is never a frame behind; a scroll up by any amount (a wheel's step, Up, Page Up) leaves the end, and scrolling
+  back down to the very end takes it up again. A message sent here goes to the end, as Web A focuses it. Web A's live tail (a bot's streamed
+  answer under the user's message at the top of the view, with room left below) is off, and so are its own following
+  of the content's growth (within 50 px, without the scroll up) and its bottom scroll snap, which pulled a view
+  scrolled up a little back to the end. A chat opened mid-run opens at its end. A tab hidden meanwhile keeps its view.
 - **The reading position, desktop** (docs/reading-position.md; `readingPosition.ts`, one hook in Web A's
   `MessageList` and its opening scroll, `reading.ts` for what is kept in localStorage):
   - *Seen* is on screen with the tab visible: the frontier (the newest message on screen and how far down it) moves
@@ -162,11 +160,14 @@ web/src/tau/
   - *Where a chat opens*: the view left (the message at the bottom of the screen and how much of it was above the
     bottom), at the end too, then down so the last lines seen sit near the top when what follows them is unseen,
     judged on the frontier from before it opened, again as the subscribe brings what came since unless the user
-    scrolled. A chat never left here opens as Web A opens it. No "new messages" divider.
+    scrolled; when the user's message that starts their turn is within a third of the view above them, at that
+    message instead, the answer below it. An answer still streaming counts as seen as far as it was on screen, past
+    the entry before it (its draft has no entry yet). A chat never left here opens as Web A opens it. No "new
+    messages" divider.
   - *Turns*: Mod+Up (Cmd on a Mac, Ctrl elsewhere; Web A's own use of it, reply to the previous message, means
     nothing in tau) goes to the start of the turn above, a message of the user's, pushing the view it left from;
     the down button and Mod+Down go back to the last such point, else to the end; Mod+Shift+Down to the end. A point
-    whose row is on screen again is dropped once a jump ends (Web A's scroll animation, which its bottom snap needs).
+    whose row is on screen again is dropped once a jump ends (Web A's scroll animation).
     A field with text keeps its own Mod+Up and Down. iOS's status bar tap and haptics have no desktop form.
 - **Compaction shows as it goes** (iOS's service rows): while one runs, a pill over the end of the chat above the
   field (`components/CompactionPill.tsx`, in the queue's place, so Web A's composer has no other hook) with the τ and

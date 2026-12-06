@@ -294,3 +294,9 @@
     transition: opacity var(--tau-menu-transition), transform var(--tau-menu-transition) !important;
   }
 }
+
+// The end of the chat is followed by tau (readingPosition.ts, as iOS's list follows it), not by Web A's scroll snap,
+// which pulled a view scrolled up a little back to the end
+.MessageList.with-bottom-snap {
+  scroll-snap-type: none !important;
+}
