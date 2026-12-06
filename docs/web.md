@@ -190,6 +190,14 @@ web/src/tau/
   failed: 400: prompt is too long", "Nothing to compact". A failure that comes in a live commit while the chat is open
   says so once, as a toast in words (`compactionError`); one a subscribe's snapshot brings (an open, a reconnect, a
   reload) stays quiet.
+- **Tool cards are iOS's** (`components/ToolCard.tsx`, `api/toolCards.ts`): Bash, Read (an image in the card, with
+  pi's note), Write and Edit as before; a script is "Code" and its count of calls, the script folded to three lines
+  without its `// @options:` line, a line per call as its own card would title it (the last three, after "N earlier
+  calls"), then what it wrote without the header the model reads, and its error in red (docs/codemode.md); History
+  search and History read say the call in words and a line per hit (the first three, then "N more") or message ("N
+  earlier", then the last three), a read naming its chat by its title (docs/history.md). What send_file sent is the
+  agent's photos and files where the call is, with no card (a failed call has one), and so are a script's
+  (`tau.files`); a subagent a script started has the card a call has (`tau.subagent`).
 - **Subagents** are listed in the ⋯ menu, the working ones first, then the most recently active (avatar, working for
   or worked how long, working in tau's accent as Telegram's typing; the task is in the conversation's title); a row,
   or a subagent's card, opens its conversation: sent to Web A unlisted (`openConversation`), its title and work kept

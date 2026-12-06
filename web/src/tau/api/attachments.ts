@@ -92,6 +92,25 @@ export function readUserContent(content: unknown, conversationId: number, entryI
   return { text: texts.join('\n'), photos, documents };
 }
 
+/** What send_file sent (its result's `details.files`, or a `tau.files` entry's): photos for the images it has the size
+ * of, as iOS shows them in an album, and files */
+export function readSentFiles(files: unknown, conversationId: number, date: number) {
+  const photos: ApiPhoto[] = [];
+  const documents: ApiDocument[] = [];
+  for (const file of Array.isArray(files) ? files : []) {
+    if (typeof file?.id !== 'string' || !FILE_ID.test(file.id)) continue;
+    const id = mediaIdOf(file.id, slotOf(conversationId));
+    if (String(file.mimeType).startsWith('image/') && file.width && file.height) {
+      photos.push(buildPhoto(id, date, file.width, file.height));
+    } else {
+      documents.push({
+        mediaType: 'document', id, fileName: String(file.name ?? 'file'), size: file.bytes, mimeType: file.mimeType,
+      });
+    }
+  }
+  return { photos, documents };
+}
+
 /** A user message's kept files as uploads done already, for a message that carries them again (an edit) */
 export function keptUploadsOf(content: unknown): Upload[] {
   const parts = Array.isArray(content) ? content : [];

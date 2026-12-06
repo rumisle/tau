@@ -11,10 +11,13 @@ import { MAIN_THREAD_ID } from '../../api/types';
 
 import { ARCHIVED_FOLDER_ID } from '../../config';
 import { STRINGS } from '../strings';
-import { buildMediaRows, readUserContent } from './attachments';
+import { buildMediaRows, readSentFiles, readUserContent } from './attachments';
 import { buildMarkdownBlocks, buildParagraph } from './markdown';
 import { cleanModelError, compactionError } from './modelErrors';
 import { SUBAGENT_REPORT } from './queue';
+import {
+  callCount, historyCall, historyResult, nestedCall, scriptOutput, scriptSource, toolCardTitle,
+} from './toolCards';
 
 // The user's own account. Conversation IDs are entry IDs, far below it.
 export const ME_ID = '9000000000';
@@ -226,7 +229,8 @@ export function buildCompactionNote(entry: Entry, text: string): ApiMessage {
 
 /** An entry's messages, in order: none for those the chat does not show, several for an album */
 export function buildRows(entry: Entry, context: MessageContext): ApiMessage[] {
-  const rows = userMediaRows(entry) ?? [buildMessage(entry, context)].filter((row) => row !== undefined);
+  const rows = userMediaRows(entry) ?? sentMediaRows(entry)
+    ?? [buildMessage(entry, context)].filter((row) => row !== undefined);
   const note = context.compactionNote(entry.id);
   return note ? [...rows, buildCompactionNote(entry, note)] : rows;
 }
@@ -245,6 +249,25 @@ function userMediaRows(entry: Entry) {
     (row) => messageIdOf(entry.id, row),
     entry.id,
     text,
+    photos,
+    documents,
+  );
+}
+
+/** What send_file sent, from its result or from a script (`tau.files`): the agent's photos and files, with no card */
+function sentMediaRows(entry: Entry) {
+  const message = (entry.model as any[] | undefined)?.[0];
+  const files = entry.kind === 'pi.tool-result' && message?.toolName === 'send_file' ? message.details?.files
+    : entry.kind === 'tau.files' ? (entry.data as any)?.files : undefined;
+  if (!files) return undefined;
+  const date = Math.floor((message?.timestamp ?? Date.now()) / 1000);
+  const { photos, documents } = readSentFiles(files, entry.conversationId, date);
+  const chatId = buildChatId(entry.conversationId);
+  return buildMediaRows(
+    { chatId, date, isOutgoing: false, senderId: chatId },
+    (row) => messageIdOf(entry.id, row),
+    entry.id,
+    '',
     photos,
     documents,
   );
@@ -321,6 +344,9 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
           },
         };
       }
+      const parts = buildAssistantParts(message, context);
+      // Only what shows elsewhere (send_file's files): no row
+      if (!parts.length) return undefined;
       const isRunEnd = message.stopReason !== 'toolUse';
       const startAt = isRunEnd ? context.runStartAt(entry.id) : undefined;
       const retries = isRunEnd ? context.retriesBefore(entry.id) : 0;
@@ -331,7 +357,7 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
         content: { richMessage: buildAssistantRichMessage(message, context.results) },
         tau: {
           role: 'assistant',
-          parts: buildAssistantParts(message, context),
+          parts,
           copyText: assistantText(message),
           runEnd: isRunEnd
             ? {
@@ -361,8 +387,26 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
         },
       };
     }
+    case 'tau.subagent': {
+      // A subagent a script started, sent to or stopped: the card the model's own call has
+      const data = entry.data as any;
+      const part = buildToolPart(
+        { id: data.callId, name: 'subagent', arguments: data },
+        data.at ?? Date.now(),
+        { details: { conversationId: data.conversationId, model: data.model, thinking: data.thinking } },
+        context,
+      );
+      return part && {
+        ...base,
+        date: Math.floor((data.at ?? Date.now()) / 1000),
+        isOutgoing: false,
+        senderId: chatId,
+        content: { text: { text: String(data.message ?? data.name) } },
+        tau: { role: 'assistant', parts: [part] },
+      };
+    }
     default:
-      // Compactions, resets, files and subagents a script started: a placeholder per kind
+      // Resets and other kinds: a placeholder per kind
       return {
         ...base,
         isOutgoing: false,
@@ -395,19 +439,38 @@ export function buildAssistantParts(message: any, context?: MessageContext): Api
     } else if (part.type === 'text' && part.text) {
       parts.push({ type: 'text', blocks: buildMarkdownBlocks(part.text) });
     } else if (part.type === 'toolCall') {
-      parts.push(buildToolPart(part, message.timestamp, context?.results.get(part.id), context));
+      const tool = buildToolPart(part, message.timestamp, context?.results.get(part.id), context);
+      if (tool) parts.push(tool);
     }
   }
   if (message.errorMessage) parts.push({ type: 'text', blocks: [buildParagraph(`⚠ ${message.errorMessage}`)] });
   return parts;
 }
 
-function buildToolPart(call: any, startedAt: number, result: any, context?: MessageContext): ApiTauPart {
+function buildToolPart(
+  call: any, startedAt: number, result: any, context?: MessageContext,
+): ApiTauPart | undefined {
   const args = call.arguments ?? {};
-  const output = result ? userText(result.content).replace(/<\/?harness>/g, '').trim() : undefined;
+  const contentParts: any[] = Array.isArray(result?.content) ? result.content : [];
+  // A result's images show in the card, by their entry; its text says the rest
+  const images = result?.entry ? contentParts.filter((part) => part.type === 'image').map((part, index) => ({
+    id: `m${result.entry.conversationId}.${result.entry.id}.${index}`,
+    width: part.media?.width,
+    height: part.media?.height,
+  })) : [];
+  const text = images.length
+    ? contentParts.filter((part) => part.type === 'text').map((part) => part.text as string).join('\n')
+    : result && userText(result.content);
+  const output = result ? text.replace(/<\/?harness>/g, '').trim() : undefined;
   const status = !result ? 'running' : result.isError ? 'failed' : 'done';
   const base = {
-    type: 'tool' as const, id: call.id, status, output, durationMs: result?.durationMs, startedAt,
+    type: 'tool' as const,
+    id: call.id,
+    status,
+    output,
+    durationMs: result?.durationMs,
+    startedAt,
+    images: images.length ? images : undefined,
   } as const;
   switch (call.name) {
     case 'bash':
@@ -415,6 +478,12 @@ function buildToolPart(call: any, startedAt: number, result: any, context?: Mess
         ...base, title: 'Bash', command: `$ ${String(args.command ?? '').trim()}`, language: 'bash',
       };
     case 'read': {
+      // An image: the card shows it, and what pi said of it
+      if (images.length) {
+        return {
+          ...base, title: 'Read', summary: shortPath(args.path), isOutputFromStart: true, outputLines: 2,
+        };
+      }
       // A file reads from its start, colored by its language; an error as it is
       const lines = output && status === 'done' ? output.split('\n').length : undefined;
       return {
@@ -457,6 +526,55 @@ function buildToolPart(call: any, startedAt: number, result: any, context?: Mess
         summary: `${shortPath(args.path)}  +${added} −${removed}`,
         diff,
         output: status === 'failed' ? output : undefined,
+      };
+    }
+    case 'codemode': {
+      // The script folded to three lines, a line per call it made, then what it wrote and its error (docs/codemode.md)
+      const calls = Array.isArray(result?.details?.calls) ? result.details.calls.map(nestedCall) : [];
+      const written = output !== undefined ? scriptOutput(output) : undefined;
+      // A failure that does not say it as a script error (a timeout): all of it the error
+      const error = status === 'failed' ? written?.error ?? written?.output : undefined;
+      return {
+        ...base,
+        title: 'Code',
+        summary: callCount(calls.length),
+        isSummaryPlain: true,
+        command: scriptSource(String(args.code ?? '')),
+        language: 'javascript',
+        items: calls.length ? calls : undefined,
+        itemsFolded: 'earlierCalls',
+        output: (status === 'failed' && !written?.error ? undefined : written?.output) || undefined,
+        isOutputFromStart: true,
+        outputLines: 3,
+        error: error || undefined,
+      };
+    }
+    case 'history_search':
+    case 'history_read': {
+      // The call in words, then a line per hit or message (docs/history.md); a read names its chat by its title
+      const about = historyCall(call.name, args);
+      const found = status === 'done' && output ? historyResult(call.name, output) : undefined;
+      const isSearch = call.name === 'history_search';
+      return {
+        ...base,
+        title: toolCardTitle(call.name),
+        summary: found?.title ?? about.code,
+        isSummaryPlain: found?.title ? true : about.isPlain,
+        summaryWords: about.words || undefined,
+        items: found?.items.length ? found.items : undefined,
+        itemsFolded: isSearch ? 'more' : 'earlier',
+        itemsEmpty: found && !found.items.length ? (isSearch ? STRINGS.NoResults : STRINGS.NoMessages) : undefined,
+        output: found ? undefined : output,
+        isOutputFromStart: true,
+        outputLines: 3,
+      };
+    }
+    case 'send_file': {
+      // What it sent shows as the agent's photos and files (sentMediaRows); a card only when it failed
+      if (status !== 'failed') return undefined;
+      const names = (Array.isArray(args.paths) ? args.paths : []).map((path: string) => String(path).split('/').pop());
+      return {
+        ...base, title: toolCardTitle('send_file'), summary: names.join(', '), isOutputFromStart: true,
       };
     }
     case 'subagent': {

@@ -209,3 +209,36 @@ test('loaded with no chat open, the list shows each chat\'s last message (Web A\
   await expect(row('Never opened one')).toContainText('You said: first words here');
   await expect(row('Never opened two')).toContainText('You said: second words here');
 });
+
+test('a script\'s card: Code and its calls, the script folded, a line per call, the output without its header', async ({ app, api }) => {
+  await api.chat('Code card', [
+    '!code const a = await tools.bash({ command: "echo nested" });\nconst b = 2;\nconst c = 3;\nconst d = 4;\nreturn a.output;',
+    '!code throw new Error("boom")',
+  ]);
+  await openChat(app, 'Code card');
+  const card = app.locator('[data-tau-tool="Code"]');
+  await expect(card.first()).toContainText('1 call');
+  await expect(card.first()).toContainText('Bash echo nested');
+  await expect(card.first()).not.toContainText('Script completed');
+  await expect(card.first()).not.toContainText('Wall time');
+  await expect(card.first()).not.toContainText('const d');
+  await card.first().click();
+  await expect(card.first()).toContainText('const d');
+  // A failed script: its error in red, not the list of calls the model reads
+  await expect(card.nth(1)).toContainText('boom');
+  await expect(card.nth(1)).not.toContainText('No tool calls were made');
+});
+
+test('the history tools\' cards: the call in words, a line per hit or message, not the JSON', async ({ app, api }) => {
+  await api.chat('History cards', ['hello there', '!tool history_search {"query":"hello","kinds":["user"]}', '!tool history_read link=this']);
+  await openChat(app, 'History cards');
+  const search = app.locator('[data-tau-tool="History search"]');
+  await expect(search).toContainText('hello');
+  await expect(search).toContainText('User');
+  await expect(search).not.toContainText('"hits"');
+  const read = app.locator('[data-tau-tool="History read"]');
+  // The chat by its title, its last messages, how many before them
+  await expect(read).toContainText('History cards');
+  await expect(read).toContainText(/\d+ earlier/);
+  await expect(read).not.toContainText('"entries"');
+});

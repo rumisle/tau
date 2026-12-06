@@ -115,3 +115,23 @@ test('photos and a file from the composer: uploaded, a message each, the album o
   await expect(file.locator('xpath=ancestor::*[contains(@class,"Message")][1]').locator('.icon-message-read'))
     .toBeVisible();
 });
+
+test('what the agent sends: its photos and files where the call is, with no card; a read image in its card', async ({ app, api }) => {
+  const dot = Buffer.from(png(48, 32, [235, 108, 164])).toString('base64');
+  await api.chat('Sent', [
+    `$ echo ${dot} | base64 -d > dot.png && printf 'notes\\n' > notes.txt`,
+    '!send dot.png notes.txt',
+    '!read dot.png',
+    '!code await tools.send_file({ paths: ["notes.txt"] }); return "sent";',
+  ]);
+  await openChat(app, 'Sent');
+  // On the agent's side, as iOS shows them: the photo, the file under it
+  await expect(app.locator('.Message:not(.own) img.full-media')).toHaveAttribute('src', /^blob:/);
+  await expect(app.locator('.Message:not(.own) .File').filter({ hasText: 'notes.txt' })).toHaveCount(2);
+  await expect(app.locator('[data-tau-tool="Send"], [data-tau-tool="send_file"]')).toHaveCount(0);
+  // The read image is in the card, and pi's note under it, without its "[image]"
+  const read = app.locator('[data-tau-tool="Read"]');
+  await expect(read.locator('img')).toHaveAttribute('src', /^blob:/);
+  await expect(read).not.toContainText('[image]');
+  await expect(read).not.toContainText('lines');
+});

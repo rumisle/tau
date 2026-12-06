@@ -946,10 +946,18 @@ function index(each: Opened, entry: Entry) {
       if (part.type === 'toolCall') each.callEntries.set(part.id, entry.id);
     }
   } else if (entry.kind === 'pi.tool-result') {
-    each.results.set(message.toolCallId, message);
+    // With its entry, where its images are
+    each.results.set(message.toolCallId, { ...message, entry: { id: entry.id, conversationId: entry.conversationId } });
     const childId = message.details?.conversationId;
     if (message.toolName === 'subagent' && childId !== undefined) {
       subagentCalls.set(childId, { parentId: each.replica.id, callId: message.toolCallId });
+    }
+  } else if (entry.kind === 'tau.subagent') {
+    // A subagent a script started: its entry is its card, as a call's is
+    const data = entry.data as { callId: string; conversationId?: number };
+    each.callEntries.set(data.callId, entry.id);
+    if (data.conversationId !== undefined) {
+      subagentCalls.set(data.conversationId, { parentId: each.replica.id, callId: data.callId });
     }
   }
 }
@@ -957,13 +965,29 @@ function index(each: Opened, entry: Entry) {
 function emitEntry(each: Opened, entry: Entry) {
   const chatId = buildChatId(entry.conversationId);
   if (entry.kind === 'pi.tool-result') {
-    // The result shows in its call's message, which changes
+    // The result shows in its call's message, which changes (and is new when only the result shows it: a failed
+    // send_file's card)
     const call = each.replica.entries.get(each.callEntries.get((entry.model as any[])[0].toolCallId)!);
+    const byId = getGlobal().messages.byChatId[chatId]?.byId;
     for (const message of call ? buildRows(call, contextOf(each)) : []) {
+      if (byId?.[message.id]) {
+        send({
+          '@type': 'updateMessage', chatId, id: message.id, message, isFull: true,
+        });
+      } else {
+        send({
+          '@type': 'newMessage', chatId, id: message.id, message,
+        });
+      }
+    }
+    // What the result has of its own: the files send_file sent
+    const rows = buildRows(entry, contextOf(each));
+    for (const message of rows) {
       send({
-        '@type': 'updateMessage', chatId, id: message.id, message, isFull: true,
+        '@type': 'newMessage', chatId, id: message.id, message,
       });
     }
+    if (rows.length) send({ '@type': 'updateChatLastMessage', id: chatId, lastMessage: rows.at(-1)! });
     return;
   }
   const rows = buildRows(entry, contextOf(each));
@@ -1132,7 +1156,8 @@ function contextOf(each: Opened): MessageContext {
       const call = subagentCalls.get(conversationId);
       const parent = call && opened.get(call.parentId);
       const entry = call && parent?.replica.entries.get(parent.callEntries.get(call.callId)!);
-      const toolCall = (entry?.model as any[] | undefined)?.[0]?.content.find((part: any) => part.id === call!.callId);
+      const toolCall = entry?.kind === 'tau.subagent' ? { arguments: entry.data as any }
+        : (entry?.model as any[] | undefined)?.[0]?.content.find((part: any) => part.id === call!.callId);
       return toolCall?.arguments?.message ?? toolCall?.arguments?.task ?? dialogs.dialogs.get(conversationId)?.title;
     },
     isBusy: (conversationId) => Boolean(dialogs.dialogs.get(conversationId)?.busy),
