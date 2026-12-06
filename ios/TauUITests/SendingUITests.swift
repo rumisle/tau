@@ -2330,7 +2330,7 @@ final class SendingUITests: XCTestCase {
     /// Dictation, with the stand-in engine: the field's microphone listens, a disc with the blob in its place, and the
     /// words come in; with text written, Send stays beside it while it adds to the text.
     func testDictation() {
-        self.launch(["-newChat", "YES", "-mockDictation", "YES"])
+        self.launch(["-newChat", "YES", "-mockDictation", "YES", "-dictation.aqua.streaming", "YES"])
         self.app.descendants(matching: .any)["microphone"].firstMatch.tap()
         settle()
         self.shot("dict-0-listening")
@@ -2353,6 +2353,38 @@ final class SendingUITests: XCTestCase {
         settle()
         XCTAssertTrue(self.app.descendants(matching: .any)["send"].firstMatch.waitForExistence(timeout: 3))
         self.shot("dict-4-send")
+    }
+
+    /// Dictation without streaming (Show Words While Speaking off, the default): no words while listening, all of
+    /// them at Stop. Undo takes the dictation out in one step, after it the typing before it; Redo puts it back.
+    func testDictationWithoutStreaming() {
+        self.launch(["-newChat", "YES", "-mockDictation", "YES", "-dictation.aqua.streaming", "NO"])
+        let field = self.app.textViews.firstMatch
+        self.focusInput()
+        self.type("Note:")
+        self.app.descendants(matching: .any)["microphone"].firstMatch.tap()
+        let stop = self.app.descendants(matching: .any)["stopDictation"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "listening")
+        sleep(2)
+        self.shot("dictns-0-listening")
+        XCTAssertEqual(field.value as? String, "Note:", "no words while listening")
+        stop.tap()
+        let heard = NSPredicate(format: "value BEGINSWITH %@", "Note: Let's also")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: heard, object: field)], timeout: 5), .completed, "the words at Stop")
+        self.shot("dictns-1-stopped")
+        let dictated = field.value as? String ?? ""
+        field.typeKey("z", modifierFlags: .command)
+        settle()
+        XCTAssertEqual(field.value as? String, "Note:", "Undo takes the dictation out")
+        field.typeKey("z", modifierFlags: [.command, .shift])
+        settle()
+        XCTAssertEqual(field.value as? String, dictated, "Redo puts it back")
+        field.typeKey("z", modifierFlags: .command)
+        settle()
+        field.typeKey("z", modifierFlags: .command)
+        settle()
+        let rest = field.value as? String ?? ""
+        XCTAssertTrue(rest.isEmpty || rest == field.placeholderValue, "then the typing before it, got \(rest)")
     }
 
     /// The Live Activity: a message sent puts the chat in the island while it works, the minutes counting; on the lock

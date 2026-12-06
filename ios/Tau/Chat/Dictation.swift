@@ -16,13 +16,15 @@ enum DictationEvent: Equatable {
 
 /// Speech to text for the composer. A session runs while subscribed: `stop` asks it to end, after which the engine
 /// sends what is left of the speech, a last `final`, and completes; disposing of it drops whatever is still to come.
+/// `handsFree`: started with a tap, to listen until tapped again (held, it listens while the finger is down).
 protocol DictationEngine: AnyObject {
-    func start() -> Signal<DictationEvent, NoError>
+    func start(handsFree: Bool) -> Signal<DictationEvent, NoError>
     func stop()
 }
 
 /// A stand-in for tests and the mock store: it "hears" a sentence a word at a time, as partial results, and fixes it
-/// every few words.
+/// every few words. With Show Words While Speaking off (`AquaSettings.streaming`), as Aqua's non-streaming mode: no
+/// words until Stop, then all of them at once.
 final class MockDictationEngine: DictationEngine {
     private static let sentences = [
         "Let's also check that the build still passes on the device",
@@ -30,7 +32,8 @@ final class MockDictationEngine: DictationEngine {
     ]
     private var stopRequested: (() -> Void)?
 
-    func start() -> Signal<DictationEvent, NoError> {
+    func start(handsFree: Bool) -> Signal<DictationEvent, NoError> {
+        let streaming = AquaSettings.streaming
         return Signal { [weak self] subscriber in
             let words = MockDictationEngine.sentences.joined(separator: " ").split(separator: " ").map(String.init)
             var index = 0
@@ -53,6 +56,9 @@ final class MockDictationEngine: DictationEngine {
                 heard.append(words[index])
                 index += 1
                 subscriber.putNext(.level(Float.random(in: 0.2 ... 0.9)))
+                if !streaming {
+                    return
+                }
                 // A stretch is fixed at a pause: every six words here.
                 if heard.count >= 6 {
                     subscriber.putNext(.final(heard.joined(separator: " ")))

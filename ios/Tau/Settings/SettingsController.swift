@@ -394,6 +394,11 @@ final class DictationController: SettingsListController {
                 self?.reload()
             }))
         }
+        items.append(SettingsTextItem(theme: theme, text: "Mode", kind: .header))
+        items.append(SettingsRowItem(theme: theme, icon: nil, title: "Show Words While Speaking", accessory: .toggle(AquaSettings.streaming), position: SettingsRowPosition(isFirst: true, isLast: true), action: nil, toggled: { value in
+            AquaSettings.streaming = value
+        }))
+        items.append(SettingsTextItem(theme: theme, text: "Off, the text comes all at once about a second after you stop, and is more accurate. On, you see the words as you speak, from a faster model that gets more wrong, most of all with Auto-Detect.", kind: .footer))
         return items
     }
 

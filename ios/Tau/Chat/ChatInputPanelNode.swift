@@ -329,6 +329,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
 
     func setText(_ text: String) {
         self.cancelDictation()
+        self.textView.undoManager?.removeAllActions(withTarget: self)
         self.textView.attributedText = self.quotes.attributed(text)
         self.textView.typingAttributes = self.quotes.typingAttributes(at: self.textView.selectedRange.location)
         self.textViewDidChange(self.textView)
@@ -448,7 +449,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         if self.isDictating {
             self.stopDictation()
         } else {
-            self.startDictation()
+            self.startDictation(handsFree: true)
         }
     }
 
@@ -456,7 +457,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         switch recognizer.state {
         case .began:
             if !self.isDictating {
-                self.startDictation()
+                self.startDictation(handsFree: false)
             }
         case .ended, .cancelled, .failed:
             self.stopDictation()
@@ -469,7 +470,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
 
     /// What is heard goes in at the cursor (at the end when the field is not being edited); the field keeps whatever
     /// else is in it.
-    func startDictation() {
+    func startDictation(handsFree: Bool) {
         guard !self.isDictating else {
             return
         }
@@ -482,7 +483,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.isDictating = true
         self.micPressed?()
         self.updateListening(animated: true)
-        self.dictationDisposable.set((engine.start() |> deliverOnMainQueue).start(next: { [weak self] event in
+        self.dictationDisposable.set((engine.start(handsFree: handsFree) |> deliverOnMainQueue).start(next: { [weak self] event in
             self?.apply(event)
         }, completed: { [weak self] in
             self?.dictationEnded()
@@ -626,6 +627,11 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             if !self.isDictating {
                 self.isAwaitingFinal = false
             }
+            // One step for Undo (shake, or three fingers): the words heard, gone. The words as they came were written
+            // past the undo manager, as each replaced the last; the step is the stretch from before it to its text.
+            if !value.isEmpty {
+                self.registerDictationUndo(at: range.location, removing: value, restoring: "")
+            }
         } else {
             self.dictationRange = newRange
             self.dictationInserted = value
@@ -639,6 +645,35 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.textViewDidChange(self.textView)
     }
 
+    /// Undo of a dictation (and its Redo, which UndoManager collects as the undo runs): the text at `location` back to
+    /// what it was, if it is still there as dictation left it; an edit since keeps the edit.
+    private func registerDictationUndo(at location: Int, removing inserted: String, restoring original: String) {
+        guard let undoManager = self.textView.undoManager else {
+            return
+        }
+        undoManager.registerUndo(withTarget: self) { panel in
+            panel.replaceDictated(at: location, expected: inserted, with: original)
+        }
+        undoManager.setActionName("Dictation")
+    }
+
+    private func replaceDictated(at location: Int, expected: String, with replacement: String) {
+        let storage = self.textView.textStorage
+        let range = NSRange(location: location, length: (expected as NSString).length)
+        guard range.upperBound <= storage.length, (storage.string as NSString).substring(with: range) == expected else {
+            return
+        }
+        // Words still being heard would be replaced at a place that moved: they stay as they are, and listening ends.
+        if self.dictationRange != nil {
+            self.cancelDictation()
+        }
+        let attributes: [NSAttributedString.Key: Any] = [.font: self.font, .foregroundColor: self.theme.chat.inputTextColor]
+        storage.replaceCharacters(in: range, with: NSAttributedString(string: replacement, attributes: attributes))
+        self.textView.selectedRange = NSRange(location: location + (replacement as NSString).length, length: 0)
+        self.registerDictationUndo(at: location, removing: replacement, restoring: expected)
+        self.textViewDidChange(self.textView)
+    }
+
     private func sendPressed() {
         // While dictating, what has been heard is sent; the rest is not waited for.
         self.cancelDictation()
@@ -647,6 +682,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             return
         }
         self.sendMessage?(text)
+        self.textView.undoManager?.removeAllActions(withTarget: self)
         self.textView.attributedText = NSAttributedString()
         self.textView.typingAttributes = self.quotes.baseAttributes
         self.textViewDidChange(self.textView)

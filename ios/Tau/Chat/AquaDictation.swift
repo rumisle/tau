@@ -7,29 +7,32 @@ import SwiftSignalKit
 ///
 /// One session is one WebSocket to wss://realtime.aquavoice.com: a `start` message, then, once the server says
 /// `ready`, the microphone as 16 kHz mono 16-bit PCM in 100 ms frames, each behind an 8-byte header. The server answers
-/// with `document_update`s, whose `display_text_annotated` is the whole text so far. Stopping turns the microphone off
-/// at once, sends a second of silence (so the last word is finished, as Aqua's SDK does) and `stop_request`, and waits
-/// for the update marked final.
+/// with `document_update`s, whose `display_text_annotated` is the whole text so far: as it is heard when streaming,
+/// only at the end when not (Show Words While Speaking off, the default). Stopping turns the microphone off at once,
+/// sends `stop_request` (streaming, after a second of silence, so the last word is finished), and waits for the update
+/// marked final.
 /// The audio captured before `ready` is kept and sent then, so the first words are not lost to the connection.
 final class AquaDictationEngine: DictationEngine {
     struct Config {
         var token: String
         var language: String
         var model: String
+        var streaming: Bool
+        var handsFree: Bool
 
-        static func load() -> Config? {
+        static func load(handsFree: Bool) -> Config? {
             guard let token = AquaSessionKey.current else {
                 return nil
             }
-            return Config(token: token, language: AquaSettings.language, model: AquaSettings.model)
+            return Config(token: token, language: AquaSettings.language, model: AquaSettings.model, streaming: AquaSettings.streaming, handsFree: handsFree)
         }
     }
 
     private var session: AquaSession?
 
-    func start() -> Signal<DictationEvent, NoError> {
+    func start(handsFree: Bool) -> Signal<DictationEvent, NoError> {
         return Signal { [weak self] subscriber in
-            guard let config = Config.load() else {
+            guard let config = Config.load(handsFree: handsFree) else {
                 subscriber.putNext(.failed(AquaSessionKey.stored == nil ? "Add your Aqua Voice session key in Settings > Dictation." : "Your Aqua Voice session key has expired. Copy a new one in Settings > Dictation."))
                 subscriber.putCompletion()
                 return EmptyDisposable
@@ -67,11 +70,16 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
     }
 
     private static let url = "wss://realtime.aquavoice.com"
+    /// The version of Aqua's macOS app whose `start` message this one follows.
+    private static let clientVersion = "0.22.38"
     private static let sampleRate: Double = 16_000
     /// 100 ms of 16-bit mono at 16 kHz, the frame Aqua's own client sends.
     private static let chunkBytes = 3_200
-    /// After the stop request, how long to wait for the final text before keeping the last one heard.
+    /// After the stop request, how long to wait for the final text before keeping the last one heard. It comes about
+    /// 0.5 s after (1.1 s streaming), however long the dictation: the server works through the audio as it arrives in
+    /// either mode. Without streaming nothing was heard before it, so it is given longer, for a slow network.
     private static let finalTimeout: Double = 8.0
+    private static let finalTimeoutWithoutStreaming: Double = 15.0
     /// How long the connection may take before dictation gives up.
     private static let connectTimeout: Double = 10.0
 
@@ -151,15 +159,18 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
-    /// The server ends the session: what was heard is the text, and dictation ends as if stopped.
+    /// The server ends the session (its ten minutes are up): dictation ends as if stopped, asking for the final text,
+    /// as Aqua's app does. Without streaming nothing has been heard before it.
     private func finishFromServer() {
         guard self.phase == .streaming || self.phase == .connecting else {
             return
         }
+        let wasStreaming = self.phase == .streaming
         self.phase = .stopping
         self.stopAudio()
-        self.emit(.final(self.lastText))
-        self.close()
+        if wasStreaming {
+            self.sendTail()
+        }
     }
 
     /// Dropped: nothing more is wanted.
@@ -283,7 +294,7 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
             return
         }
         var request = URLRequest(url: url)
-        request.setValue("AquaVoiceSDK/0.14.3 (tau)", forHTTPHeaderField: "User-Agent")
+        request.setValue("AquaVoiceSDK/\(AquaSession.clientVersion) (tau)", forHTTPHeaderField: "User-Agent")
         let operationQueue = OperationQueue()
         operationQueue.underlyingQueue = self.queue
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: operationQueue)
@@ -302,7 +313,8 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
-    /// The `start` message as Aqua's macOS client builds it, with this user's dictionary and language.
+    /// The `start` message as Aqua's macOS client (0.22) builds it, with this user's language, model and mode. Its app
+    /// streams only when hands-free or set to always, and never with Auto-Detect; tau leaves that to the setting.
     private func startMessage() -> [String: Any] {
         return [
             "type": "start",
@@ -312,7 +324,7 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
             "channel_count": 1,
             "microphone": "default",
             "audio_format": "pcm_s16le",
-            "streaming": true,
+            "streaming": self.config.streaming,
             "transcription_model": self.config.model,
             "is_trial": false,
             "initial_text": "",
@@ -326,9 +338,11 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
             ] as [String: Any],
             "metadata": [
                 "client": "macOS",
-                "version": "0.14.3",
+                "version": AquaSession.clientVersion,
                 "location": "localhost",
-            ],
+                "activation_mode": self.config.handsFree ? "hands_free" : "push_to_talk",
+                "dictation_experience": self.config.streaming ? "real_time" : "instant",
+            ] as [String: Any],
         ]
     }
 
@@ -383,7 +397,7 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
                 self.emit(.partial(cleaned))
             }
         case "session_duration":
-            // A session lasts ten minutes at most: at the end the server says so, and the app stops, as Aqua's does.
+            // A session lasts ten minutes at most: at the end the server says so, and dictation stops, as Aqua's does.
             let status = message["status"] as? String
             if status == "expired" || status == "shutdown" {
                 self.queue.async {
@@ -421,9 +435,10 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
-    /// The rest of the audio, a second of silence, then the stop request. The silence goes at once: it only lets the model
-    /// finish the last word, and at the pace of speech it would hold the text back a second more (measured: the final
-    /// comes about 1.1 s after the stop request either way).
+    /// The rest of the audio, a second of silence when streaming, then the stop request. The silence goes at once: it
+    /// only lets the streaming model finish the last word, and at the pace of speech it would hold the text back a
+    /// second more (measured: the final comes about 1.1 s after the stop request either way). Without streaming the
+    /// server has the whole recording, and the text was the same without it.
     private func sendTail() {
         self.sendWholeChunks()
         if !self.pending.isEmpty {
@@ -431,8 +446,10 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
             self.pending = Data()
             self.sendAudio(rest)
         }
-        for _ in 0 ..< 10 {
-            self.sendAudio(Data(count: AquaSession.chunkBytes))
+        if self.config.streaming {
+            for _ in 0 ..< 10 {
+                self.sendAudio(Data(count: AquaSession.chunkBytes))
+            }
         }
         do {
             self.send(json: ["type": "stop_request", "total_audio_chunks": self.chunks])
@@ -441,11 +458,15 @@ private final class AquaSession: NSObject, URLSessionWebSocketDelegate {
                 guard let self, self.phase == .stopping else {
                     return
                 }
-                self.emit(.final(self.lastText))
-                self.close()
+                if self.lastText.isEmpty {
+                    self.fail("Aqua Voice did not send the text in time.")
+                } else {
+                    self.emit(.final(self.lastText))
+                    self.close()
+                }
             }
             self.finalTimer = timeout
-            self.queue.asyncAfter(deadline: .now() + AquaSession.finalTimeout, execute: timeout)
+            self.queue.asyncAfter(deadline: .now() + (self.config.streaming ? AquaSession.finalTimeout : AquaSession.finalTimeoutWithoutStreaming), execute: timeout)
         }
     }
 
@@ -598,7 +619,7 @@ enum AquaSessionKey {
     }
 }
 
-/// The language and model dictation asks Aqua for, kept on the phone; Aqua's defaults until changed.
+/// The language, model and mode dictation asks Aqua for, kept on the phone; Aqua's defaults until changed.
 enum AquaSettings {
     struct Option {
         let id: String
@@ -620,15 +641,17 @@ enum AquaSettings {
         Option(id: "ru", title: "Russian", subtitle: "Русский"),
     ]
 
-    /// Aqua's cloud models (TranscriptionModelEnum, APIModelSlug), with what docs/aqua-voice-model-analysis.md found.
+    /// The models Aqua's app (0.22) offers: `avalon-v1.1` is what it shows as Avalon 1.5, its default, and all it sends
+    /// for an account that is not staff. The realtime server takes any name without complaint, so an id the app no
+    /// longer sends (`avalon-v1.5`, kept by older builds of tau) is read as the default.
     static let models: [Option] = [
-        Option(id: "avalon-v1.1", title: "Avalon 1.1", subtitle: "Aqua's default; the fastest, English first"),
-        Option(id: "avalon-v1.5", title: "Avalon 1.5", subtitle: "Slower; better with Chinese"),
-        Option(id: "whisper", title: "Whisper", subtitle: "Many languages"),
+        Option(id: "avalon-v1.1", title: "Avalon 1.5", subtitle: "Aqua's default"),
+        Option(id: "whisper", title: "Whisper"),
     ]
 
     private static let languageKey = "dictation.aqua.language"
     private static let modelKey = "dictation.aqua.model"
+    private static let streamingKey = "dictation.aqua.streaming"
 
     static var language: String {
         get {
@@ -641,10 +664,23 @@ enum AquaSettings {
 
     static var model: String {
         get {
-            return UserDefaults.standard.string(forKey: modelKey) ?? "avalon-v1.1"
+            let stored = UserDefaults.standard.string(forKey: modelKey)
+            return models.contains(where: { $0.id == stored }) ? stored! : "avalon-v1.1"
         }
         set {
             UserDefaults.standard.set(newValue, forKey: modelKey)
+        }
+    }
+
+    /// Show Words While Speaking: Aqua's streaming mode, words in the field as they are heard. Off, as Aqua's app
+    /// dictates when held: the whole text comes once the user stops, recognized from all of the speech, which is
+    /// clearly better than the streaming model's (docs/dictation.md).
+    static var streaming: Bool {
+        get {
+            return UserDefaults.standard.bool(forKey: streamingKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: streamingKey)
         }
     }
 
