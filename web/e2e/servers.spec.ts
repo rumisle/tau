@@ -46,6 +46,7 @@ test('a second server: added, its chats in the list and answered there, New Chat
     const row = app.locator('.tau-server').filter({ hasText: second.host });
     await expect(row).toContainText('Connected');
     await app.keyboard.press('Escape');
+    await expect(app.locator('.tau-servers .modal-dialog')).toHaveCount(0);
     // Back from Settings to the list
     await app.keyboard.press('Escape');
 
@@ -87,6 +88,7 @@ test('a second server: added, its chats in the list and answered there, New Chat
     await app.locator('.MenuItem:visible').filter({ hasText: 'Remove' }).click();
     await expect(app.locator('.tau-server')).toHaveCount(1);
     await app.keyboard.press('Escape');
+    await expect(app.locator('.tau-servers .modal-dialog')).toHaveCount(0);
     await app.keyboard.press('Escape');
     await expect(listItem(app, 'Over there')).toHaveCount(0);
     await expect(listItem(app, 'Over here')).toBeVisible();

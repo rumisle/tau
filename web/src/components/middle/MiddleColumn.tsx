@@ -368,8 +368,13 @@ function MiddleColumn({
       ? captureEscKeyListener(() => {
         // Let the Right Column (profile, management, etc.) handle Esc first while it is open
         if (isRightColumnShown) return false;
-        // tau: a menu open takes the Esc (its own listener can be the older one, when it opened before a render here)
-        if (IS_TAU && document.querySelector('.Menu > .backdrop')) return false;
+        // tau: Esc with a menu open closes the menu, as a click on its backdrop does (the menu's own listener can be older
+        // than this one, and another between them would take the key)
+        const menuBackdrop = IS_TAU ? document.querySelector('.Menu > .backdrop') : undefined;
+        if (menuBackdrop) { // tau: see above
+          menuBackdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); // tau: see above
+          return undefined; // tau: see above
+        } // tau: see above
         openChat({ id: undefined });
         return undefined;
       })

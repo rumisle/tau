@@ -87,6 +87,8 @@ test('the ⋯ menu lists the chat\'s subagents, what each does and for how long;
   await expect(rows.nth(1)).not.toContainText('0.0s');
   // Its time keeps going while the list is open
   await expect(rows.nth(0)).toContainText(/working for [2-9]s/);
+  // (Hovered again: a busy machine's hover timers can have let the submenu go)
+  await item.hover();
   await rows.nth(0).click();
   // Its own conversation, working, not in the chat list
   await expect(app.locator('.MiddleHeader')).toContainText('busy-one');
