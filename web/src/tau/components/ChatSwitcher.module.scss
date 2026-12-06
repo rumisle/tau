@@ -1,0 +1,39 @@
+// Cmd+K (ChatSwitcher.tsx), in Web A's picker's look
+
+.root {
+  // Its list as tall as its rows, under the field
+  :global(.picker-list) {
+    height: auto;
+    max-height: 100%;
+  }
+}
+
+.row {
+  border-radius: var(--border-radius-default-small, 0.625rem);
+}
+
+// The row Enter opens
+.marked {
+  background-color: var(--color-chat-hover);
+}
+
+.newChat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+
+  font-size: 1.375rem;
+  color: var(--color-white);
+
+  background-color: var(--color-primary);
+}
+
+.empty {
+  padding: 1rem;
+  color: var(--color-text-secondary);
+  text-align: center;
+}

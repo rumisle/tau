@@ -57,7 +57,7 @@ test('Accounts and Settings at the bottom of the list; Settings is tau\'s', asyn
   await expect(settings.locator('.ListItem')).toHaveText([
     /^Servers127\.0\.0\.1:\d+$/, 'Appearance', 'Notifications', 'Usage', 'Data and Storage', 'About tau',
   ]);
-  await expect(app.locator('.left-header.secondary')).toHaveText('Settings');
+  await expect(app.locator('.left-header.secondary').last()).toHaveText('Settings');
 
   await settings.locator('.ListItem').filter({ hasText: 'Appearance' }).click();
   await expect(app.locator('.left-header.secondary').last()).toContainText('Appearance');
@@ -81,4 +81,39 @@ test('the accent where iOS has it: the user\'s bubble, "working" in the list, a 
   const spinner = app.locator('[data-tau-part="tool"] .Spinner > *, [data-tau-part="tool"] [class*="spinner"] > *').first();
   await expect(spinner).toHaveCSS('background-color', 'rgb(235, 108, 164)');
   gate.open();
+});
+
+test('Cmd+K: New Chat first, then the chats newest first, no Saved Messages; typing filters; Enter opens', async ({ app, api }) => {
+  await api.chat('Switch older', ['hello']);
+  await api.chat('Switch newer', ['hello']);
+  await expect(app.locator('.chat-list .fullName').getByText('Switch newer', { exact: true })).toBeVisible();
+  const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await app.keyboard.press(`${MOD}+k`);
+  const rows = app.locator('.ChatOrUserPicker .picker-list > *');
+  await expect(rows.first()).toContainText('New Chat');
+  const titles = await rows.allInnerTexts();
+  const at = (title: string) => titles.findIndex((each) => each.includes(title));
+  expect(at('Switch newer')).toBe(1);
+  expect(at('Switch older')).toBeGreaterThan(1);
+  expect(at('Saved Messages')).toBe(-1);
+  // Down to the newest chat, Enter
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.MiddleHeader')).toContainText('Switch newer');
+  // Typed: the matches only; Enter opens the first
+  // (Once the last one has gone)
+  await expect(app.locator('.ChatOrUserPicker')).toHaveCount(0);
+  await app.keyboard.press(`${MOD}+k`);
+  await expect(rows.first()).toContainText('New Chat');
+  await app.keyboard.type('older');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Switch older');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.MiddleHeader')).toContainText('Switch older');
+  // Nothing typed, Enter: a new chat
+  await expect(app.locator('.ChatOrUserPicker')).toHaveCount(0);
+  await app.keyboard.press(`${MOD}+k`);
+  await expect(rows.first()).toContainText('New Chat');
+  await app.keyboard.press('Enter');
+  await expect(app.locator('.MiddleHeader').getByText('New Chat')).toBeVisible();
 });

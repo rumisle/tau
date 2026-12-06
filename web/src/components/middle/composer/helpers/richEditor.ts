@@ -73,6 +73,7 @@ import { getRichEditorMediaAttrs, getRichMediaUpload } from '../../../../util/ti
 import setEditorContentWithoutHistory from '../../../../util/tiptap/setEditorContentWithoutHistory';
 import styles from '../../../../util/tiptap/styling.module.scss';
 import { gateTauInputRules } from '../../../../tau/components/composerInputRules'; // tau: see below
+import { IS_TAU } from '../../../../tau/config'; // tau: see below
 import { buildRichEditorFormatting } from '../../../ui/textInput/richEditorFormatting';
 import { buildRichEditorBlockquote } from './richEditorBlockquote';
 import { RichEditorBotApiHtml } from './richEditorBotApiHtml';
@@ -1116,8 +1117,11 @@ const RichEditorLink = LinkExtension.extend({
 
   addKeyboardShortcuts() {
     return {
-      'Mod-k': () => openRichEditorFormatterControl(this.editor, 'link'),
-      'Mod-K': () => openRichEditorFormatterControl(this.editor, 'link'),
+      // tau: a link for selected text only; without a selection Cmd+K is the chat switcher's (tau/components/ChatSwitcher)
+      'Mod-k': () => !(IS_TAU && this.editor.state.selection.empty) // tau: see above
+        && openRichEditorFormatterControl(this.editor, 'link'),
+      'Mod-K': () => !(IS_TAU && this.editor.state.selection.empty) // tau: see above
+        && openRichEditorFormatterControl(this.editor, 'link'),
     };
   },
 });

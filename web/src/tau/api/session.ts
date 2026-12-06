@@ -2225,6 +2225,14 @@ export function recentChatIds(found: string[] = []) {
   return [...new Set([...found.filter((id) => known.has(id)), ...listed])].slice(0, RECENT_CHATS);
 }
 
+/** Cmd+K's chats (components/ChatSwitcher.tsx): the listed ones, most recently active first; the archived ones too */
+export function switcherChatIds(withArchived: boolean) {
+  return dialogs.ordered()
+    .filter((dialog) => isListed(dialog) && (withArchived || !dialog.archived))
+    .sort((a, b) => (b.last?.timestamp ?? b.createdAt ?? 0) - (a.last?.timestamp ?? a.createdAt ?? 0))
+    .map((dialog) => buildChatId(dialog.conversation.id));
+}
+
 export type SearchHit = { kind: string; entryId?: number; time: number; text: string; ranges: [number, number][] };
 export type SearchResult = { conversationId: number; score: number; hits: SearchHit[] };
 
