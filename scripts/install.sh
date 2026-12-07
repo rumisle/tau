@@ -18,7 +18,13 @@ node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(
 	|| die "node $(node -p process.versions.node) is too old: tau needs 22.18 or later"
 
 api() { curl -fsSL -H "Accept: ${2:-application/vnd.github+json}" ${token:+-H "Authorization: Bearer $token"} "https://api.github.com/repos/$repo/$1"; }
-tag="$(api releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+# The latest release's tag: without a token from github.com's redirect, which unlike the API does not limit an
+# address's unauthenticated requests (an office behind one address shares 60 an hour); with one, from the API
+if [ -z "$token" ]; then
+	tag="$(curl -fsSI "https://github.com/$repo/releases/latest" | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/\(.*\)$|\1|p' | head -n 1)"
+else
+	tag="$(api releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+fi
 [ -n "$tag" ] || die "no release found in $repo"
 version="${tag#server-}"
 

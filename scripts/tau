@@ -74,9 +74,20 @@ download() { # version
 	github "releases/assets/$id" application/octet-stream
 }
 
+# The latest release's tag: without a token from where github.com/<repo>/releases/latest redirects, which, unlike
+# GitHub's API, does not limit an address's unauthenticated requests (60 an hour, shared by a whole office behind one
+# address); with one (a private repository), from the API.
+latest_tag() {
+	if [ -z "${TAU_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" ]; then
+		curl -fsSI "https://github.com/$repo/releases/latest" | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/\(.*\)$|\1|p' | head -n 1
+		return
+	fi
+	github releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1
+}
+
 latest_version() {
 	local tag
-	tag="$(github releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+	tag="$(latest_tag)"
 	[ -n "$tag" ] || die "no release found in $repo"
 	echo "${tag#server-}"
 }
