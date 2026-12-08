@@ -8,7 +8,7 @@ import { attachedFiles, fileIdFromPath, ownText } from "../attachments.ts";
 import { FilesEntry } from "../shown.ts";
 import { type Host, MetaDoc } from "../host.ts";
 import { type HitOptions, type HitResponse, type TextLoader, type IndexEntry, type IndexPart, Kind, type KindName, SearchIndex, type SearchResponse } from "./index.ts";
-import { type UsageReport, UsageLedger, type UsageRow } from "./usage.ts";
+import { type BackgroundCall, type UsageReport, UsageLedger, type UsageRow } from "./usage.ts";
 import { type IndexWriter, localWriter, WorkerWriter } from "./writer.ts";
 import { onCommit, changedValue } from "../commits.ts";
 import { indexedOutputText, toolCallText, toolOutputText } from "../history-text.ts";
@@ -342,6 +342,12 @@ export class Search {
 		const { storage } = this.#host;
 		const load = this.#loader(context);
 		return this.index.hits(query, load, { ...options, exclude: this.#hidden });
+	}
+
+	/** The requests that are no answers (prompt cache refreshes, compactions), newest first. */
+	async background(since: number, before: number, limit: number): Promise<BackgroundCall[]> {
+		await this.ready;
+		return this.usage.background(since, before, limit);
 	}
 
 	/** A conversation's title, as the index has it. */

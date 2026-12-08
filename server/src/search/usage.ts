@@ -26,6 +26,9 @@ export const COMPACTION_MODEL = "tau/compaction";
 
 export type WarmRow = { conversationId: number; time: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 
+/** A request that is no answer: a prompt cache refresh or a compaction summary, newest first in `background`. */
+export type BackgroundCall = { kind: "cache-warming" | "compaction"; conversationId: number; time: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+
 export type UsageTotals = { cost: number; input: number; output: number; cacheRead: number; cacheWrite: number; replies: number };
 
 export type UsageReport = {
@@ -141,6 +144,21 @@ export class UsageLedger {
 			total: { ...total, conversations: conversations.size },
 			previous,
 		};
+	}
+
+	/**
+	 * The requests that are no answers, newest first: those after `since` and before `before`, at most `limit`. An
+	 * answer is an entry of its conversation; these are only in the ledger.
+	 */
+	background(since: number, before: number, limit: number): BackgroundCall[] {
+		const rows = this.#db
+			.prepare(
+				`SELECT 'cache-warming' AS kind, conv, time, input, output, cache_read, cache_write, cost FROM warm WHERE time > ?1 AND time < ?2
+				UNION ALL SELECT 'compaction', conv, time, input, output, cache_read, cache_write, cost FROM compaction WHERE time > ?1 AND time < ?2
+				ORDER BY time DESC LIMIT ?3`,
+			)
+			.all(since, before, limit) as { kind: BackgroundCall["kind"]; conv: number; time: number; input: number; output: number; cache_read: number; cache_write: number; cost: number }[];
+		return rows.map((row) => ({ kind: row.kind, conversationId: row.conv, time: row.time, input: row.input, output: row.output, cacheRead: row.cache_read, cacheWrite: row.cache_write, cost: row.cost }));
 	}
 
 	/** The time of the first spend, if any: each table's own, by its time index. */

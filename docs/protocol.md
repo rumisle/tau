@@ -172,6 +172,19 @@ type Totals = { cost: number; input: number; output: number; cacheRead: number; 
 }
 ```
 
+### `usage.background`
+`{ since?: number, before?: number, limit?: number }` -> `{ calls: BackgroundCall[] }`
+
+The requests that are no answers, newest first: prompt cache refreshes (docs/cache.md) and compaction summaries. An
+answer is an entry of its conversation, with its `usage`; these are only in the usage ledger, which `usage.report`
+counts as the models `tau/cache-warming` and `tau/compaction`. Those after `since` and before `before` (epoch ms,
+exclusive), at most `limit` (default 200, at most 1000).
+
+```ts
+type BackgroundCall = { kind: "cache-warming" | "compaction"; conversationId: number; time: number; // epoch ms
+  input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+```
+
 ### `media.get`
 `{ conversationId, entryId, index }` -> `{ mimeType, data }`: an image of an entry, which entries carry by reference
 (docs/media.md). `not_found` when the entry has no such image. A photo the user sent is a file too, named in its

@@ -384,6 +384,11 @@ export class Connection {
 				if (this.#search === undefined) throw new ProtocolError("bad_request", "Usage is not available");
 				return this.#search.report(Math.max(0, int(params, "days", true) ?? 30), int(params, "tzOffset", true) ?? 0);
 			}
+			case "usage.background": {
+				if (this.#search === undefined) throw new ProtocolError("bad_request", "Usage is not available");
+				const limit = Math.min(1000, Math.max(1, int(params, "limit", true) ?? 200));
+				return { calls: await this.#search.background(int(params, "since", true) ?? 0, int(params, "before", true) ?? Number.MAX_SAFE_INTEGER, limit) };
+			}
 			case "conversation.create": {
 				const requestId = str(params, "requestId", true);
 				if (requestId !== undefined) {

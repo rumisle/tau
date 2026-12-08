@@ -413,6 +413,14 @@ describe("tau server", () => {
 			assert.equal(refreshes?.replies, last?.warms);
 			assert.ok(Math.abs((refreshes?.cost ?? 0) - (last?.cost ?? 0)) < 1e-9);
 			assert.equal(report.total.replies, 3, "hello, the command call, and the answer after it");
+			// Each refresh is a call of its own, newest first; no answers among them
+			const { calls } = (await client.request("usage.background", {})) as { calls: { kind: string; conversationId: number; time: number; cost: number }[] };
+			assert.equal(calls.length, last?.warms);
+			assert.ok(calls.every((call) => call.kind === "cache-warming" && call.conversationId === replica.id));
+			assert.ok(calls.every((call, index) => index === 0 || calls[index - 1]!.time >= call.time), "newest first");
+			const older = (await client.request("usage.background", { before: calls[0]!.time, limit: 2 })) as { calls: unknown[] };
+			assert.equal(older.calls.length, 2);
+			assert.equal(((await client.request("usage.background", { since: calls[0]!.time })) as { calls: unknown[] }).calls.length, 0);
 			await client.close();
 		} finally {
 			await warmServer.close();
