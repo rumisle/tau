@@ -40,6 +40,19 @@ export function contextOf(request: Request): number | undefined {
 	return usage.input + usage.cacheRead + usage.cacheWrite;
 }
 
+/** What the call did not read from the cache: new input and what it wrote to the cache */
+export function newOf(request: Request): number | undefined {
+	const usage = request.usage;
+	if (usage === undefined) return undefined;
+	return usage.input + usage.cacheWrite;
+}
+
+/** A cache miss: a large context mostly not read from the cache */
+export function missOf(request: Request): boolean {
+	const context = contextOf(request) ?? 0;
+	return context > 20_000 && (newOf(request) ?? 0) > context / 2;
+}
+
 /** The share of the context read from the cache, 0 to 1 */
 export function cacheHitOf(request: Request): number | undefined {
 	const context = contextOf(request);

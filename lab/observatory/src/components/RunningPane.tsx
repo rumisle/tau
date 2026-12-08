@@ -3,6 +3,7 @@
 // them now is cheap.
 import type { Dialog, JsonObject } from "tau-client/protocol.ts";
 import { cn } from "@/lib/utils";
+import { Elapsed } from "@/components/Elapsed";
 import { formatDuration, modelName } from "@/tau/format";
 import type { Doing } from "@/tau/store";
 import { useNow } from "@/tau/useNow";
@@ -58,7 +59,11 @@ function WorkingRow({ node, doing, now, depth }: { node: Node; doing: Map<number
 					{dialog.busy && (
 						<div className="flex gap-2 font-mono text-[12px] text-muted-foreground">
 							<span className={cn("truncate", what?.retry && "text-amber-600 dark:text-amber-400")}>{what?.retry ? `retrying: ${what.retry}` : (what?.text ?? "working")}</span>
-							{what?.since !== undefined && <span className="ml-auto shrink-0 tabular-nums">{formatDuration(now - what.since)}</span>}
+							{what?.since !== undefined && (
+								<span className="ml-auto shrink-0 tabular-nums">
+									<Elapsed since={what.since} />
+								</span>
+							)}
 						</div>
 					)}
 				</div>
@@ -90,6 +95,9 @@ export function RunningPane({ dialogs, doing }: Props) {
 			<h2 className="hidden items-baseline gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:flex">
 				<span className="font-medium text-foreground">Working</span>
 				<span>conversations running now</span>
+				<span className="ml-auto font-mono tabular-nums">
+					<span className="text-foreground">{[...dialogs.values()].filter((dialog) => dialog.busy).length}</span> working
+				</span>
 			</h2>
 			{trees.length === 0 ? (
 				<p className="px-4 py-3 text-sm text-muted-foreground">Nothing is running.</p>

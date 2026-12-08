@@ -12,7 +12,7 @@ const READ_METHODS = new Set(["hello", "dialogs.subscribe", "conversation.subscr
 const START_CONVERSATIONS = 30;
 const START_SPAN_MS = 24 * 3600_000;
 const HISTORY_LIMIT = 60;
-const MAX_REQUESTS = 2000;
+const MAX_REQUESTS = 5000;
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: { total?: number } };
 
@@ -41,6 +41,11 @@ export type Snapshot = {
 	status: Status;
 	error?: string;
 	server?: string;
+	/** The server's ID's first eight characters, for tau:// links */
+	serverPrefix?: string;
+	/** Whether older calls can still be read */
+	hasOlder: boolean;
+	loadingOlder: boolean;
 	dialogs: Map<number, Dialog>;
 	doing: Map<number, Doing>;
 	requests: Request[];
@@ -98,13 +103,20 @@ function requestOf(conversationId: number, entry: Entry): Request | undefined {
 	};
 }
 
-/** What `pi.live` says a conversation is doing; undefined while idle. */
-function doingOf(conversationId: number, replica: ConversationReplica): Doing | undefined {
+/** The time of an entry, from its message */
+function timeOf(entry: Entry | undefined): number | undefined {
+	return ((entry?.model as JsonObject[] | undefined)?.[0]?.timestamp as number | undefined) ?? undefined;
+}
+
+/** What `pi.live` says a conversation is doing; undefined while idle. `starts` has run starts read on their own. */
+function doingOf(conversationId: number, replica: ConversationReplica, starts: Map<number, number>): Doing | undefined {
 	const live = replica.docs["pi.live"] as JsonObject | undefined;
 	const run = live?.run as JsonObject | undefined;
 	if (run === undefined) return undefined;
-	const first = run.first === undefined ? undefined : replica.entries.get(run.first as number);
-	const since = ((first?.model as JsonObject[] | undefined)?.[0]?.timestamp as number | undefined) ?? undefined;
+	const firstId = run.first as number | undefined;
+	const started = firstId === undefined ? undefined : (timeOf(replica.entries.get(firstId)) ?? starts.get(firstId));
+	// NaN: being read
+	const since = started !== undefined && Number.isFinite(started) ? started : undefined;
 	const tools = ((live!.tools as JsonObject[] | undefined) ?? []).filter((slot) => slot.status === "running" || slot.status === "sleeping" || slot.status === "waiting").map((slot) => slot.name as string);
 	const generation = live!.generation as JsonObject | undefined;
 	const retry = (generation?.retry as JsonObject | undefined)?.error as string | undefined;
@@ -117,14 +129,18 @@ function doingOf(conversationId: number, replica: ConversationReplica): Doing | 
 }
 
 export class Observatory {
-	#snapshot: Snapshot = { status: "unconfigured", dialogs: new Map(), doing: new Map(), requests: [] };
+	#snapshot: Snapshot = { status: "unconfigured", dialogs: new Map(), doing: new Map(), requests: [], hasOlder: true, loadingOlder: false };
 	readonly #listeners = new Set<() => void>();
 	#client: TauClient | undefined;
 	readonly #replicas = new Map<number, ConversationReplica>();
 	/** The newest entry each conversation's requests were read up to. */
 	readonly #readUpTo = new Map<number, number>();
+	/** The oldest entry read of each conversation whose history goes further back. */
+	readonly #olderFrom = new Map<number, number>();
 	readonly #requests = new Map<string, Request>();
 	#config: Config | undefined;
+	/** When runs began whose first entry the replica does not have (a long run), by that entry */
+	readonly #runStarts = new Map<number, number>();
 	#retry: ReturnType<typeof setTimeout> | undefined;
 
 	subscribe = (listener: () => void) => {
@@ -151,6 +167,7 @@ export class Observatory {
 		try {
 			const client = readOnly(await TauClient.open(socketTo(config)));
 			this.#client = client;
+			this.#set({ serverPrefix: String(client.hello?.serverId ?? "").slice(0, 8).toLowerCase() });
 			client.on((push) => {
 				if (push.event === "dialog") this.#onDialog(push.dialog as Dialog);
 			});
@@ -205,7 +222,20 @@ export class Observatory {
 	#updateDoing(id: number) {
 		const doing = new Map(this.#snapshot.doing);
 		const replica = this.#replicas.get(id);
-		const now = replica === undefined ? undefined : doingOf(id, replica);
+		const now = replica === undefined ? undefined : doingOf(id, replica, this.#runStarts);
+		// A long run began before the entries the replica has: its first entry, read once
+		const firstId = (((replica?.docs["pi.live"] as JsonObject | undefined)?.run as JsonObject | undefined)?.first) as number | undefined;
+		if (now !== undefined && now.since === undefined && firstId !== undefined && !this.#runStarts.has(firstId) && this.#client !== undefined) {
+			this.#runStarts.set(firstId, NaN);
+			void this.#client
+				.request<HistoryResult>("conversation.history", { conversationId: id, after: firstId - 1, before: firstId + 1, limit: 1 })
+				.then((result) => {
+					const at = timeOf(result.entries[0]);
+					if (at !== undefined) this.#runStarts.set(firstId, at);
+					this.#updateDoing(id);
+				})
+				.catch(() => undefined);
+		}
 		if (now === undefined) doing.delete(id);
 		else doing.set(id, now);
 		// The call being answered now, as a request without usage yet
@@ -244,6 +274,40 @@ export class Observatory {
 		await Promise.all(recent.map((dialog) => this.#readNew(dialog.conversation.id)));
 	}
 
+	/**
+	 * Older calls: a page further back of each conversation read so far whose history goes on, and the next
+	 * conversations by recency not read yet.
+	 */
+	async loadOlder() {
+		const client = this.#client;
+		if (client === undefined || this.#snapshot.loadingOlder) return;
+		this.#set({ loadingOlder: true });
+		const unread = [...this.#snapshot.dialogs.values()]
+			.filter((dialog) => !this.#readUpTo.has(dialog.conversation.id) && dialog.last !== undefined)
+			.sort((a, b) => (b.last?.timestamp ?? 0) - (a.last?.timestamp ?? 0))
+			.slice(0, START_CONVERSATIONS);
+		const older = [...this.#olderFrom.entries()];
+		await Promise.all([
+			...unread.map((dialog) => this.#readNew(dialog.conversation.id)),
+			...older.map(async ([conversationId, before]) => {
+				try {
+					const result = await client.request<HistoryResult>("conversation.history", { conversationId, before, limit: HISTORY_LIMIT });
+					for (const entry of result.entries) {
+						const request = requestOf(conversationId, entry);
+						if (request !== undefined) this.#requests.set(request.key, request);
+					}
+					const first = result.entries[0]?.id;
+					if (result.hasOlder && first !== undefined) this.#olderFrom.set(conversationId, first);
+					else this.#olderFrom.delete(conversationId);
+				} catch {
+					this.#olderFrom.delete(conversationId);
+				}
+			}),
+		]);
+		const hasOlder = this.#olderFrom.size > 0 || [...this.#snapshot.dialogs.values()].some((dialog) => !this.#readUpTo.has(dialog.conversation.id) && dialog.last !== undefined);
+		this.#set({ requests: this.#sortedRequests(), loadingOlder: false, hasOlder });
+	}
+
 	async #readNew(conversationId: number) {
 		const client = this.#client;
 		if (client === undefined) return;
@@ -252,6 +316,9 @@ export class Observatory {
 		try {
 			const result = await client.request<HistoryResult>("conversation.history", { conversationId, limit: HISTORY_LIMIT, ...(after ? { after } : {}) });
 			for (const entry of result.entries) this.#addEntry(conversationId, entry);
+			// The first read of it: where an older page would start
+			const first = result.entries[0]?.id;
+			if (!after && result.hasOlder && first !== undefined) this.#olderFrom.set(conversationId, first);
 			this.#set({ requests: this.#sortedRequests() });
 		} catch {
 			// A conversation that cannot be read is left out
@@ -260,3 +327,4 @@ export class Observatory {
 }
 
 export const observatory = new Observatory();
+
