@@ -198,7 +198,7 @@ function WideRow({ request, title, template, selected, onSelect }: { request: Re
  * A phone's table: the columns a phone's width holds, one line a call, none of it scrolling sideways; the rest of a call
  * is a tap away, in its details
  */
-const PHONE_GRID = "grid grid-cols-[56px_minmax(0,1fr)_38px_34px_38px_46px] items-center gap-x-2";
+const PHONE_GRID = "grid grid-cols-[56px_minmax(0,1fr)_38px_34px_38px_30px_46px] items-center gap-x-1.5";
 
 function PhoneHeader() {
 	return (
@@ -208,6 +208,7 @@ function PhoneHeader() {
 			<span className="text-right">Ctx</span>
 			<span className="text-right">Cache</span>
 			<span className="text-right">TTFT</span>
+			<span className="text-right">TPS</span>
 			<span className="text-right">Cost</span>
 		</div>
 	);
@@ -227,7 +228,7 @@ function PhoneRow({ request, title, selected, onSelect }: { request: Request; ti
 					<span className="truncate">{request.kind === undefined ? title : <span className="text-muted-foreground italic">{modelLabel(request)}</span>}</span>
 				</span>
 				{request.running ? (
-					<span className="col-span-4 truncate text-right font-mono text-[12px]">
+					<span className="col-span-5 truncate text-right font-mono text-[12px]">
 						<Running request={request} />
 					</span>
 				) : (
@@ -235,6 +236,7 @@ function PhoneRow({ request, title, selected, onSelect }: { request: Request; ti
 						<span className={cn(cell, "text-muted-foreground")}>{formatTokens(contextOf(request))}</span>
 						<span className={cn(cell, "text-muted-foreground", facts.miss && AMBER)}>{hit === undefined ? "–" : `${Math.floor(hit * 100)}%`}</span>
 						<span className={cn(cell, "text-muted-foreground", facts.slowStart && AMBER)}>{formatDuration(request.firstTokenMs)}</span>
+						<span className={cn(cell, "text-muted-foreground")}>{facts.speed === undefined ? "–" : Math.round(facts.speed)}</span>
 						<span className={cell}>{formatCost(request.usage?.cost?.total)}</span>
 					</>
 				)}
