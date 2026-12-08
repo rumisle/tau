@@ -34,16 +34,16 @@ function Header({ snapshot }: { snapshot: Snapshot }) {
 	return (
 		<header className="flex h-12 shrink-0 items-center gap-3 border-b px-4 whitespace-nowrap">
 			<span className="text-[15px] font-semibold tracking-tight">τ observatory</span>
-			<span className="flex min-w-0 items-center gap-2 font-mono text-xs text-muted-foreground">
-				<StatusDot status={snapshot.status} />
-				<span className="hidden truncate sm:inline">{snapshot.server}</span>
-			</span>
+			<StatusDot status={snapshot.status} />
 			<span className="ml-auto flex gap-4 font-mono text-xs text-muted-foreground">
 				<span>
 					<span className="text-foreground">{working}</span> working
 				</span>
 				<span className="hidden sm:inline">
-					<span className="text-foreground">{lastHour.length}</span> calls · <span className="text-foreground">{formatCost(cost)}</span> last hour
+					<span className="text-foreground">{lastHour.length}</span> calls in the last hour
+				</span>
+				<span className="hidden sm:inline">
+					<span className="text-foreground">{formatCost(cost)}</span> in the last hour
 				</span>
 			</span>
 		</header>

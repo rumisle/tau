@@ -87,7 +87,10 @@ export function RunningPane({ dialogs, doing }: Props) {
 		.sort((a, b) => warmUntil(b, now)! - warmUntil(a, now)!);
 	return (
 		<div className="h-full min-h-0 overflow-y-auto">
-			<h2 className="border-b px-4 py-2 text-xs text-muted-foreground">Working</h2>
+			<h2 className="hidden items-baseline gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:flex">
+				<span className="font-medium text-foreground">Working</span>
+				<span>conversations running now</span>
+			</h2>
 			{trees.length === 0 ? (
 				<p className="px-4 py-3 text-sm text-muted-foreground">Nothing is running.</p>
 			) : (
@@ -95,15 +98,20 @@ export function RunningPane({ dialogs, doing }: Props) {
 			)}
 			{warm.length > 0 && (
 				<>
-					<h2 className="border-b px-4 pb-2 pt-5 text-xs text-muted-foreground">Warm cache</h2>
-					{warm.map((dialog) => (
-						<div key={dialog.conversation.id} className="flex items-baseline gap-3 border-b border-border/60 px-4 py-1.5">
-							<span className="truncate text-[13px]">{name(dialog)}</span>
-							<span className="ml-auto shrink-0 font-mono text-[12px] tabular-nums text-muted-foreground">
-								{(dialog.cache as JsonObject).warming ? "kept warm" : `${formatDuration(warmUntil(dialog, now)! - now)} left`}
-							</span>
-						</div>
-					))}
+					<h2 className="flex items-baseline gap-2 border-b px-4 pb-2 pt-5 text-xs text-muted-foreground">
+						<span className="font-medium text-foreground">Warm cache</span>
+						<span>idle, a reply is cheap until it expires</span>
+					</h2>
+					{warm.map((dialog) => {
+						const cache = dialog.cache as JsonObject;
+						return (
+							<div key={dialog.conversation.id} className="flex items-baseline gap-3 border-b border-border/60 px-4 py-1.5">
+								<span className="min-w-0 flex-1 truncate text-[13px]">{name(dialog)}</span>
+								<span className="shrink-0 font-mono text-[12px] tabular-nums">{cache.warming ? "kept warm" : `${formatDuration(warmUntil(dialog, now)! - now)} left`}</span>
+								<span className="w-16 shrink-0 text-right font-mono text-[12px] tabular-nums text-muted-foreground">TTL {formatDuration(cache.ttl as number)}</span>
+							</div>
+						);
+					})}
 				</>
 			)}
 		</div>

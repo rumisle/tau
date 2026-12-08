@@ -21,8 +21,9 @@ export function formatDuration(ms: number | undefined): string {
 	const s = ms / 1000;
 	if (s < 60) return `${s.toFixed(s < 10 ? 1 : 0)}s`;
 	const m = Math.floor(s / 60);
-	if (m < 60) return `${m}m ${Math.floor(s % 60)}s`;
-	return `${Math.floor(m / 60)}h ${m % 60}m`;
+	const rest = Math.floor(s % 60);
+	if (m < 60) return rest === 0 ? `${m}m` : `${m}m ${rest}s`;
+	return m % 60 === 0 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 export function formatTime(at: number): { day: string; time: string } {
