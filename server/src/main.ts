@@ -8,7 +8,8 @@
 //   slice named: src/scopes.ts, docs/command-isolation.md; off by default)
 //   [--web dir | --web-dev url | --no-web] (the built web app it serves on its port: by default web/ beside a
 //   release's bundle, or web/dist in a checkout, when built; --web-dev passes the app's requests to Vite's dev server
-//   instead; docs/web.md)
+//   instead; docs/web.md). The observatory (lab/observatory, a read-only view of the model calls) is under
+//   /observatory/ when built: observatory/ beside a release's bundle, or lab/observatory/dist in a checkout.
 //   [--check-data] (prints the database's path, then makes the check every start makes, the data on a local
 //   filesystem (src/localfs.ts), and exits: 2 with the reason when it fails; `tau setup` asks it before it starts)
 //   [--provider file]... (a model provider from outside tau, an ES module exporting a pi-ai Provider and optionally its
@@ -139,10 +140,13 @@ if (host.models.getModel(model.provider, model.modelId) === undefined) {
 }
 const apns = openApns() ?? openRelay();
 const web = openWeb();
+const observatoryDir = typeof TAU_VERSION === "string" ? join(import.meta.dirname, "observatory") : join(import.meta.dirname, "..", "..", "lab", "observatory", "dist");
+const observatory = WebApp.at(observatoryDir, "/observatory");
 const rexSocket = rexSocketPath();
 const server = await serve(host, {
 	...(apns === undefined ? {} : { apns }),
 	...(web === undefined ? {} : { web }),
+	...(observatory === undefined ? {} : { observatory }),
 	...(rexSocket === undefined ? {} : { rexSocket }),
 	host: values.host,
 	port: Number(values.port),
@@ -155,6 +159,7 @@ console.log(`  cwd      ${host.cwd}`);
 console.log(`  server   ${host.serverId}`);
 console.log(`  apns     ${apns === undefined ? "none" : apns instanceof PushRelay ? `relay ${apns.url}` : `key ${apns.keyId}, team ${apns.teamId}`}`);
 console.log(`  web      ${web === undefined ? "none" : web.dir}`);
+if (observatory !== undefined) console.log(`  observatory /observatory/ -> ${observatory.dir}`);
 if (rexSocket !== undefined) {
 	// The address carries the token, which stays out of the log (docs/rex.md).
 	const state = existsSync(rexSocket) ? "" : " (not there yet: Rex's requests get 502 until it is)";

@@ -25,6 +25,8 @@ export type ServerOptions = {
 	token?: string;
 	/** The built web app to serve (src/http-web.ts); none when undefined. */
 	web?: WebApp | WebDevProxy;
+	/** The observatory (lab/observatory), a read-only view of the server's model calls, under /observatory/ */
+	observatory?: WebApp;
 	/** Apple's push service, with the account's key (src/apns.ts); without it, no pushes. */
 	apns?: PushSender;
 	/** A Rex server's Unix socket, reached at /rex/<token>/ on this port (src/rex-proxy.ts, docs/rex.md). */
@@ -76,6 +78,7 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 			// Rex's, with the token in its path (src/rex-proxy.ts); without Rex, /rex is the web app's like any path.
 			if (rex !== undefined && RexProxy.owns(path)) return rex.request(request, response);
 			const isApi = path === "/auth" || path === "/files" || path.startsWith("/files/");
+			if (!isApi && options.observatory?.handle(request, response)) return;
 			if (!isApi && options.web?.handle(request, response)) return;
 			// The web app served by another tau server reaches this one's API too (docs/web.md "Several servers"):
 			// any origin may, since the bearer token, not a cookie, is what authorizes.

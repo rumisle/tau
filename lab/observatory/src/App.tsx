@@ -6,7 +6,7 @@ import { RequestsPane } from "@/components/RequestsPane";
 import { RunningPane } from "@/components/RunningPane";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
-import { observatory, readConfig, saveConfig, type Snapshot } from "@/tau/store";
+import { type Config, loadConfig, observatory, saveConfig, servedByTau, type Snapshot } from "@/tau/store";
 
 const WIDE = "(min-width: 768px)";
 
@@ -55,16 +55,23 @@ function Connect() {
 			className="mx-auto mt-24 flex w-full max-w-sm flex-col gap-3 px-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				saveConfig({ server, token });
-				location.reload();
+				void saveConfig({ server, token }).then(() => location.reload());
 			}}
 		>
 			<h1 className="flex items-center gap-2 text-lg font-semibold">
 				<Logo />
 				observatory
 			</h1>
-			<p className="text-sm text-muted-foreground">A tau server's WebSocket address and token. The observatory only reads.</p>
-			<input className="h-9 rounded-md border bg-background px-3 font-mono text-sm" placeholder="wss://host/socket" value={server} onChange={(event) => setServer(event.target.value)} />
+			{servedByTau ? (
+				<p className="text-sm text-muted-foreground">
+					This server's token, as <a className="underline underline-offset-2" href="/">tau's web app</a> takes it: signed in to one, signed in to both. The observatory only reads.
+				</p>
+			) : (
+				<>
+					<p className="text-sm text-muted-foreground">A tau server's WebSocket address and token. The observatory only reads.</p>
+					<input className="h-9 rounded-md border bg-background px-3 font-mono text-sm" placeholder="wss://host/socket" value={server} onChange={(event) => setServer(event.target.value)} />
+				</>
+			)}
 			<input className="h-9 rounded-md border bg-background px-3 font-mono text-sm" placeholder="token" type="password" value={token} onChange={(event) => setToken(event.target.value)} />
 			<button className="h-9 rounded-md bg-foreground text-sm font-medium text-background" type="submit">
 				Connect
@@ -103,15 +110,24 @@ const PHONE_TABS = [
 ];
 
 export default function App() {
-	const [config] = useState(readConfig);
+	// Read once: undefined while it is read, null when there is none
+	const [config, setConfig] = useState<Config | null | undefined>(undefined);
 	useEffect(() => {
-		if (config !== undefined) observatory.start(config);
+		void loadConfig().then((loaded) => setConfig(loaded ?? null));
+		// A `#token=` link opened on this page: read again
+		const onHash = () => location.hash.includes("token=") && location.reload();
+		window.addEventListener("hashchange", onHash);
+		return () => window.removeEventListener("hashchange", onHash);
+	}, []);
+	useEffect(() => {
+		if (config) observatory.start(config);
 	}, [config]);
 	const snapshot = useSyncExternalStore(observatory.subscribe, observatory.getSnapshot);
 	const isWide = useMediaQuery(WIDE);
 	const [tab, setTab] = useState(PANES[1].id);
 
-	if (config === undefined) return <Connect />;
+	if (config === undefined) return null;
+	if (config === null) return <Connect />;
 	return (
 		<div className="flex h-dvh flex-col bg-background text-foreground">
 			<Header snapshot={snapshot} />

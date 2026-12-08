@@ -57,6 +57,32 @@ describe("web app", () => {
 		assert.match(escaped, /<title>tau/);
 	});
 
+	test("serves the observatory under /observatory/, beside the web app", async () => {
+		const lab = mkdtempSync(join(tmpdir(), "tau-observatory-"));
+		mkdirSync(join(lab, "assets"));
+		writeFileSync(join(lab, "index.html"), "<!doctype html><title>observatory</title>");
+		writeFileSync(join(lab, "assets", "index-Zz9Qf2aB.js"), "console.log(2)");
+		const both = await serve(host, { token: TOKEN, web: WebApp.at(dir)!, observatory: WebApp.at(lab, "/observatory")! });
+		const at = both.url.replace("ws://", "http://");
+		try {
+			for (const path of ["/observatory/", "/observatory/index.html", "/observatory/some/route"]) {
+				const response = await fetch(at + path);
+				assert.equal(response.status, 200, path);
+				assert.match(await response.text(), /<title>observatory/, path);
+			}
+			const bare = await fetch(`${at}/observatory`, { redirect: "manual" });
+			assert.equal(bare.status, 308);
+			assert.equal(bare.headers.get("location"), "/observatory/");
+			assert.equal((await fetch(`${at}/observatory/assets/index-Zz9Qf2aB.js`)).headers.get("cache-control"), "public, max-age=31536000, immutable");
+			// The rest is the web app's, a path that only begins like it too
+			assert.match(await (await fetch(`${at}/observatoryx`)).text(), /<title>tau/);
+			assert.match(await (await fetch(`${at}/`)).text(), /<title>tau/);
+		} finally {
+			await both.close();
+			rmSync(lab, { recursive: true, force: true });
+		}
+	});
+
 	test("keeps files and /auth behind the token: /auth answers whether a token is taken", async () => {
 		assert.equal((await fetch(`${base}/auth`)).status, 401);
 		assert.equal((await fetch(`${base}/auth`, { headers: { authorization: "Bearer another-token-of-the-length" } })).status, 401);

@@ -32,14 +32,17 @@ const HASHED = /-[\w-]{8}\.\w+$/;
 
 export class WebApp {
 	readonly dir: string;
+	/** The path it is served under, as `/observatory`; none for the web app, at the root */
+	readonly prefix: string;
 
-	constructor(dir: string) {
+	constructor(dir: string, prefix = "") {
 		this.dir = resolve(dir);
+		this.prefix = prefix;
 	}
 
 	/** A built app is in `dir`. */
-	static at(dir: string): WebApp | undefined {
-		return existsSync(join(dir, "index.html")) ? new WebApp(dir) : undefined;
+	static at(dir: string, prefix = ""): WebApp | undefined {
+		return existsSync(join(dir, "index.html")) ? new WebApp(dir, prefix) : undefined;
 	}
 
 	/**
@@ -56,6 +59,16 @@ export class WebApp {
 		}
 		// A NUL makes the file system calls throw
 		if (path.includes("\0")) return answer(response, 400, "Bad request");
+		if (this.prefix !== "") {
+			if (path === this.prefix) {
+				// Its relative assets resolve under the prefix only with the slash
+				response.writeHead(308, { Location: `${this.prefix}/`, "Cache-Control": "no-store" });
+				response.end();
+				return true;
+			}
+			if (!path.startsWith(`${this.prefix}/`)) return false;
+			path = path.slice(this.prefix.length);
+		}
 		let file = normalize(join(this.dir, path));
 		if (file !== this.dir && !file.startsWith(this.dir + sep)) return false;
 		if (!isFile(file)) {

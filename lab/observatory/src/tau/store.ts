@@ -2,6 +2,7 @@
 // conversations that work (conversation.subscribe while busy), and the model calls of the recently active ones
 // (conversation.history, then what each dialog event says is new). Nothing here writes: the connection refuses every
 // method but the reading ones, so no change to this page can touch a chat.
+import { createStore, get, set } from "idb-keyval";
 import { TauClient } from "tau-client/connection.ts";
 import type { Dialog, DialogsResult, Entry, HistoryResult, JsonObject } from "tau-client/protocol.ts";
 import { ConversationReplica } from "tau-client/replica.ts";
@@ -106,21 +107,46 @@ export type Snapshot = {
 	tools: ToolSpan[];
 };
 
-type Config = { server: string; token: string };
+export type Config = { server: string; token: string };
 
-/** The server and token: from the page's hash (`#server=…&token=…`), kept in localStorage for the next visit. */
-export function readConfig(): Config | undefined {
+/** Served by a tau server, under /observatory/: it reads that server, with the token its web app keeps */
+export const servedByTau = location.pathname.startsWith("/observatory");
+
+// Where the web app keeps a server's token (web/src/tau/auth.ts): IndexedDB, database `tau`, store `tokens`, by origin
+const TOKENS = createStore("tau", "tokens");
+
+/** This server's socket, as the web app's: `wss:` for an `https:` page */
+function ownSocket(): string {
+	return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/socket`;
+}
+
+/**
+ * The server and token. Served by a tau server: that server, and the token its web app keeps for it, or a `#token=`
+ * link's, kept the same way, so signing in to either signs in both. From a dev server: the page's hash
+ * (`#server=…&token=…`), kept in localStorage.
+ */
+export async function loadConfig(): Promise<Config | undefined> {
 	const hash = new URLSearchParams(location.hash.slice(1));
+	if (hash.has("token")) history.replaceState(null, "", location.pathname + location.search);
+	if (servedByTau) {
+		const linked = hash.get("token");
+		if (linked) await set(location.origin, linked, TOKENS);
+		const token = linked ?? (await get<string>(location.origin, TOKENS));
+		return token ? { server: ownSocket(), token } : undefined;
+	}
 	const server = hash.get("server") ?? localStorage.getItem("tau.server") ?? undefined;
 	const token = hash.get("token") ?? localStorage.getItem("tau.token") ?? undefined;
-	if (hash.has("token")) history.replaceState(null, "", location.pathname + location.search);
 	if (!server || !token) return undefined;
 	localStorage.setItem("tau.server", server);
 	localStorage.setItem("tau.token", token);
 	return { server, token };
 }
 
-export function saveConfig(config: Config) {
+export async function saveConfig(config: Config) {
+	if (servedByTau) {
+		await set(location.origin, config.token, TOKENS);
+		return;
+	}
 	localStorage.setItem("tau.server", config.server);
 	localStorage.setItem("tau.token", config.token);
 }
