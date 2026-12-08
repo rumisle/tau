@@ -9,7 +9,9 @@ import { Elapsed } from "@/components/Elapsed";
 import { cn } from "@/lib/utils";
 import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelLabel, modelName, newOf, speedOf } from "@/tau/format";
 import { ChatDot, colorNumbers, doneClass, numberColor } from "@/components/colors";
-import { RequestDetail } from "@/components/RequestDetail";
+import type { Layout } from "react-resizable-panels";
+import { RequestDetail, type Dock } from "@/components/RequestDetail";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { observatory, type Request } from "@/tau/store";
 
 type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
@@ -217,6 +219,36 @@ function useHold(all: Request[]) {
 	return { shown, waiting: all.length - shown.length, setHovering, setScrolled, release: snapshot };
 }
 
+const DOCK_KEY = "observatory.detailDock";
+const LAYOUT_KEY = "observatory.detailLayout";
+const DEFAULT_LAYOUTS: Record<Dock, Layout> = { right: { list: 58, detail: 42 }, bottom: { list: 45, detail: 55 } };
+
+/** Where a call's details sit, beside the list or below it, and how big, as last left */
+function useDock() {
+	const [dock, setDock] = useState<Dock>(() => (localStorage.getItem(DOCK_KEY) === "bottom" ? "bottom" : "right"));
+	const [layouts] = useState<Record<Dock, Layout>>(() => {
+		try {
+			return { ...DEFAULT_LAYOUTS, ...JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}") };
+		} catch {
+			return DEFAULT_LAYOUTS;
+		}
+	});
+	const changeDock = useCallback((next: Dock) => {
+		localStorage.setItem(DOCK_KEY, next);
+		setDock(next);
+	}, []);
+	const saveLayout = useCallback(
+		(layout: Layout) => {
+			// Only a layout with both: the list alone says nothing of the split
+			if (layout.detail === undefined) return;
+			layouts[dock] = layout;
+			localStorage.setItem(LAYOUT_KEY, JSON.stringify(layouts));
+		},
+		[dock, layouts],
+	);
+	return { dock, changeDock, layouts, saveLayout };
+}
+
 export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone }: Props) {
 	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
@@ -234,6 +266,7 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 		[requests, dialogs, filter],
 	);
 	const page = rows.slice(0, shown);
+	const { dock, changeDock, layouts, saveLayout } = useDock();
 	// The call shown in full, by its row: it stays through finishing in place
 	const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
 	const selected = selectedKey === undefined ? undefined : all.find((request) => request.rowKey === selectedKey);
@@ -294,10 +327,12 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 				</Chip>
 				<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
 			</div>
-			<div className="flex min-h-0 flex-1">
+			<ResizablePanelGroup key={dock} orientation={dock === "right" ? "horizontal" : "vertical"} defaultLayout={layouts[dock]} onLayoutChanged={saveLayout} className="min-h-0 flex-1">
+			<ResizablePanel id="list" minSize="25%">
 			<div
 				ref={scroller}
-				className="min-h-0 min-w-0 flex-1 overflow-auto"
+				className="h-full min-h-0 min-w-0 overflow-auto"
+
 				onPointerEnter={(event) => event.pointerType === "mouse" && setHovering(true)}
 				onPointerLeave={() => setHovering(false)}
 				onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 8)}
@@ -363,12 +398,32 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 					</div>
 				)}
 			</div>
-			{selected !== undefined && (
-				<aside className={cn(phone ? "fixed inset-0 z-50" : "w-[clamp(380px,42%,600px)] shrink-0 border-l")}>
+			</ResizablePanel>
+			{selected !== undefined && !phone && (
+				<>
+					<ResizableHandle />
+					<ResizablePanel id="detail" minSize="20%">
+						<aside className="h-full">
+							<RequestDetail
+								key={selected.rowKey}
+								request={selected}
+								title={chatTitle(dialogs, selected.conversationId)}
+								serverPrefix={serverPrefix}
+								onClose={() => setSelectedKey(undefined)}
+								onStep={step}
+								dock={dock}
+								onDock={changeDock}
+							/>
+						</aside>
+					</ResizablePanel>
+				</>
+			)}
+			</ResizablePanelGroup>
+			{selected !== undefined && phone && (
+				<aside className="fixed inset-0 z-50">
 					<RequestDetail key={selected.rowKey} request={selected} title={chatTitle(dialogs, selected.conversationId)} serverPrefix={serverPrefix} onClose={() => setSelectedKey(undefined)} onStep={step} />
 				</aside>
 			)}
-			</div>
 		</div>
 	);
 }

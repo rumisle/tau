@@ -2,7 +2,7 @@
 // cost, what came in since the call before (the user's message, tool results), and what the model answered: its
 // thinking, text and tool calls, and why it stopped. A call being answered shows its answer as it streams.
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, ChevronUp, Link2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Link2, PanelBottom, PanelRight, X } from "lucide-react";
 import type { Entry, JsonObject } from "tau-client/protocol.ts";
 import { ChatDot, numberColor } from "@/components/colors";
 import { Elapsed } from "@/components/Elapsed";
@@ -10,7 +10,17 @@ import { cn } from "@/lib/utils";
 import { contextOf, formatCost, formatDuration, formatTokens, modelLabel, speedOf } from "@/tau/format";
 import { observatory, type Request } from "@/tau/store";
 
-type Props = { request: Request; title: string; serverPrefix?: string; onClose: () => void; onStep: (by: number) => void };
+export type Dock = "right" | "bottom";
+type Props = {
+	request: Request;
+	title: string;
+	serverPrefix?: string;
+	onClose: () => void;
+	onStep: (by: number) => void;
+	/** Where it sits beside the list, and a change of it; none on a phone, where it covers the list */
+	dock?: Dock;
+	onDock?: (dock: Dock) => void;
+};
 
 /** Entries read for a call's input: enough to reach the call before, nearly always */
 const INPUT_LIMIT = 40;
@@ -350,7 +360,8 @@ function Property({ label, children }: { label: string; children: ReactNode }) {
 
 const STOP_REASONS: Record<string, string> = { toolUse: "tool use", stop: "end of answer", length: "output limit", error: "error", aborted: "stopped" };
 
-export function RequestDetail({ request, title, serverPrefix, onClose, onStep }: Props) {
+export function RequestDetail({ request, title, serverPrefix, onClose, onStep, dock, onDock }: Props) {
+	const wide = dock === "bottom";
 	const detail = useDetail(request);
 	const [copied, setCopied] = useState(false);
 	const link = serverPrefix && request.entryId !== undefined ? `tau://${serverPrefix}/${request.conversationId}/${request.entryId}` : undefined;
@@ -358,39 +369,9 @@ export function RequestDetail({ request, title, serverPrefix, onClose, onStep }:
 	const answer = request.running ? observatory.liveMessage(request.conversationId) : messageOf(loaded?.answer);
 	const time = new Date(request.at);
 	const failed = request.error !== undefined && !request.running;
-	return (
-		<div className="flex h-full min-h-0 flex-col bg-background">
-			<div className="flex h-11 shrink-0 items-center gap-3 border-b px-5">
-				{request.kind === undefined && <span className={cn("font-mono text-[13px] tabular-nums", numberColor(request.entryId))}>{request.entryId ?? "answering"}</span>}
-				<span className={cn("min-w-0 truncate font-mono text-[13px]", request.kind && "font-sans text-muted-foreground italic")}>{modelLabel(request)}</span>
-				<span className="ml-auto flex items-center gap-1">
-					<button type="button" title="Newer (↑ or k)" onClick={() => onStep(-1)} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
-						<ChevronUp className="size-4" />
-					</button>
-					<button type="button" title="Older (↓ or j)" onClick={() => onStep(1)} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
-						<ChevronDown className="size-4" />
-					</button>
-					{link !== undefined && (
-						<button
-							type="button"
-							title={`Copy ${link}`}
-							onClick={() => {
-								void navigator.clipboard.writeText(link);
-								setCopied(true);
-								setTimeout(() => setCopied(false), 1200);
-							}}
-							className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-						>
-							<Link2 className="size-3.5" />
-							{copied ? "Copied" : "Link"}
-						</button>
-					)}
-					<button type="button" title="Close (Esc)" onClick={onClose} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
-						<X className="size-4" />
-					</button>
-				</span>
-			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto">
+	// What the call was, its time and its tokens; then what went in and came out: side by side when there is room
+	const meta = (
+		<>
 				<section className="border-b px-5 py-4">
 					<div className="mb-3 flex items-baseline text-[15px] leading-snug font-medium">
 						<ChatDot conversationId={request.conversationId} />
@@ -432,6 +413,10 @@ export function RequestDetail({ request, title, serverPrefix, onClose, onStep }:
 				<Section title="Tokens" aside={request.usage ? `${formatTokens(contextOf(request))} context` : undefined}>
 					<Tokens request={request} />
 				</Section>
+		</>
+	);
+	const content = (
+		<>
 				{request.kind === undefined && (
 					<Section title="Input" aside={loaded ? `${loaded.inputs.length} new since the call before${loaded.truncated ? ", and more earlier" : ""}` : undefined}>
 						{detail === "loading" ? (
@@ -461,7 +446,61 @@ export function RequestDetail({ request, title, serverPrefix, onClose, onStep }:
 						</Fold>
 					</section>
 				)}
+		</>
+	);
+	return (
+		<div className="flex h-full min-h-0 flex-col bg-background">
+			<div className="flex h-11 shrink-0 items-center gap-3 border-b px-5">
+				{request.kind === undefined && <span className={cn("font-mono text-[13px] tabular-nums", numberColor(request.entryId))}>{request.entryId ?? "answering"}</span>}
+				<span className={cn("min-w-0 truncate font-mono text-[13px]", request.kind && "font-sans text-muted-foreground italic")}>{modelLabel(request)}</span>
+				<span className="ml-auto flex items-center gap-1">
+					<button type="button" title="Newer (↑ or k)" onClick={() => onStep(-1)} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+						<ChevronUp className="size-4" />
+					</button>
+					<button type="button" title="Older (↓ or j)" onClick={() => onStep(1)} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+						<ChevronDown className="size-4" />
+					</button>
+					{link !== undefined && (
+						<button
+							type="button"
+							title={`Copy ${link}`}
+							onClick={() => {
+								void navigator.clipboard.writeText(link);
+								setCopied(true);
+								setTimeout(() => setCopied(false), 1200);
+							}}
+							className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+						>
+							<Link2 className="size-3.5" />
+							{copied ? "Copied" : "Link"}
+						</button>
+					)}
+					{dock !== undefined && onDock !== undefined && (
+						<button
+							type="button"
+							title={dock === "right" ? "Show below the list" : "Show beside the list"}
+							onClick={() => onDock(dock === "right" ? "bottom" : "right")}
+							className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+						>
+							{dock === "right" ? <PanelBottom className="size-4" /> : <PanelRight className="size-4" />}
+						</button>
+					)}
+					<button type="button" title="Close (Esc)" onClick={onClose} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+						<X className="size-4" />
+					</button>
+				</span>
 			</div>
+			{wide ? (
+				<div className="grid min-h-0 flex-1 grid-cols-[minmax(340px,420px)_1fr]">
+					<div className="min-h-0 overflow-y-auto border-r">{meta}</div>
+					<div className="min-h-0 overflow-y-auto">{content}</div>
+				</div>
+			) : (
+				<div className="min-h-0 flex-1 overflow-y-auto">
+					{meta}
+					{content}
+				</div>
+			)}
 		</div>
 	);
 }
