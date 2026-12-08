@@ -845,7 +845,7 @@ export function Timeline({
 
 	return (
 		<div ref={root} className="relative flex h-full min-h-0 flex-col overflow-hidden">
-			<div className="flex h-10 shrink-0 items-center gap-2 border-b px-4">
+			<div className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b px-4 [&>*]:shrink-0">
 				<span className="inline-flex h-7 items-center rounded-md border p-0.5">
 					{SPANS.map((each) => (
 						<button key={each.label} type="button" onClick={() => showLast(each.ms)} className="h-full rounded-[5px] px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">

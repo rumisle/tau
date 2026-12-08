@@ -15,7 +15,7 @@ import { Timeline } from "@/components/Timeline";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { observatory, type Request, type ToolSpan } from "@/tau/store";
 
-type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
+type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline" };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -303,7 +303,7 @@ function useDock() {
 	return { dock, changeDock, layouts, saveLayout };
 }
 
-export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone }: Props) {
+export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView }: Props) {
 	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
 	const { shown: requests, waiting, setHovering, setScrolled, release } = useHold(all);
@@ -321,7 +321,9 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 	);
 	const page = rows.slice(0, shown);
 	const { dock, changeDock, layouts, saveLayout } = useDock();
-	const [view, setView] = useState<"list" | "timeline">(() => (localStorage.getItem(VIEW_KEY) === "timeline" ? "timeline" : "list"));
+	const [chosenView, setView] = useState<"list" | "timeline">(() => (localStorage.getItem(VIEW_KEY) === "timeline" ? "timeline" : "list"));
+	// A phone's tabs choose it; on a wide screen, the switch in the header
+	const view = fixedView ?? chosenView;
 	const changeView = (next: "list" | "timeline") => {
 		localStorage.setItem(VIEW_KEY, next);
 		setView(next);
@@ -366,9 +368,7 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 				<Stats requests={requests} />
 			</h2>
 			<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2">
-				<span className="shrink-0 md:hidden">
-					<Segmented value={view} options={VIEWS} onChange={changeView} />
-				</span>
+
 				<input
 					value={filter.text}
 					onChange={(event) => change({ text: event.target.value })}

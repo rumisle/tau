@@ -1,5 +1,6 @@
 // The observatory: panes over one tau server's live state, read only. On a wide screen the panes sit side by side,
-// resizable; on a phone, one at a time under tabs. A new pane is a new component added to both.
+// resizable; on a phone, one at a time under tabs, the requests' timeline a tab of its own. A new pane is a new component
+// added to both.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { RequestsPane } from "@/components/RequestsPane";
 import { RunningPane } from "@/components/RunningPane";
@@ -72,15 +73,32 @@ function Connect() {
 	);
 }
 
+function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timeline") {
+	return (
+		<RequestsPane
+			key={view}
+			tools={snapshot.tools}
+			requests={snapshot.requests}
+			dialogs={snapshot.dialogs}
+			serverPrefix={snapshot.serverPrefix}
+			hasOlder={snapshot.hasOlder}
+			loadingOlder={snapshot.loadingOlder}
+			phone={phone}
+			view={view}
+		/>
+	);
+}
+
 const PANES = [
 	{ id: "working", title: "Working", render: (snapshot: Snapshot, _phone: boolean) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} /> },
-	{
-		id: "requests",
-		title: "Requests",
-		render: (snapshot: Snapshot, phone: boolean) => (
-			<RequestsPane tools={snapshot.tools} requests={snapshot.requests} dialogs={snapshot.dialogs} serverPrefix={snapshot.serverPrefix} hasOlder={snapshot.hasOlder} loadingOlder={snapshot.loadingOlder} phone={phone} />
-		),
-	},
+	{ id: "requests", title: "Requests", render: (snapshot: Snapshot, phone: boolean) => requestsPane(snapshot, phone) },
+];
+
+/** On a phone, a tab each: the requests' list and their timeline are tabs of their own, not a switch in the pane */
+const PHONE_TABS = [
+	PANES[0],
+	{ id: "requests", title: "Requests", render: (snapshot: Snapshot) => requestsPane(snapshot, true, "list") },
+	{ id: "timeline", title: "Timeline", render: (snapshot: Snapshot) => requestsPane(snapshot, true, "timeline") },
 ];
 
 export default function App() {
@@ -107,7 +125,7 @@ export default function App() {
 			) : (
 				<>
 					<nav className="flex shrink-0 gap-1 border-b px-2">
-						{PANES.map((pane) => (
+						{PHONE_TABS.map((pane) => (
 							<button
 								key={pane.id}
 								type="button"
@@ -118,7 +136,7 @@ export default function App() {
 							</button>
 						))}
 					</nav>
-					<main className="min-h-0 flex-1">{PANES.find((pane) => pane.id === tab)!.render(snapshot, true)}</main>
+					<main className="min-h-0 flex-1">{(PHONE_TABS.find((pane) => pane.id === tab) ?? PHONE_TABS[1]).render(snapshot, true)}</main>
 				</>
 			)}
 		</div>
