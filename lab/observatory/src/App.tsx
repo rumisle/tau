@@ -73,7 +73,7 @@ function Connect() {
 	);
 }
 
-function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timeline") {
+function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timeline", active?: boolean) {
 	return (
 		<RequestsPane
 			key={view}
@@ -85,20 +85,21 @@ function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timel
 			loadingOlder={snapshot.loadingOlder}
 			phone={phone}
 			view={view}
+			active={active}
 		/>
 	);
 }
 
 const PANES = [
-	{ id: "working", title: "Working", render: (snapshot: Snapshot, _phone: boolean) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} /> },
-	{ id: "requests", title: "Requests", render: (snapshot: Snapshot, phone: boolean) => requestsPane(snapshot, phone) },
+	{ id: "working", title: "Working", render: (snapshot: Snapshot, _phone: boolean, _active?: boolean) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} /> },
+	{ id: "requests", title: "Requests", render: (snapshot: Snapshot, phone: boolean, _active?: boolean) => requestsPane(snapshot, phone) },
 ];
 
 /** On a phone, a tab each: the requests' list and their timeline are tabs of their own, not a switch in the pane */
 const PHONE_TABS = [
 	PANES[0],
-	{ id: "requests", title: "Requests", render: (snapshot: Snapshot) => requestsPane(snapshot, true, "list") },
-	{ id: "timeline", title: "Timeline", render: (snapshot: Snapshot) => requestsPane(snapshot, true, "timeline") },
+	{ id: "requests", title: "Requests", render: (snapshot: Snapshot, _phone: boolean, active?: boolean) => requestsPane(snapshot, true, "list", active) },
+	{ id: "timeline", title: "Timeline", render: (snapshot: Snapshot, _phone: boolean, active?: boolean) => requestsPane(snapshot, true, "timeline", active) },
 ];
 
 export default function App() {
@@ -136,7 +137,14 @@ export default function App() {
 							</button>
 						))}
 					</nav>
-					<main className="min-h-0 flex-1">{(PHONE_TABS.find((pane) => pane.id === tab) ?? PHONE_TABS[1]).render(snapshot, true)}</main>
+					<main className="relative min-h-0 flex-1">
+						{/* Every tab stays, the others hidden in place, so each keeps its scroll and its view */}
+						{PHONE_TABS.map((pane) => (
+							<div key={pane.id} className={cn("absolute inset-0", pane.id !== tab && "invisible pointer-events-none")}>
+								{pane.render(snapshot, true, pane.id === tab)}
+							</div>
+						))}
+					</main>
 				</>
 			)}
 		</div>

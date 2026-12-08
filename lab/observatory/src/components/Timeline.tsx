@@ -228,6 +228,7 @@ export function Timeline({
 	phone,
 	hasOlder,
 	loadingOlder,
+	visible,
 }: {
 	rows: Row[];
 	tools: ToolSpan[];
@@ -237,6 +238,8 @@ export function Timeline({
 	phone: boolean;
 	hasOlder: boolean;
 	loadingOlder: boolean;
+	/** Shown: hidden, it draws nothing and takes no keys, and keeps its view for when it is shown again */
+	visible: boolean;
 }) {
 	const labelWidth = phone ? 120 : 220;
 	const view = useRef<View>({ start: Date.now() - 15 * 60_000 * (1 - GUTTER_FRACTION), duration: 15 * 60_000 });
@@ -258,6 +261,8 @@ export function Timeline({
 	const [span, setSpan] = useState<Span | undefined>(undefined);
 	const spanRef = useRef(span);
 	spanRef.current = span;
+	const visibleRef = useRef(visible);
+	visibleRef.current = visible;
 	const olderRef = useRef({ hasOlder, loadingOlder });
 	olderRef.current = { hasOlder, loadingOlder };
 
@@ -294,8 +299,12 @@ export function Timeline({
 		const visit = (id: number, depth: number, parent?: number) => {
 			const lane = byChat.get(id)!;
 			const { items, rows: stacked } = stack(lane.calls, toolsByChat.get(id) ?? [], calledBy);
-			const hasInstants = lane.instants.length > 0;
-			items.push(...lane.instants.map((request) => ({ kind: "instant", request }) as Item));
+			// Refreshes and compactions come from the ledger as far back as any chat's calls were read; a chat's own calls may
+			// not go back as far yet, and marks with none of their calls around would mislead: those wait for the calls
+			const firstCall = Math.min(...lane.calls.map((request) => request.at));
+			const instants = lane.instants.filter((request) => request.at >= firstCall - 3600_000);
+			const hasInstants = instants.length > 0;
+			items.push(...instants.map((request) => ({ kind: "instant", request }) as Item));
 			const height = laneHeight(stacked, hasInstants);
 			result.push({ conversationId: id, title: depth > 0 ? (dialogs.get(id)?.title ?? lane.title).split(":")[0] : lane.title, depth, rows: stacked, hasInstants, items, top: 0, height, parent });
 			for (const child of (children.get(id) ?? []).sort(rank)) visit(child, depth + 1, id);
@@ -345,7 +354,7 @@ export function Timeline({
 		frame.current = undefined;
 		const canvas = tracksCanvas.current;
 		const axis = axisCanvas.current;
-		if (canvas === null || axis === null || width.current === 0) return;
+		if (canvas === null || axis === null || width.current === 0 || !visibleRef.current) return;
 		const colors = (theme.current ??= readTheme());
 		const now = Date.now();
 		if (followRef.current) view.current = { start: now + view.current.duration * GUTTER_FRACTION - view.current.duration, duration: view.current.duration };
@@ -631,7 +640,7 @@ export function Timeline({
 	}, [draw, totalHeight]);
 
 	// New data, a selection or the theme: one more frame
-	useEffect(() => requestDraw(), [lanes, selectedKey, follow, span, requestDraw]);
+	useEffect(() => requestDraw(), [lanes, selectedKey, follow, span, visible, requestDraw]);
 	useEffect(() => {
 		const media = matchMedia("(prefers-color-scheme: dark)");
 		const change = () => {
@@ -649,7 +658,7 @@ export function Timeline({
 		if (box === null) return;
 		const navigation = new KeyboardNavigation({
 			element: box,
-			enabled: () => box.isConnected,
+			enabled: () => box.isConnected && visibleRef.current,
 			onPanned: (movedPx) => {
 				stopFollowing();
 				pan((movedPx / width.current) * view.current.duration);
@@ -657,7 +666,7 @@ export function Timeline({
 			onZoomed: (positionPx, ratio) => zoom(1 - ratio, positionPx / width.current),
 		});
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape" && spanRef.current !== undefined) {
+			if (event.key === "Escape" && spanRef.current !== undefined && visibleRef.current) {
 				event.stopImmediatePropagation();
 				setSpan(undefined);
 			}

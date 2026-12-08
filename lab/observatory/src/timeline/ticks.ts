@@ -1,7 +1,7 @@
 // Ported from Perfetto's ui/src/core_plugins/dev.perfetto.Timeline/gridline_helper.ts
 // (https://github.com/google/perfetto), Copyright (C) 2018 The Android Open Source Project, under the Apache License,
 // Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Changed: milliseconds as numbers in place of nanoseconds as
-// bigints, from a tenth of a second up to a week; steps on round times of the local clock; a day's first tick dated.
+// bigints, from a tenth of a second up to a week; steps on round times of the local clock; a day's first tick dated; at least three major ticks.
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -37,8 +37,9 @@ export type Tick = { type: TickType; time: number };
 
 export const MIN_PX_PER_STEP = 120;
 
+/** At least three: on a phone's narrow axis one or two may fall outside it and leave it without a time */
 export function maxMajorTicks(width: number): number {
-	return Math.max(1, Math.floor(width / MIN_PX_PER_STEP));
+	return Math.max(3, Math.floor(width / MIN_PX_PER_STEP));
 }
 
 /** The pattern whose step is at least `minStep` */

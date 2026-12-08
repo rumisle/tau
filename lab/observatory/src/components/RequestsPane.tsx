@@ -15,7 +15,7 @@ import { Timeline } from "@/components/Timeline";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { observatory, type Request, type ToolSpan } from "@/tau/store";
 
-type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline" };
+type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline"; active?: boolean };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -303,7 +303,7 @@ function useDock() {
 	return { dock, changeDock, layouts, saveLayout };
 }
 
-export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView }: Props) {
+export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView, active = true }: Props) {
 	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
 	const { shown: requests, waiting, setHovering, setScrolled, release } = useHold(all);
@@ -398,14 +398,27 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 			</div>
 			<ResizablePanelGroup key={dock} orientation={dock === "right" ? "horizontal" : "vertical"} defaultLayout={layouts[dock]} onLayoutChanged={saveLayout} className="min-h-0 flex-1">
 			<ResizablePanel id="list" minSize="25%">
-			{view === "timeline" ? (
-				<div className="flex h-full min-h-0 flex-col">
-					<Timeline rows={allRows} tools={tools} dialogs={dialogs} phone={phone} hasOlder={hasOlder} loadingOlder={loadingOlder} selectedKey={selectedKey} onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)} />
+			{/* Both views stay, the one not shown hidden in place: switching keeps the list's scroll and the timeline's view */}
+			<div className="relative h-full">
+			{(fixedView ?? "timeline") === "timeline" && (
+				<div className={cn("absolute inset-0 flex min-h-0 flex-col", view !== "timeline" && "invisible pointer-events-none")}>
+					<Timeline
+						rows={allRows}
+						tools={tools}
+						dialogs={dialogs}
+						phone={phone}
+						hasOlder={hasOlder}
+						loadingOlder={loadingOlder}
+						selectedKey={selectedKey}
+						onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)}
+						visible={active && view === "timeline"}
+					/>
 				</div>
-			) : (
+			)}
+			{(fixedView ?? "list") === "list" && (
 			<div
 				ref={scroller}
-				className="h-full min-h-0 min-w-0 overflow-auto"
+				className={cn("absolute inset-0 min-w-0 overflow-auto", view !== "list" && "invisible pointer-events-none")}
 
 				onPointerEnter={(event) => event.pointerType === "mouse" && setHovering(true)}
 				onPointerLeave={() => setHovering(false)}
@@ -473,6 +486,7 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 				)}
 			</div>
 			)}
+			</div>
 			</ResizablePanel>
 			{selected !== undefined && !phone && (
 				<>
