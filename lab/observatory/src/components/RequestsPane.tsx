@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import type { Dialog } from "tau-client/protocol.ts";
 import { Elapsed } from "@/components/Elapsed";
 import { cn } from "@/lib/utils";
-import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelName, newOf, speedOf } from "@/tau/format";
+import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelLabel, modelName, newOf, speedOf } from "@/tau/format";
 import { observatory, type Request } from "@/tau/store";
 
 type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
@@ -154,6 +154,8 @@ function justDone(request: Request): boolean {
 
 function Number({ request, serverPrefix }: { request: Request; serverPrefix?: string }) {
 	const [copied, setCopied] = useState(false);
+	// A request that is no answer has no entry
+	if (request.kind !== undefined) return <span />;
 	if (request.entryId === undefined) return <span className="text-muted-foreground">…</span>;
 	const link = serverPrefix ? `tau://${serverPrefix}/${request.conversationId}/${request.entryId}` : undefined;
 	return (
@@ -191,7 +193,7 @@ function WideRow({ request, title, template, serverPrefix }: { request: Request;
 					<span className="opacity-60 max-md:hidden">{day} </span>
 					{time}
 				</span>
-				<span className="truncate">{modelName(request.model)}</span>
+				{request.kind === undefined ? <span className="truncate">{modelName(request.model)}</span> : <span className="truncate font-sans text-[12.5px] text-muted-foreground italic">{modelLabel(request)}</span>}
 				{request.running ? (
 					<span className="col-span-7 truncate">
 						<Running request={request} />
@@ -216,7 +218,7 @@ function WideRow({ request, title, template, serverPrefix }: { request: Request;
 type Filter = { text: string; model: string; failed: boolean; miss: boolean; slow: boolean };
 
 function matches(request: Request, title: string, filter: Filter): boolean {
-	if (filter.model && modelName(request.model) !== filter.model) return false;
+	if (filter.model && modelLabel(request) !== filter.model) return false;
 	if (filter.failed && !(request.error !== undefined && !request.running)) return false;
 	if (filter.miss && !missOf(request)) return false;
 	if (filter.slow && !((request.firstTokenMs ?? 0) > SLOW_START_MS)) return false;
@@ -283,7 +285,7 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 		setFilter((current) => ({ ...current, ...patch }));
 		setShown(PAGE);
 	};
-	const models = useMemo(() => [...new Set(requests.map((request) => modelName(request.model)).filter((name) => name !== "–"))].sort(), [requests]);
+	const models = useMemo(() => [...new Set(requests.map(modelLabel).filter((name) => name !== "–"))].sort(), [requests]);
 	const rows = useMemo(
 		() => requests.map((request) => ({ request, title: chatTitle(dialogs, request.conversationId) })).filter(({ request, title }) => matches(request, title, filter)),
 		[requests, dialogs, filter],

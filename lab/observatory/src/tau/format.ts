@@ -77,3 +77,10 @@ export function modelName(model: string | undefined): string {
 	if (model === undefined) return "–";
 	return model.split("/").at(-1)!;
 }
+
+/** What the Model column says of a request: its model, or what a request that is no answer is */
+export function modelLabel(request: Request): string {
+	if (request.kind === "cache-warming") return "cache warming";
+	if (request.kind === "compaction") return "compaction";
+	return modelName(request.model);
+}

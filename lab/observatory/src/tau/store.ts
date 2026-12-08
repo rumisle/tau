@@ -6,13 +6,30 @@ import { TauClient } from "tau-client/connection.ts";
 import type { Dialog, DialogsResult, Entry, HistoryResult, JsonObject } from "tau-client/protocol.ts";
 import { ConversationReplica } from "tau-client/replica.ts";
 
-const READ_METHODS = new Set(["hello", "dialogs.subscribe", "conversation.subscribe", "conversation.unsubscribe", "conversation.history", "usage.report", "models.list"]);
+const READ_METHODS = new Set(["hello", "dialogs.subscribe", "conversation.subscribe", "conversation.unsubscribe", "conversation.history", "usage.report", "usage.background", "models.list"]);
 
 /** How many recently active conversations' history is read at start, and how far back. */
 const START_CONVERSATIONS = 30;
 const START_SPAN_MS = 24 * 3600_000;
+/** How often the requests that are no answers are asked for: they come as no event */
+const BACKGROUND_POLL_MS = 5000;
 const HISTORY_LIMIT = 60;
 const MAX_REQUESTS = 5000;
+
+export type BackgroundKind = "cache-warming" | "compaction";
+type BackgroundCall = { kind: BackgroundKind; conversationId: number; time: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+
+function backgroundRequest(call: BackgroundCall): Request {
+	const key = `bg:${call.kind}:${call.conversationId}:${call.time}`;
+	return {
+		key,
+		rowKey: key,
+		conversationId: call.conversationId,
+		at: call.time,
+		kind: call.kind,
+		usage: { input: call.input, output: call.output, cacheRead: call.cacheRead, cacheWrite: call.cacheWrite, cost: { total: call.cost } },
+	};
+}
 
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: { total?: number } };
 
@@ -30,6 +47,8 @@ export type Request = {
 	error?: string;
 	/** Being answered now: no usage yet. */
 	running?: true;
+	/** A request that is no answer (a prompt cache refresh, a compaction summary), from the usage ledger */
+	kind?: BackgroundKind;
 	/** What the list knows the row by: a call being answered keeps it when it becomes its answer, so it finishes in place */
 	rowKey: string;
 	/** When it finished while the page watched, for a moment's highlight */
@@ -154,6 +173,10 @@ export class Observatory {
 	/** The row of a call that stopped being answered before its answer came, by conversation */
 	readonly #pendingRows = new Map<number, string>();
 	#retry: ReturnType<typeof setTimeout> | undefined;
+	#backgroundPoll: ReturnType<typeof setInterval> | undefined;
+	/** The newest and oldest request that is no answer read so far */
+	#backgroundNewest = 0;
+	#backgroundOldest = Number.MAX_SAFE_INTEGER;
 
 	subscribe = (listener: () => void) => {
 		this.#listeners.add(listener);
@@ -188,6 +211,8 @@ export class Observatory {
 			this.#set({ status: "open", dialogs });
 			for (const dialog of dialogs.values()) this.#watch(dialog);
 			void this.#readRecent([...dialogs.values()]);
+			void this.#readBackground({ since: Date.now() - START_SPAN_MS }, false);
+			this.#backgroundPoll = setInterval(() => void this.#readBackground({ since: this.#backgroundNewest - 1 }, true), BACKGROUND_POLL_MS);
 			void client.closed.then(() => this.#onClose());
 		} catch (error) {
 			this.#set({ status: "closed", error: String((error as Error).message ?? error) });
@@ -195,7 +220,31 @@ export class Observatory {
 		}
 	}
 
+	/**
+	 * Requests that are no answers, from the server's usage ledger: in a span, `live` when they just came. A server
+	 * without the method has none to show, and is not asked again.
+	 */
+	async #readBackground(span: { since?: number; before?: number }, live: boolean) {
+		const client = this.#client;
+		if (client === undefined) return;
+		try {
+			const { calls } = await client.request<{ calls: BackgroundCall[] }>("usage.background", { ...span, limit: 1000 });
+			for (const call of calls) {
+				const request = backgroundRequest(call);
+				if (this.#requests.has(request.key)) continue;
+				if (live && this.#started) request.doneAt = Date.now();
+				this.#requests.set(request.key, request);
+				this.#backgroundNewest = Math.max(this.#backgroundNewest, call.time);
+				this.#backgroundOldest = Math.min(this.#backgroundOldest, call.time);
+			}
+			if (calls.length > 0) this.#set({ requests: this.#sortedRequests() });
+		} catch {
+			clearInterval(this.#backgroundPoll);
+		}
+	}
+
 	#onClose() {
+		clearInterval(this.#backgroundPoll);
 		for (const replica of this.#replicas.values()) replica.detach();
 		this.#replicas.clear();
 		this.#set({ status: "closed", doing: new Map() });
@@ -340,6 +389,9 @@ export class Observatory {
 				}
 			}),
 		]);
+		// The requests that are no answers as far back as the answers now go
+		const oldest = Math.min(...[...this.#requests.values()].filter((request) => request.kind === undefined).map((request) => request.at));
+		if (Number.isFinite(oldest) && oldest < this.#backgroundOldest) await this.#readBackground({ since: oldest - 1, before: this.#backgroundOldest }, false);
 		const hasOlder = this.#olderFrom.size > 0 || [...this.#snapshot.dialogs.values()].some((dialog) => !this.#readUpTo.has(dialog.conversation.id) && dialog.last !== undefined);
 		this.#set({ requests: this.#sortedRequests(), loadingOlder: false, hasOlder });
 	}
