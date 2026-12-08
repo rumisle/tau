@@ -245,6 +245,7 @@ export function Timeline({
 	followRef.current = follow;
 	const root = useRef<HTMLDivElement>(null);
 	const trackBox = useRef<HTMLDivElement>(null);
+	const surface = useRef<HTMLDivElement>(null);
 	const tracksCanvas = useRef<HTMLCanvasElement>(null);
 	const axisCanvas = useRef<HTMLCanvasElement>(null);
 	const tooltip = useRef<HTMLDivElement>(null);
@@ -743,8 +744,10 @@ export function Timeline({
 
 	useEffect(() => {
 		const box = trackBox.current;
-		if (box === null) return;
-		// Not passive: a sideways scroll, a shift-scroll and a pinch are the timeline's, not the page's
+		const area = surface.current;
+		if (box === null || area === null) return;
+		// Not passive: a sideways scroll, a shift-scroll and a pinch are the timeline's, not the page's, anywhere over the
+		// axis and the lanes, empty space and lane titles too
 		const onWheel = (event: WheelEvent) => {
 			const rect = box.getBoundingClientRect();
 			if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
@@ -755,15 +758,15 @@ export function Timeline({
 				event.preventDefault();
 				const sign = event.deltaY < 0 ? -1 : 1;
 				const deltaY = sign * Math.log2(1 + Math.abs(event.deltaY));
-				zoom(1 - deltaY * WHEEL_ZOOM_SPEED, (event.clientX - rect.left) / rect.width);
+				zoom(1 - deltaY * WHEEL_ZOOM_SPEED, Math.min(Math.max((event.clientX - rect.left) / rect.width, 0), 1));
 			} else if (event.shiftKey) {
 				event.preventDefault();
 				stopFollowing();
 				pan((event.deltaY / width.current) * view.current.duration);
 			}
 		};
-		box.addEventListener("wheel", onWheel, { passive: false });
-		return () => box.removeEventListener("wheel", onWheel);
+		area.addEventListener("wheel", onWheel, { passive: false });
+		return () => area.removeEventListener("wheel", onWheel);
 	}, [pan, zoom, stopFollowing]);
 
 	const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -877,6 +880,7 @@ export function Timeline({
 					<Key>W</Key> <Key>S</Key> zoom, <Key>A</Key> <Key>D</Key> pan, drag to measure, Shift-drag to pan
 				</span>
 			</div>
+			<div ref={surface} className="flex min-h-0 flex-1 flex-col">
 			<div className="flex shrink-0 border-b">
 				<div className="shrink-0 border-r px-4 py-1.5 text-xs text-muted-foreground" style={{ width: labelWidth }}>
 					{lanes.length} chats
@@ -884,7 +888,8 @@ export function Timeline({
 				<canvas ref={axisCanvas} className="block" />
 			</div>
 			<div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-				<div className="flex">
+				{/* At least as tall as the box: the empty space below the lanes takes drags, pinches and wheels too */}
+				<div className="flex min-h-full">
 					<div className="shrink-0 border-r" style={{ width: labelWidth }}>
 						{lanes.map((lane) => (
 							<div key={lane.conversationId} className="border-b" style={{ height: lane.height + 1, paddingTop: PADDING, paddingLeft: 16 + lane.depth * 14, paddingRight: 12 }}>
@@ -899,7 +904,7 @@ export function Timeline({
 					<div
 						ref={trackBox}
 						className="relative min-w-0 flex-1 touch-none select-none"
-						style={{ height: totalHeight }}
+						style={{ minHeight: totalHeight }}
 						onPointerDown={onPointerDown}
 						onPointerMove={onPointerMove}
 						onPointerUp={onPointerUp}
@@ -913,7 +918,22 @@ export function Timeline({
 						<canvas ref={tracksCanvas} className="absolute inset-0 block" />
 					</div>
 				</div>
-				{lanes.length === 0 && <p className="p-6 text-sm text-muted-foreground">No calls match.</p>}
+				{lanes.length === 0 && (
+					<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground" style={{ paddingLeft: labelWidth }}>
+						<span>{allLanes.length === 0 ? "No calls match." : "Nothing in this view."}</span>
+						{allLanes.length > 0 && (
+							<span className="pointer-events-auto flex gap-2">
+								<button type="button" onClick={() => animateTo({ start: view.current.start - view.current.duration * 1.5, duration: view.current.duration * 4 })} className="h-7 rounded-md border px-2.5 text-xs hover:text-foreground">
+									Zoom out
+								</button>
+								<button type="button" onClick={() => showLast(15 * 60_000)} className="h-7 rounded-md border px-2.5 text-xs hover:text-foreground">
+									Last 15 minutes
+								</button>
+							</span>
+						)}
+					</div>
+				)}
+			</div>
 			</div>
 			{span !== undefined && table !== undefined && <SpanTable span={span} rows={table} onClose={() => setSpan(undefined)} />}
 			<div ref={tooltip} className="pointer-events-none absolute z-20 hidden max-w-[380px] rounded-md border bg-popover px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] break-words text-popover-foreground shadow-md" />
