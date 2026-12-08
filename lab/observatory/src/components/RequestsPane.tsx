@@ -111,8 +111,33 @@ function Number({ request }: { request: Request }) {
 	return <span className={numberColor(request.entryId)}>{request.entryId}</span>;
 }
 
+/**
+ * An error as the list shows it: its first sentence, without links, at most a line. A provider's JSON body gives its
+ * message. The details show it whole.
+ */
+export function shortError(error: string): string {
+	let text = error;
+	const json = text.match(/\{.*\}/s)?.[0];
+	if (json !== undefined) {
+		try {
+			const body = JSON.parse(json);
+			const message = body?.error?.message ?? body?.message;
+			if (typeof message === "string") text = `${text.slice(0, text.indexOf(json)).trim()} ${message}`.trim();
+		} catch {
+			// Not JSON after all: as it is
+		}
+	}
+	text = text
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/https?:\/\/\S+/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	const sentence = text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
+	return sentence.length > 120 ? `${sentence.slice(0, 119)}…` : sentence;
+}
+
 function Running({ request }: { request: Request }) {
-	return <span className={BLUE}>{request.error ? `retrying: ${request.error.slice(0, 80)}` : <>answering for <Elapsed since={request.at} /></>}</span>;
+	return <span className={BLUE}>{request.error ? `retrying: ${shortError(request.error)}` : <>answering for <Elapsed since={request.at} /></>}</span>;
 }
 
 function WideRow({ request, title, template, selected, onSelect }: { request: Request; title: string; template: string; selected: boolean; onSelect: () => void }) {
@@ -155,7 +180,12 @@ function WideRow({ request, title, template, selected, onSelect }: { request: Re
 					{title}
 				</span>
 			</div>
-			{failed && <div className={cn("sticky left-0 max-w-[100vw] truncate px-4 pb-1.5 font-mono text-[12px] md:max-w-none", RED)}>{request.error}</div>}
+			{/* No wider than the row's columns make it (w-0 min-w-full), nor than the screen; the error in full is in the details */}
+			{failed && (
+				<div className="w-0 min-w-full">
+					<div className={cn("sticky left-0 max-w-[100vw] truncate px-4 pb-1.5 font-mono text-[12px]", RED)}>{shortError(request.error!)}</div>
+				</div>
+			)}
 		</div>
 	);
 }
