@@ -32,9 +32,22 @@ export type ToolSpan = {
 	preview: string;
 	/** The row of the call that asked for it */
 	callerKey?: string;
+	/** A `subagent` call's: the subagent it started or wrote to */
+	target?: { conversationId: number; action: string };
 };
 
+/** A subagent's answer coming back to its leader, as the leader's message (`<subagent … conversation="N">`) */
+export type Report = { key: string; conversationId: number; from: number; at: number; failed: boolean };
+
 type Caller = { key: string; at: number; end?: number; preview: string };
+
+/** A `subagent` tool result's subagent: from its details, `{ name, conversationId, action }` */
+function subagentTarget(message: JsonObject): { target?: ToolSpan["target"] } {
+	if (message.toolName !== "subagent") return {};
+	const details = message.details as JsonObject | undefined;
+	const id = details?.conversationId;
+	return typeof id === "number" ? { target: { conversationId: id, action: String(details?.action ?? "") } } : {};
+}
 
 /** A tool call on one line: its command or code, or its arguments as `key value` pairs */
 export function callPreview(args: JsonObject | undefined): string {
@@ -100,11 +113,18 @@ export type Snapshot = {
 	/** Whether older calls can still be read */
 	hasOlder: boolean;
 	loadingOlder: boolean;
+	/**
+	 * Since when every chat's calls are read: before it, a chat with older history, or one not read at all, may have
+	 * calls still to read
+	 */
+	completeSince: number;
 	dialogs: Map<number, Dialog>;
 	doing: Map<number, Doing>;
 	requests: Request[];
 	/** Tools run, oldest first, and those running now */
 	tools: ToolSpan[];
+	/** Subagents' answers back to their leaders, oldest first */
+	reports: Report[];
 	/** A call another pane asked to show (an alert's), and when */
 	focus?: { rowKey: string; at: number };
 };
@@ -215,7 +235,7 @@ function doingOf(conversationId: number, replica: ConversationReplica, starts: M
 }
 
 export class Observatory {
-	#snapshot: Snapshot = { status: "unconfigured", dialogs: new Map(), doing: new Map(), requests: [], tools: [], hasOlder: true, loadingOlder: false };
+	#snapshot: Snapshot = { status: "unconfigured", dialogs: new Map(), doing: new Map(), requests: [], tools: [], reports: [], hasOlder: true, loadingOlder: false, completeSince: Date.now() };
 	readonly #listeners = new Set<() => void>();
 	#client: TauClient | undefined;
 	readonly #replicas = new Map<number, ConversationReplica>();
@@ -223,6 +243,8 @@ export class Observatory {
 	readonly #readUpTo = new Map<number, number>();
 	/** The oldest entry read of each conversation whose history goes further back. */
 	readonly #olderFrom = new Map<number, number>();
+	/** The time of the oldest entry read of each conversation */
+	readonly #oldestAt = new Map<number, number>();
 	readonly #requests = new Map<string, Request>();
 	#config: Config | undefined;
 	/** When runs began whose first entry the replica does not have (a long run), by that entry */
@@ -233,6 +255,7 @@ export class Observatory {
 	/** Tools run, by key, and those running now, by conversation */
 	readonly #tools = new Map<string, ToolSpan>();
 	readonly #liveTools = new Map<number, ToolSpan[]>();
+	readonly #reports = new Map<string, Report>();
 	/** The calls that asked for tools, by the tool call's ID */
 	readonly #callers = new Map<string, Caller>();
 	/** When a running tool was first seen, by its call ID: its start when its call's end is not known */
@@ -430,7 +453,17 @@ export class Observatory {
 	}
 
 	/** The requests, newest first, and the tools, oldest first, with what asked for each */
-	#lists(): { requests: Request[]; tools: ToolSpan[] } {
+	/** Since when every chat's calls are read: the latest of a partly read chat's oldest entry and an unread chat's last */
+	#completeSince(): number {
+		let since = 0;
+		for (const id of this.#olderFrom.keys()) since = Math.max(since, this.#oldestAt.get(id) ?? 0);
+		for (const dialog of this.#snapshot.dialogs.values()) {
+			if (!this.#readUpTo.has(dialog.conversation.id)) since = Math.max(since, dialog.last?.timestamp ?? 0);
+		}
+		return since;
+	}
+
+	#lists(): { requests: Request[]; tools: ToolSpan[]; reports: Report[]; completeSince: number } {
 		const requests = this.#sortedRequests();
 		const tools: ToolSpan[] = [];
 		for (const tool of this.#tools.values()) tools.push(tool);
@@ -438,19 +471,29 @@ export class Observatory {
 		tools.sort((a, b) => a.start - b.start);
 		// As many as the requests kept: the oldest go
 		if (this.#tools.size > MAX_REQUESTS * 2) for (const tool of tools.slice(0, this.#tools.size - MAX_REQUESTS * 2)) this.#tools.delete(tool.key);
-		return { requests, tools };
+		const reports = [...this.#reports.values()].sort((a, b) => a.at - b.at);
+		return { requests, tools, reports, completeSince: this.#completeSince() };
 	}
 
 	/** A tool call's caller noted, and a tool result kept as the run it was */
 	#addTools(conversationId: number, entry: Entry) {
 		const message = (entry.model as JsonObject[] | undefined)?.[0];
 		if (message === undefined) return;
+		const at = message.timestamp as number | undefined;
+		if (at !== undefined && at < (this.#oldestAt.get(conversationId) ?? Number.POSITIVE_INFINITY)) this.#oldestAt.set(conversationId, at);
 		if (entry.kind === "pi.assistant") {
 			const at = message.timestamp as number | undefined;
 			const duration = message.durationMs as number | undefined;
 			for (const part of (message.content as JsonObject[] | undefined) ?? []) {
 				if (part.type !== "toolCall") continue;
 				this.#callers.set(part.id as string, { key: `${conversationId}:${entry.id}`, at: at ?? 0, end: at === undefined || duration === undefined ? undefined : at + duration, preview: callPreview(part.arguments as JsonObject | undefined) });
+			}
+		} else if (entry.kind === "pi.user") {
+			const text = typeof message.content === "string" ? message.content : (((message.content as JsonObject[] | undefined) ?? []).find((part) => part.type === "text")?.text as string | undefined);
+			const report = text?.match(/^<subagent [^>]*conversation="(\d+)"[^>]*status="(\w+)"/);
+			if (report !== null && report !== undefined && message.timestamp !== undefined) {
+				const key = `${conversationId}:${entry.id}`;
+				this.#reports.set(key, { key, conversationId, from: Number(report[1]), at: message.timestamp as number, failed: report[2] === "failed" });
 			}
 		} else if (entry.kind === "pi.tool-result") {
 			const key = `${conversationId}:${entry.id}`;
@@ -469,6 +512,7 @@ export class Observatory {
 				failed: message.isError === true,
 				preview: caller?.preview ?? "",
 				callerKey: caller?.key,
+				...subagentTarget(message),
 			});
 		}
 	}

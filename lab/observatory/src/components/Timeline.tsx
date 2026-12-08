@@ -14,7 +14,7 @@ import type { Dialog } from "tau-client/protocol.ts";
 import { chatColor, chatHex } from "@/components/colors";
 import { cn } from "@/lib/utils";
 import { formatCost, formatDuration, formatTime, modelLabel } from "@/tau/format";
-import { observatory, type Request, type ToolSpan } from "@/tau/store";
+import { observatory, type Report, type Request, type ToolSpan } from "@/tau/store";
 import { KeyboardNavigation } from "@/timeline/wasd";
 import { generateTicks, maxMajorTicks, patternFor, tickLabel } from "@/timeline/ticks";
 
@@ -47,10 +47,16 @@ const ANIMATION_DURATION_MS = 300;
 const WHEEL_ZOOM_SPEED = -0.02;
 const AXIS_HEIGHT = 28;
 
-type Item =
+type Item = (
 	| { kind: "call"; request: Request; depth: number; label: string }
 	| { kind: "tool"; tool: ToolSpan; depth: number }
-	| { kind: "instant"; request: Request };
+	| { kind: "instant"; request: Request }
+) & {
+	/** Faded: the filter's text names other slices in its lane, and not the chat */
+	dim?: boolean;
+};
+/** A leader starting or writing to a subagent, and its answer coming back: an arrow from one slice to another */
+type Flow = { from: { conversationId: number; item: Item }; to: { conversationId: number; item: Item }; kind: "spawn" | "send" | "report"; failed?: boolean };
 type Lane = { conversationId: number; title: string; depth: number; rows: number; hasInstants: boolean; items: Item[]; top: number; height: number; parent?: number };
 type View = { start: number; duration: number };
 type Span = { from: number; to: number };
@@ -222,22 +228,29 @@ function activeLanes(lanes: Lane[], view: View, now: number): Lane[] {
 export function Timeline({
 	rows,
 	tools,
+	reports,
+	query,
 	dialogs,
 	selectedKey,
 	onSelect,
 	phone,
 	hasOlder,
 	loadingOlder,
+	completeSince,
 	visible,
 }: {
 	rows: Row[];
 	tools: ToolSpan[];
+	reports: Report[];
+	/** The filter's text: chats it names show whole, other slices it names stand out and the rest fade */
+	query: string;
 	dialogs: Map<number, Dialog>;
 	selectedKey?: string;
 	onSelect: (key: string) => void;
 	phone: boolean;
 	hasOlder: boolean;
 	loadingOlder: boolean;
+	completeSince: number;
 	/** Shown: hidden, it draws nothing and takes no keys, and keeps its view for when it is shown again */
 	visible: boolean;
 }) {
@@ -263,13 +276,13 @@ export function Timeline({
 	spanRef.current = span;
 	const visibleRef = useRef(visible);
 	visibleRef.current = visible;
-	const olderRef = useRef({ hasOlder, loadingOlder });
-	olderRef.current = { hasOlder, loadingOlder };
+	const olderRef = useRef({ hasOlder, loadingOlder, completeSince });
+	olderRef.current = { hasOlder, loadingOlder, completeSince };
 
 	// Lanes in an order that stays: each by its latest call when first seen, so a chat that goes on keeps its place and
 	// a new one comes in where its time puts it; subagents under their chat
 	const order = useRef(new Map<number, number>());
-	const { lanes: allLanes, earliest } = useMemo(() => {
+	const { lanes: allLanes, earliest, flows } = useMemo(() => {
 		const byChat = new Map<number, { title: string; calls: Request[]; instants: Request[]; latest: number }>();
 		let earliest = Number.POSITIVE_INFINITY;
 		for (const { request, title } of rows) {
@@ -306,12 +319,49 @@ export function Timeline({
 			const hasInstants = instants.length > 0;
 			items.push(...instants.map((request) => ({ kind: "instant", request }) as Item));
 			const height = laneHeight(stacked, hasInstants);
-			result.push({ conversationId: id, title: depth > 0 ? (dialogs.get(id)?.title ?? lane.title).split(":")[0] : lane.title, depth, rows: stacked, hasInstants, items, top: 0, height, parent });
-			for (const child of (children.get(id) ?? []).sort(rank)) visit(child, depth + 1, id);
+			const title = depth > 0 ? (dialogs.get(id)?.title ?? lane.title).split(":")[0] : lane.title;
+			// The filter's text: a chat it names shows whole; in another, the slices it names, the rest faded
+			let shown = true;
+			if (needle !== "" && !title.toLowerCase().includes(needle) && !lane.title.toLowerCase().includes(needle)) {
+				let any = false;
+				for (const item of items) {
+					const text = item.kind === "tool" ? `${item.tool.name} ${item.tool.preview}` : item.kind === "call" ? `${item.label} ${item.request.model ?? ""} ${item.request.entryId ?? ""}` : (item.request.kind ?? "");
+					item.dim = !text.toLowerCase().includes(needle);
+					any ||= !item.dim;
+				}
+				shown = any;
+			}
+			if (shown) result.push({ conversationId: id, title, depth, rows: stacked, hasInstants, items, top: 0, height, parent });
+			for (const child of (children.get(id) ?? []).sort(rank)) visit(child, depth + 1, shown ? id : parent);
 		};
+		const needle = query.trim().toLowerCase();
 		for (const id of (children.get(undefined) ?? []).sort(rank)) visit(id, 0);
-		return { lanes: result, earliest };
-	}, [rows, tools, dialogs]);
+
+		// Arrows: a leader's subagent call to the subagent's first call after it, and a subagent's last call before its
+		// answer came back to the leader's first call after that
+		const byId = new Map(result.map((lane) => [lane.conversationId, lane]));
+		const calls = (lane: Lane | undefined) => (lane?.items ?? []).filter((item) => item.kind === "call");
+		const flows: Flow[] = [];
+		for (const lane of result) {
+			for (const item of lane.items) {
+				if (item.kind !== "tool" || item.tool.target === undefined) continue;
+				const child = byId.get(item.tool.target.conversationId);
+				const first = calls(child).find((call) => startOf(call) >= item.tool.start - 2000);
+				if (child !== undefined && first !== undefined) flows.push({ from: { conversationId: lane.conversationId, item }, to: { conversationId: child.conversationId, item: first }, kind: item.tool.target.action === "spawn" ? "spawn" : "send" });
+			}
+		}
+		for (const report of reports) {
+			const child = byId.get(report.from);
+			const leader = byId.get(report.conversationId);
+			if (child === undefined || leader === undefined) continue;
+			const last = calls(child).filter((call) => endOf(call, Date.now()) <= report.at + 2000).at(-1);
+			const next = calls(leader).find((call) => startOf(call) >= report.at - 1000);
+			if (last !== undefined && next !== undefined) flows.push({ from: { conversationId: child.conversationId, item: last }, to: { conversationId: leader.conversationId, item: next }, kind: "report", failed: report.failed });
+		}
+		return { lanes: result, earliest, flows };
+	}, [rows, tools, reports, dialogs, query]);
+	const flowsRef = useRef(flows);
+	flowsRef.current = flows;
 	// With Active only, the lanes with something in view (and the chats over them); laid out top to bottom
 	const [activeOnly, setActiveOnly] = useState(() => localStorage.getItem(ACTIVE_KEY) !== "all");
 	const activeOnlyRef = useRef(activeOnly);
@@ -359,8 +409,8 @@ export function Timeline({
 		const now = Date.now();
 		if (followRef.current) view.current = { start: now + view.current.duration * GUTTER_FRACTION - view.current.duration, duration: view.current.duration };
 		const { start, duration } = view.current;
-		// Reached the oldest call read: read older ones
-		if (start < earliestRef.current && olderRef.current.hasOlder && !olderRef.current.loadingOlder) {
+		// Reached where some chat's calls may not all be read yet: read older ones
+		if (start < olderRef.current.completeSince && olderRef.current.hasOlder && !olderRef.current.loadingOlder) {
 			olderRef.current = { ...olderRef.current, loadingOlder: true };
 			void observatory.loadOlder();
 		}
@@ -431,6 +481,9 @@ export function Timeline({
 		let selected: { x1: number; x2: number; y: number; h: number } | undefined;
 		let hover: { x1: number; x2: number; y: number; h: number } | undefined;
 		const labels: { text: string; x: number; y: number; color: string; faint?: boolean }[] = [];
+		// Where each slice drawn is, for the arrows; and the lanes shown, by chat
+		const positions = new Map<Item, { x1: number; x2: number; y: number; h: number }>();
+		const laneTops = new Map(lanesRef.current.map((lane) => [lane.conversationId, lane.top]));
 		const label = (text: string, from: number, to: number, y: number, color: string, faint?: boolean) => {
 			const clampedLeft = Math.max(from, 0);
 			const clampedWidth = Math.min(to, w) - clampedLeft;
@@ -473,6 +526,8 @@ export function Timeline({
 				const right = Math.min(endPx, w + 2);
 				const sliceWidth = Math.max(right - left, 1);
 				const y = lane.top + PADDING + item.depth * (SLICE_HEIGHT + ROW_GAP);
+				ctx.globalAlpha = item.dim ? 0.18 : 1;
+				const labelsBefore = labels.length;
 				if (item.kind === "call") {
 					const failed = item.request.error !== undefined && !item.request.running;
 					ctx.fillStyle = failed ? "#ef4444" : hex;
@@ -509,7 +564,10 @@ export function Timeline({
 					ctx.fillRect(left, y, sliceWidth, SLICE_HEIGHT);
 					ctx.restore();
 				}
+				ctx.globalAlpha = 1;
+				if (item.dim) labels.splice(labelsBefore);
 				const box = { x1: startPx, x2: endPx, y, h: SLICE_HEIGHT };
+				positions.set(item, box);
 				if (key === selectedRef.current) selected = box;
 				if (hovered.current === item) hover = box;
 			}
@@ -520,6 +578,47 @@ export function Timeline({
 			ctx.fillText(each.text, each.x, each.y);
 		}
 		ctx.globalAlpha = 1;
+		// Arrows between leaders and subagents, as Perfetto's flows: faint, and strong for the slice hovered or selected
+		const hoveredItem = hovered.current;
+		for (const flow of flowsRef.current) {
+			if (!laneTops.has(flow.from.conversationId) || !laneTops.has(flow.to.conversationId)) continue;
+			const place = (end: Flow["from"]) => {
+				const item = end.item;
+				const lane = lanesRef.current.find((each) => each.conversationId === end.conversationId)!;
+				const depth = item.kind === "instant" ? 0 : item.depth;
+				return { y: lane.top + PADDING + depth * (SLICE_HEIGHT + ROW_GAP) + SLICE_HEIGHT / 2 };
+			};
+			const x1 = x(endOf(flow.from.item, now));
+			const x2 = x(startOf(flow.to.item));
+			if ((x1 < 0 && x2 < 0) || (x1 > w && x2 > w)) continue;
+			const { y: y1 } = place(flow.from);
+			const { y: y2 } = place(flow.to);
+			const isKey = (item: Item) => (item.kind === "tool" ? item.tool.key : item.request.rowKey);
+			const strong = [flow.from.item, flow.to.item].some((item) => item === hoveredItem || isKey(item) === selectedRef.current || (item.kind === "tool" && item.tool.callerKey === selectedRef.current));
+			ctx.strokeStyle = flow.failed ? "#ef4444" : colors.foreground;
+			ctx.fillStyle = ctx.strokeStyle;
+			ctx.globalAlpha = strong ? 0.9 : 0.28;
+			ctx.lineWidth = strong ? 1.5 : 1;
+			// Far apart in time: out sideways and in, as Perfetto's; close in time: down (or up) in an S, so it never loops
+			const dx = x2 - x1;
+			const sideways = dx > 40;
+			const bend = Math.min(120, dx / 2);
+			const c1 = sideways ? { x: x1 + bend, y: y1 } : { x: x1, y: (y1 + y2) / 2 };
+			const c2 = sideways ? { x: x2 - bend, y: y2 } : { x: x2, y: (y1 + y2) / 2 };
+			ctx.beginPath();
+			ctx.moveTo(x1, y1);
+			ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, x2, y2);
+			ctx.stroke();
+			// The head, along the curve's end: from its last control point
+			const angle = Math.atan2(y2 - c2.y, x2 - c2.x);
+			ctx.beginPath();
+			ctx.moveTo(x2, y2);
+			ctx.lineTo(x2 - 6 * Math.cos(angle - 0.45), y2 - 6 * Math.sin(angle - 0.45));
+			ctx.lineTo(x2 - 6 * Math.cos(angle + 0.45), y2 - 6 * Math.sin(angle + 0.45));
+			ctx.closePath();
+			ctx.fill();
+			ctx.globalAlpha = 1;
+		}
 		// A selected span: shaded, with its edges
 		if (selection !== undefined && selection.to > selection.from) {
 			const left = x(selection.from);
@@ -614,6 +713,15 @@ export function Timeline({
 		[clamp, draw, requestDraw],
 	);
 
+	// For the screenshots of development: a view by its start and length
+	useEffect(() => {
+		if (!import.meta.env.DEV) return;
+		(window as unknown as { timelineTo: (start: number, duration: number) => void }).timelineTo = (start, duration) => {
+			view.current = { start, duration };
+			requestDraw();
+		};
+	}, [requestDraw]);
+
 	// Size: the canvas as wide as its box and as tall as the lanes, at the screen's pixel ratio
 	useEffect(() => {
 		const box = trackBox.current;
@@ -666,9 +774,36 @@ export function Timeline({
 			onZoomed: (positionPx, ratio) => zoom(1 - ratio, positionPx / width.current),
 		});
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape" && spanRef.current !== undefined && visibleRef.current) {
+			if (!visibleRef.current) return;
+			if (event.key === "Escape" && spanRef.current !== undefined) {
 				event.stopImmediatePropagation();
 				setSpan(undefined);
+				return;
+			}
+			const target = event.target;
+			if (event.ctrlKey || event.metaKey || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement))) return;
+			// N: now, at the same zoom
+			if (event.code === "KeyN") {
+				const duration = view.current.duration;
+				animateTo({ start: Date.now() + duration * GUTTER_FRACTION - duration, duration });
+			}
+			// F: the selected span, or else the selected call, fills the view, as Perfetto's F
+			if (event.code === "KeyF") {
+				const fit = (from: number, to: number) => {
+					const length = Math.max(to - from, MIN_DURATION);
+					stopFollowing();
+					animateTo({ start: from - length * 0.1, duration: length * 1.2 });
+				};
+				if (spanRef.current !== undefined) fit(spanRef.current.from, spanRef.current.to);
+				else if (selectedRef.current !== undefined) {
+					for (const lane of allLanesRef.current) {
+						const item = lane.items.find((each) => each.kind !== "tool" && each.request.rowKey === selectedRef.current);
+						if (item !== undefined) {
+							fit(startOf(item), Math.max(endOf(item, Date.now()), startOf(item) + 1000));
+							break;
+						}
+					}
+				}
 			}
 		};
 		window.addEventListener("keydown", onKey, true);
@@ -676,7 +811,7 @@ export function Timeline({
 			navigation.dispose();
 			window.removeEventListener("keydown", onKey, true);
 		};
-	}, [pan, zoom, stopFollowing]);
+	}, [pan, zoom, stopFollowing, animateTo]);
 
 	// A call shown from the list, out of view: brought in, as Perfetto's panIntoView
 	useEffect(() => {
@@ -886,7 +1021,7 @@ export function Timeline({
 				</button>
 				{loadingOlder && <span className="text-xs text-muted-foreground">Reading older calls…</span>}
 				<span className="ml-auto hidden truncate text-[11.5px] text-muted-foreground lg:block">
-					<Key>W</Key> <Key>S</Key> zoom, <Key>A</Key> <Key>D</Key> pan, drag to measure, Shift-drag to pan
+					<Key>W</Key> <Key>S</Key> zoom, <Key>A</Key> <Key>D</Key> pan, <Key>N</Key> now, <Key>F</Key> fit, drag to measure, Shift-drag to pan
 				</span>
 			</div>
 			<div ref={surface} className="flex min-h-0 flex-1 flex-col">

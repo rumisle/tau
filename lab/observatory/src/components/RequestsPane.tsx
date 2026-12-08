@@ -13,9 +13,9 @@ import type { Layout } from "react-resizable-panels";
 import { RequestDetail, type Dock } from "@/components/RequestDetail";
 import { Timeline } from "@/components/Timeline";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { observatory, type Request, type ToolSpan } from "@/tau/store";
+import { observatory, type Report, type Request, type ToolSpan } from "@/tau/store";
 
-type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline"; active?: boolean; focus?: { rowKey: string; at: number } };
+type Props = { completeSince: number; tools: ToolSpan[]; reports: Report[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline"; active?: boolean; focus?: { rowKey: string; at: number } };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -303,7 +303,7 @@ function useDock() {
 	return { dock, changeDock, layouts, saveLayout };
 }
 
-export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView, active = true, focus }: Props) {
+export function RequestsPane({ completeSince, tools, reports, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView, active = true, focus }: Props) {
 	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
 	const { shown: requests, waiting, setHovering, setScrolled, release } = useHold(all);
@@ -329,8 +329,9 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 		setView(next);
 	};
 	// The timeline shows every call as it comes: it holds nothing back while looked at, its bars do not move under the eye
+	// The filter's text is the timeline's to apply (it fades the slices it does not name): the rest of the filter here
 	const allRows = useMemo(
-		() => all.map((request) => ({ request, title: chatTitle(dialogs, request.conversationId) })).filter(({ request, title }) => matches(request, title, filter)),
+		() => all.map((request) => ({ request, title: chatTitle(dialogs, request.conversationId) })).filter(({ request, title }) => matches(request, title, { ...filter, text: "" })),
 		[all, dialogs, filter],
 	);
 	// The call shown in full, by its row: it stays through finishing in place
@@ -413,10 +414,13 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 					<Timeline
 						rows={allRows}
 						tools={tools}
+						reports={reports}
+						query={filter.text}
 						dialogs={dialogs}
 						phone={phone}
 						hasOlder={hasOlder}
 						loadingOlder={loadingOlder}
+						completeSince={completeSince}
 						selectedKey={selectedKey}
 						onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)}
 						visible={active && view === "timeline"}

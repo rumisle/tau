@@ -85,6 +85,8 @@ function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timel
 		<RequestsPane
 			key={view}
 			tools={snapshot.tools}
+			reports={snapshot.reports}
+			completeSince={snapshot.completeSince}
 			requests={snapshot.requests}
 			dialogs={snapshot.dialogs}
 			serverPrefix={snapshot.serverPrefix}
