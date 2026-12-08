@@ -8,6 +8,8 @@ import type { Dialog } from "tau-client/protocol.ts";
 import { Elapsed } from "@/components/Elapsed";
 import { cn } from "@/lib/utils";
 import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelLabel, modelName, newOf, speedOf } from "@/tau/format";
+import { ChatDot, colorNumbers, doneClass, numberColor } from "@/components/colors";
+import { RequestDetail } from "@/components/RequestDetail";
 import { observatory, type Request } from "@/tau/store";
 
 type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
@@ -100,94 +102,35 @@ function useColumnWidths(phone: boolean) {
 	return { template, startResize };
 }
 
-/**
- * The numbers' colors, so a call can be followed by eye as new ones push it down: hues far apart, given in turn as
- * calls come, so a call and the next always differ. No reds, yellows or greens, which mean failure, warning and success.
- */
-const NUMBER_COLORS = ["text-sky-600 dark:text-sky-400", "text-pink-600 dark:text-pink-400", "text-teal-600 dark:text-teal-400", "text-violet-600 dark:text-violet-400"];
-/** The same hues for the highlight of a call that just finished (index.css) */
-const DONE_COLORS = ["done-sky", "done-pink", "done-teal", "done-violet"];
-
-function doneClass(request: Request): string | false {
-	return justDone(request) && cn("just-done", request.entryId !== undefined && DONE_COLORS[numberColors.get(request.entryId) ?? 0]);
-}
-const numberColors = new Map<number, number>();
-
-/** Gives the calls not colored yet the color after the one before them, oldest first */
-function colorNumbers(requests: Request[]) {
-	let previous = -1;
-	for (let index = requests.length - 1; index >= 0; index--) {
-		const id = requests[index].entryId;
-		if (id === undefined) continue;
-		let color = numberColors.get(id);
-		if (color === undefined) {
-			color = (previous + 1) % NUMBER_COLORS.length;
-			numberColors.set(id, color);
-		}
-		previous = color;
-	}
-}
-
-/** The chats' dots: a color per chat, given in turn as chats show up, of the same far-apart cool hues */
-const CHAT_COLORS = ["bg-sky-500", "bg-fuchsia-500", "bg-indigo-500", "bg-cyan-500", "bg-pink-500", "bg-violet-500", "bg-blue-400", "bg-purple-400"];
-const chatColors = new Map<number, string>();
-
-function chatColor(conversationId: number): string {
-	let color = chatColors.get(conversationId);
-	if (color === undefined) {
-		color = CHAT_COLORS[chatColors.size % CHAT_COLORS.length];
-		chatColors.set(conversationId, color);
-	}
-	return color;
-}
-
-function ChatDot({ conversationId }: { conversationId: number }) {
-	return <span className={cn("mr-2 inline-block size-1.5 shrink-0 translate-y-[-1px] rounded-full", chatColor(conversationId))} />;
-}
-
-/** How long a call that just finished stays highlighted */
-const JUST_DONE_MS = 4000;
-
-function justDone(request: Request): boolean {
-	return request.doneAt !== undefined && Date.now() - request.doneAt < JUST_DONE_MS;
-}
-
-function Number({ request, serverPrefix }: { request: Request; serverPrefix?: string }) {
-	const [copied, setCopied] = useState(false);
+function Number({ request }: { request: Request }) {
 	// A request that is no answer has no entry
 	if (request.kind !== undefined) return <span />;
 	if (request.entryId === undefined) return <span className="text-muted-foreground">…</span>;
-	const link = serverPrefix ? `tau://${serverPrefix}/${request.conversationId}/${request.entryId}` : undefined;
-	return (
-		<button
-			type="button"
-			title={link ? `Copy ${link}` : undefined}
-			className={cn("text-left hover:underline", copied ? "text-muted-foreground" : NUMBER_COLORS[numberColors.get(request.entryId) ?? 0])}
-			onClick={() => {
-				if (link === undefined) return;
-				void navigator.clipboard.writeText(link);
-				setCopied(true);
-				setTimeout(() => setCopied(false), 1200);
-			}}
-		>
-			{copied ? "copied" : request.entryId}
-		</button>
-	);
+	return <span className={numberColor(request.entryId)}>{request.entryId}</span>;
 }
 
 function Running({ request }: { request: Request }) {
 	return <span className={BLUE}>{request.error ? `retrying: ${request.error.slice(0, 80)}` : <>answering for <Elapsed since={request.at} /></>}</span>;
 }
 
-function WideRow({ request, title, template, serverPrefix }: { request: Request; title: string; template: string; serverPrefix?: string }) {
+function WideRow({ request, title, template, selected, onSelect }: { request: Request; title: string; template: string; selected: boolean; onSelect: () => void }) {
 	const failed = request.error !== undefined && !request.running;
 	const facts = factsOf(request);
 	const { day, time } = formatTime(request.at);
 	return (
-		<div className={cn("min-w-max border-b border-border/60 hover:bg-muted/50", failed && "bg-red-500/[0.06] hover:bg-red-500/10", doneClass(request))}>
+		<div
+			data-row={request.rowKey}
+			onClick={onSelect}
+			className={cn(
+				"min-w-max cursor-default border-b border-border/60 hover:bg-muted/50",
+				failed && "bg-red-500/[0.06] hover:bg-red-500/10",
+				doneClass(request),
+				selected && "bg-muted hover:bg-muted",
+			)}
+		>
 			<div className="grid items-center gap-x-3 px-4 py-1.5 font-mono text-[12.5px] tabular-nums" style={{ gridTemplateColumns: template }}>
 				<span className={cn(STICKY_ROW, failed && "max-md:bg-[color-mix(in_oklab,var(--color-red-500)_6%,var(--background))]")}>
-					<Number request={request} serverPrefix={serverPrefix} />
+					<Number request={request} />
 				</span>
 				<span className="truncate text-muted-foreground">
 					<span className="opacity-60 max-md:hidden">{day} </span>
@@ -291,6 +234,33 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 		[requests, dialogs, filter],
 	);
 	const page = rows.slice(0, shown);
+	// The call shown in full, by its row: it stays through finishing in place
+	const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
+	const selected = selectedKey === undefined ? undefined : all.find((request) => request.rowKey === selectedKey);
+	/** Shows the call `by` rows below the one shown (above, when negative) */
+	const step = useCallback(
+		(by: number) => {
+			const keys = page.map(({ request }) => request.rowKey);
+			const next = selectedKey === undefined ? undefined : keys[keys.indexOf(selectedKey) + by];
+			if (next === undefined) return;
+			setSelectedKey(next);
+			scroller.current?.querySelector(`[data-row="${CSS.escape(next)}"]`)?.scrollIntoView({ block: "nearest" });
+		},
+		[page, selectedKey],
+	);
+	useEffect(() => {
+		if (selectedKey === undefined) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.metaKey || event.ctrlKey) return;
+			if (event.key === "Escape") setSelectedKey(undefined);
+			else if (event.key === "ArrowDown" || event.key === "j" || event.key === "ArrowUp" || event.key === "k") {
+				event.preventDefault();
+				step(event.key === "ArrowDown" || event.key === "j" ? 1 : -1);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [selectedKey, step]);
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<h2 className="hidden shrink-0 items-baseline gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:flex">
@@ -324,9 +294,10 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 				</Chip>
 				<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
 			</div>
+			<div className="flex min-h-0 flex-1">
 			<div
 				ref={scroller}
-				className="min-h-0 flex-1 overflow-auto"
+				className="min-h-0 min-w-0 flex-1 overflow-auto"
 				onPointerEnter={(event) => event.pointerType === "mouse" && setHovering(true)}
 				onPointerLeave={() => setHovering(false)}
 				onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 8)}
@@ -366,7 +337,14 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 					<p className="sticky left-0 p-6 text-sm text-muted-foreground">{requests.length === 0 ? "No model calls in the last day." : "No calls match."}</p>
 				) : (
 					page.map(({ request, title }) => (
-						<WideRow key={request.rowKey} request={request} title={title} template={template} serverPrefix={serverPrefix} />
+						<WideRow
+							key={request.rowKey}
+							request={request}
+							title={title}
+							template={template}
+							selected={request.rowKey === selectedKey}
+							onSelect={() => setSelectedKey(request.rowKey === selectedKey ? undefined : request.rowKey)}
+						/>
 					))
 				)}
 				{(rows.length > shown || hasOlder) && (
@@ -384,6 +362,12 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 						</button>
 					</div>
 				)}
+			</div>
+			{selected !== undefined && (
+				<aside className={cn(phone ? "fixed inset-0 z-50" : "w-[clamp(380px,42%,600px)] shrink-0 border-l")}>
+					<RequestDetail key={selected.rowKey} request={selected} title={chatTitle(dialogs, selected.conversationId)} serverPrefix={serverPrefix} onClose={() => setSelectedKey(undefined)} onStep={step} />
+				</aside>
+			)}
 			</div>
 		</div>
 	);

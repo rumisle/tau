@@ -1,0 +1,61 @@
+// The colors that tell calls and chats apart: a number's color per call, given in turn so neighbours differ, the
+// highlight of a call that just finished in the same hue, and a dot per chat.
+import { cn } from "@/lib/utils";
+import type { Request } from "@/tau/store";
+
+/**
+ * The numbers' colors, so a call can be followed by eye as new ones push it down: hues far apart, given in turn as
+ * calls come, so a call and the next always differ. No reds, yellows or greens, which mean failure, warning and success.
+ */
+export const NUMBER_COLORS = ["text-sky-600 dark:text-sky-400", "text-pink-600 dark:text-pink-400", "text-teal-600 dark:text-teal-400", "text-violet-600 dark:text-violet-400"];
+/** The same hues for the highlight of a call that just finished (index.css) */
+const DONE_COLORS = ["done-sky", "done-pink", "done-teal", "done-violet"];
+
+export function doneClass(request: Request): string | false {
+	return justDone(request) && cn("just-done", request.entryId !== undefined && DONE_COLORS[numberColors.get(request.entryId) ?? 0]);
+}
+const numberColors = new Map<number, number>();
+
+/** Gives the calls not colored yet the color after the one before them, oldest first */
+export function colorNumbers(requests: Request[]) {
+	let previous = -1;
+	for (let index = requests.length - 1; index >= 0; index--) {
+		const id = requests[index].entryId;
+		if (id === undefined) continue;
+		let color = numberColors.get(id);
+		if (color === undefined) {
+			color = (previous + 1) % NUMBER_COLORS.length;
+			numberColors.set(id, color);
+		}
+		previous = color;
+	}
+}
+
+/** The chats' dots: a color per chat, given in turn as chats show up, of the same far-apart cool hues */
+const CHAT_COLORS = ["bg-sky-500", "bg-fuchsia-500", "bg-indigo-500", "bg-cyan-500", "bg-pink-500", "bg-violet-500", "bg-blue-400", "bg-purple-400"];
+const chatColors = new Map<number, string>();
+
+export function chatColor(conversationId: number): string {
+	let color = chatColors.get(conversationId);
+	if (color === undefined) {
+		color = CHAT_COLORS[chatColors.size % CHAT_COLORS.length];
+		chatColors.set(conversationId, color);
+	}
+	return color;
+}
+
+export function ChatDot({ conversationId }: { conversationId: number }) {
+	return <span className={cn("mr-2 inline-block size-1.5 shrink-0 translate-y-[-1px] rounded-full", chatColor(conversationId))} />;
+}
+
+/** How long a call that just finished stays highlighted */
+const JUST_DONE_MS = 4000;
+
+export function justDone(request: Request): boolean {
+	return request.doneAt !== undefined && Date.now() - request.doneAt < JUST_DONE_MS;
+}
+
+/** A colored number's color; the first one for a call without a number yet */
+export function numberColor(entryId: number | undefined): string {
+	return NUMBER_COLORS[entryId === undefined ? 0 : (numberColors.get(entryId) ?? 0)];
+}

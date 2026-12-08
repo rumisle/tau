@@ -11,6 +11,7 @@ export function formatTokens(n: number | undefined): string {
 export function formatCost(cost: number | undefined): string {
 	if (cost === undefined) return "–";
 	if (cost === 0) return "$0";
+	if (cost < 0.0005) return "<$0.001";
 	// Under a cent, three places; one that rounds up to a cent is shown as one
 	if (cost < 0.0095) return `$${cost.toFixed(3)}`;
 	return `$${cost.toFixed(2)}`;

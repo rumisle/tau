@@ -220,6 +220,19 @@ export class Observatory {
 		}
 	}
 
+	/** A page of a conversation's entries, for a request's details: those before `before`, newest last. */
+	async history(conversationId: number, params: { before?: number; limit: number }): Promise<HistoryResult> {
+		const client = this.#client;
+		if (client === undefined) throw new Error("not connected");
+		return client.request<HistoryResult>("conversation.history", { conversationId, ...params });
+	}
+
+	/** The answer a working conversation is streaming now, as far as it has come; undefined when none is. */
+	liveMessage(conversationId: number): JsonObject | undefined {
+		const live = this.#replicas.get(conversationId)?.docs["pi.live"] as JsonObject | undefined;
+		return (live?.generation as JsonObject | undefined)?.message as JsonObject | undefined;
+	}
+
 	/**
 	 * Requests that are no answers, from the server's usage ledger: in a span, `live` when they just came. A server
 	 * without the method has none to show, and is not asked again.
