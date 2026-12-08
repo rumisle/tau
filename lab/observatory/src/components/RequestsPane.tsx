@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelName, newOf, speedOf } from "@/tau/format";
 import { observatory, type Request } from "@/tau/store";
 
-type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean };
+type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -61,7 +61,15 @@ const COLUMNS = [...LEADING, ...NUMBERS];
 const MIN_WIDTH = 36;
 const WIDTHS_KEY = "observatory.requestColumns.v4";
 
-function useColumnWidths() {
+/** Narrower defaults on a phone, where the time has no day */
+const PHONE_WIDTHS: Record<string, number> = { number: 56, time: 64, model: 112 };
+
+/** The cell the number sits in: on a phone, where the table scrolls sideways, it stays at the left edge */
+const STICKY = "max-md:sticky max-md:left-0 max-md:z-[1] max-md:-ml-4 max-md:pl-4 max-md:bg-background";
+/** A row's number cell also covers the row's padding above and below, so what scrolls under it does not show */
+const STICKY_ROW = `${STICKY} max-md:-my-1.5 max-md:py-1.5`;
+
+function useColumnWidths(phone: boolean) {
 	const [widths, setWidths] = useState<Record<string, number>>(() => {
 		try {
 			return JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? "{}");
@@ -88,7 +96,7 @@ function useColumnWidths() {
 		},
 		[widths],
 	);
-	const template = `${COLUMNS.map((column) => `${widths[column.id] ?? column.width}px`).join(" ")} minmax(160px, 1fr)`;
+	const template = `${COLUMNS.map((column) => `${widths[column.id] ?? (phone ? PHONE_WIDTHS[column.id] : undefined) ?? column.width}px`).join(" ")} minmax(160px, 1fr)`;
 	return { template, startResize };
 }
 
@@ -174,11 +182,13 @@ function WideRow({ request, title, template, serverPrefix }: { request: Request;
 	const facts = factsOf(request);
 	const { day, time } = formatTime(request.at);
 	return (
-		<div className={cn("border-b border-border/60 hover:bg-muted/50", failed && "bg-red-500/[0.06] hover:bg-red-500/10", doneClass(request))}>
+		<div className={cn("min-w-max border-b border-border/60 hover:bg-muted/50", failed && "bg-red-500/[0.06] hover:bg-red-500/10", doneClass(request))}>
 			<div className="grid items-center gap-x-3 px-4 py-1.5 font-mono text-[12.5px] tabular-nums" style={{ gridTemplateColumns: template }}>
-				<Number request={request} serverPrefix={serverPrefix} />
+				<span className={cn(STICKY_ROW, failed && "max-md:bg-[color-mix(in_oklab,var(--color-red-500)_6%,var(--background))]")}>
+					<Number request={request} serverPrefix={serverPrefix} />
+				</span>
 				<span className="truncate text-muted-foreground">
-					<span className="opacity-60">{day} </span>
+					<span className="opacity-60 max-md:hidden">{day} </span>
 					{time}
 				</span>
 				<span className="truncate">{modelName(request.model)}</span>
@@ -198,39 +208,7 @@ function WideRow({ request, title, template, serverPrefix }: { request: Request;
 					{title}
 				</span>
 			</div>
-			{failed && <div className={cn("truncate px-4 pb-1.5 font-mono text-[12px]", RED)}>{request.error}</div>}
-		</div>
-	);
-}
-
-function PhoneRow({ request, title }: { request: Request; title: string }) {
-	const failed = request.error !== undefined && !request.running;
-	const facts = factsOf(request);
-	const { time } = formatTime(request.at);
-	return (
-		<div className={cn("border-b border-border/60 px-4 py-2", failed && "bg-red-500/[0.06]", doneClass(request))}>
-			<div className="flex items-baseline gap-2">
-				<span className={cn("min-w-0 flex-1 truncate text-[14px]", failed && RED)}>
-					<ChatDot conversationId={request.conversationId} />
-					{title}
-				</span>
-				<span className="shrink-0 font-mono text-[12px] tabular-nums">{request.running ? "" : formatCost(request.usage?.cost?.total)}</span>
-			</div>
-			<div className="flex gap-3 overflow-hidden whitespace-nowrap font-mono text-[12px] tabular-nums text-muted-foreground">
-				<span>{time}</span>
-				<span className="truncate">{modelName(request.model)}</span>
-				{request.running ? (
-					<Running request={request} />
-				) : (
-					<>
-						<span>{formatTokens(contextOf(request))}</span>
-						<span className={cn(facts.miss && AMBER)}>new {formatTokens(newOf(request))}</span>
-						<span>out {formatTokens(request.usage?.output)}</span>
-						<span className={cn(facts.slowStart && AMBER)}>{formatDuration(request.firstTokenMs)}</span>
-					</>
-				)}
-			</div>
-			{failed && <div className={cn("truncate font-mono text-[12px]", RED)}>{request.error}</div>}
+			{failed && <div className={cn("sticky left-0 max-w-[100vw] truncate px-4 pb-1.5 font-mono text-[12px] md:max-w-none", RED)}>{request.error}</div>}
 		</div>
 	);
 }
@@ -294,8 +272,8 @@ function useHold(all: Request[]) {
 	return { shown, waiting: all.length - shown.length, setHovering, setScrolled, release: snapshot };
 }
 
-export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, loadingOlder }: Props) {
-	const { template, startResize } = useColumnWidths();
+export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone }: Props) {
+	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
 	const { shown: requests, waiting, setHovering, setScrolled, release } = useHold(all);
 	colorNumbers(all);
@@ -352,10 +330,10 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 				onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 8)}
 			>
 				{/* In the scrolling box, so the header is as wide as the rows below it */}
-				<div className="sticky top-0 z-10 hidden border-b bg-background md:block">
+				<div className="sticky top-0 z-10 min-w-max border-b bg-background">
 					<div className="grid gap-x-3 px-4 text-xs text-muted-foreground" style={{ gridTemplateColumns: template }}>
 						{COLUMNS.map((column) => (
-							<span key={column.id} className={cn("relative py-2 select-none", column.right && "text-right")}>
+							<span key={column.id} className={cn("relative py-2 select-none", column.right && "text-right", column.id === "number" && STICKY)}>
 								{column.title}
 								<span
 									role="separator"
@@ -369,7 +347,7 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 					</div>
 				</div>
 				{waiting > 0 && (
-					<div className="sticky top-0 z-10 flex h-0 justify-center md:top-[37px]">
+					<div className="sticky top-[33px] left-0 z-10 flex h-0 justify-center">
 						<button
 							type="button"
 							onClick={() => {
@@ -383,21 +361,14 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 					</div>
 				)}
 				{page.length === 0 ? (
-					<p className="p-6 text-sm text-muted-foreground">{requests.length === 0 ? "No model calls in the last day." : "No calls match."}</p>
+					<p className="sticky left-0 p-6 text-sm text-muted-foreground">{requests.length === 0 ? "No model calls in the last day." : "No calls match."}</p>
 				) : (
 					page.map(({ request, title }) => (
-						<div key={request.rowKey}>
-							<div className="hidden md:block">
-								<WideRow request={request} title={title} template={template} serverPrefix={serverPrefix} />
-							</div>
-							<div className="md:hidden">
-								<PhoneRow request={request} title={title} />
-							</div>
-						</div>
+						<WideRow key={request.rowKey} request={request} title={title} template={template} serverPrefix={serverPrefix} />
 					))
 				)}
 				{(rows.length > shown || hasOlder) && (
-					<div className="flex justify-center p-4">
+					<div className="sticky left-0 flex w-[min(100%,100vw)] justify-center p-4">
 						<button
 							type="button"
 							disabled={loadingOlder}

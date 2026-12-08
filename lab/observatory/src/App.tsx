@@ -73,12 +73,12 @@ function Connect() {
 }
 
 const PANES = [
-	{ id: "working", title: "Working", render: (snapshot: Snapshot) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} /> },
+	{ id: "working", title: "Working", render: (snapshot: Snapshot, _phone: boolean) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} /> },
 	{
 		id: "requests",
 		title: "Requests",
-		render: (snapshot: Snapshot) => (
-			<RequestsPane requests={snapshot.requests} dialogs={snapshot.dialogs} serverPrefix={snapshot.serverPrefix} hasOlder={snapshot.hasOlder} loadingOlder={snapshot.loadingOlder} />
+		render: (snapshot: Snapshot, phone: boolean) => (
+			<RequestsPane requests={snapshot.requests} dialogs={snapshot.dialogs} serverPrefix={snapshot.serverPrefix} hasOlder={snapshot.hasOlder} loadingOlder={snapshot.loadingOlder} phone={phone} />
 		),
 	},
 ];
@@ -99,10 +99,10 @@ export default function App() {
 			{isWide ? (
 				<ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
 					<ResizablePanel defaultSize="26%" minSize="18%">
-						{PANES[0].render(snapshot)}
+						{PANES[0].render(snapshot, false)}
 					</ResizablePanel>
 					<ResizableHandle />
-					<ResizablePanel minSize="30%">{PANES[1].render(snapshot)}</ResizablePanel>
+					<ResizablePanel minSize="30%">{PANES[1].render(snapshot, false)}</ResizablePanel>
 				</ResizablePanelGroup>
 			) : (
 				<>
@@ -118,7 +118,7 @@ export default function App() {
 							</button>
 						))}
 					</nav>
-					<main className="min-h-0 flex-1">{PANES.find((pane) => pane.id === tab)!.render(snapshot)}</main>
+					<main className="min-h-0 flex-1">{PANES.find((pane) => pane.id === tab)!.render(snapshot, true)}</main>
 				</>
 			)}
 		</div>
