@@ -93,12 +93,13 @@ function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timel
 			phone={phone}
 			view={view}
 			active={active}
+			focus={snapshot.focus}
 		/>
 	);
 }
 
 const PANES = [
-	{ id: "working", title: "Working", render: (snapshot: Snapshot, _phone: boolean, _active?: boolean) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} /> },
+	{ id: "working", title: "Working", render: (snapshot: Snapshot, _phone: boolean, _active?: boolean) => <RunningPane dialogs={snapshot.dialogs} doing={snapshot.doing} requests={snapshot.requests} tools={snapshot.tools} /> },
 	{ id: "requests", title: "Requests", render: (snapshot: Snapshot, phone: boolean, _active?: boolean) => requestsPane(snapshot, phone) },
 ];
 
@@ -125,6 +126,11 @@ export default function App() {
 	const snapshot = useSyncExternalStore(observatory.subscribe, observatory.getSnapshot);
 	const isWide = useMediaQuery(WIDE);
 	const [tab, setTab] = useState(PANES[1].id);
+	// An alert's call, asked for from Working: on a phone, the Requests tab shows it
+	const focusAt = snapshot.focus?.at;
+	useEffect(() => {
+		if (focusAt !== undefined && !isWide) setTab("requests");
+	}, [focusAt, isWide]);
 
 	if (config === undefined) return null;
 	if (config === null) return <Connect />;

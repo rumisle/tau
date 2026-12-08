@@ -105,6 +105,8 @@ export type Snapshot = {
 	requests: Request[];
 	/** Tools run, oldest first, and those running now */
 	tools: ToolSpan[];
+	/** A call another pane asked to show (an alert's), and when */
+	focus?: { rowKey: string; at: number };
 };
 
 export type Config = { server: string; token: string };
@@ -283,6 +285,11 @@ export class Observatory {
 			this.#set({ status: "closed", error: String((error as Error).message ?? error) });
 			this.#retry = setTimeout(() => void this.#connect(), 3000);
 		}
+	}
+
+	/** Asks the requests pane to show a call */
+	focus(rowKey: string) {
+		this.#set({ focus: { rowKey, at: Date.now() } });
 	}
 
 	/** A page of a conversation's entries, for a request's details: those before `before`, newest last. */

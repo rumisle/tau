@@ -1,14 +1,72 @@
-// What works now: each working conversation under the one that started it (a subagent under its leader), what it is
-// doing and for how long. Below, the idle chats whose prompt cache is still warm, and for how long: a reply to one of
-// them now is cheap.
+// What works now: first what deserves a look (src/tau/alerts.ts), each a click from its call and let go with its ×;
+// then each working conversation under the one that started it (a subagent under its leader), what it is doing and for
+// how long. Below, the idle chats whose prompt cache is still warm, and for how long: a reply to one of them now is
+// cheap.
+import { useState } from "react";
+import { X } from "lucide-react";
 import type { Dialog, JsonObject } from "tau-client/protocol.ts";
 import { cn } from "@/lib/utils";
 import { Elapsed } from "@/components/Elapsed";
 import { formatDuration, modelName } from "@/tau/format";
-import type { Doing } from "@/tau/store";
+import { type Alert, alertChat, alertsOf } from "@/tau/alerts";
+import { type Doing, observatory, type Request, type ToolSpan } from "@/tau/store";
 import { useNow } from "@/tau/useNow";
 
-type Props = { dialogs: Map<number, Dialog>; doing: Map<number, Doing> };
+type Props = { dialogs: Map<number, Dialog>; doing: Map<number, Doing>; requests: Request[]; tools: ToolSpan[] };
+
+const DISMISSED_KEY = "observatory.dismissedAlerts";
+
+/** The alerts let go, by key, with when: kept two days, longer than any occasion lasts */
+function useDismissed() {
+	const [dismissed, setDismissed] = useState<Record<string, number>>(() => {
+		try {
+			const all = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "{}") as Record<string, number>;
+			return Object.fromEntries(Object.entries(all).filter(([, at]) => Date.now() - at < 2 * 86_400_000));
+		} catch {
+			return {};
+		}
+	});
+	const dismiss = (key: string) => {
+		const next = { ...dismissed, [key]: Date.now() };
+		localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+		setDismissed(next);
+	};
+	return { dismissed, dismiss };
+}
+
+const SEVERITY_BAR: Record<Alert["severity"], string> = { failure: "bg-red-500", warning: "bg-amber-500", note: "bg-muted-foreground/40" };
+
+function AlertRow({ alert, chat, now, onDismiss }: { alert: Alert; chat?: string; now: number; onDismiss: () => void }) {
+	return (
+		<div
+			className={cn("group flex gap-3 border-b border-border/60 py-2 pr-2 pl-4", alert.rowKey !== undefined && "cursor-pointer hover:bg-muted/50")}
+			onClick={() => alert.rowKey !== undefined && observatory.focus(alert.rowKey)}
+		>
+			<span className={cn("w-0.5 shrink-0 self-stretch rounded-full", SEVERITY_BAR[alert.severity])} />
+			<div className="min-w-0 flex-1">
+				<div className="flex items-baseline gap-2">
+					<span className={cn("truncate text-[13px] font-medium", alert.severity === "failure" && "text-red-600 dark:text-red-400")}>{alert.title}</span>
+					{!alert.timed && <span className="ml-auto shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">{formatDuration(Math.max(0, now - alert.since))} ago</span>}
+				</div>
+				<div className="flex gap-2 text-[12px] text-muted-foreground">
+					{chat !== undefined && <span className="max-w-[45%] shrink-0 truncate">{chat}</span>}
+					<span className="min-w-0 truncate font-mono text-[11.5px]">{alert.detail}</span>
+				</div>
+			</div>
+			<button
+				type="button"
+				title="Let go"
+				onClick={(event) => {
+					event.stopPropagation();
+					onDismiss();
+				}}
+				className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-foreground hover:opacity-100"
+			>
+				<X className="size-3.5" />
+			</button>
+		</div>
+	);
+}
 
 type Node = { dialog: Dialog; children: Node[] };
 
@@ -89,14 +147,30 @@ function warmUntil(dialog: Dialog, now: number): number | undefined {
 	return until > now ? until : undefined;
 }
 
-export function RunningPane({ dialogs, doing }: Props) {
+export function RunningPane({ dialogs, doing, requests, tools }: Props) {
 	const trees = workingTrees(dialogs);
 	const now = useNow(1000);
+	const { dismissed, dismiss } = useDismissed();
+	const alerts = alertsOf(requests, tools, doing, now).filter((alert) => dismissed[alert.key] === undefined);
 	const warm = [...dialogs.values()]
 		.filter((dialog) => !dialog.busy && !dialog.hidden && warmUntil(dialog, now) !== undefined)
 		.sort((a, b) => warmUntil(b, now)! - warmUntil(a, now)!);
 	return (
 		<div className="h-full min-h-0 overflow-y-auto">
+			{alerts.length > 0 && (
+				<>
+					<h2 className="flex items-baseline gap-2 border-b px-4 py-2 text-xs text-muted-foreground">
+						<span className="font-medium text-foreground">Attention</span>
+						<span>worth a look</span>
+						<span className="ml-auto font-mono tabular-nums">
+							<span className="text-foreground">{alerts.length}</span>
+						</span>
+					</h2>
+					{alerts.map((alert) => (
+						<AlertRow key={alert.key} alert={alert} chat={alertChat(alert, dialogs)} now={now} onDismiss={() => dismiss(alert.key)} />
+					))}
+				</>
+			)}
 			<h2 className="hidden items-baseline gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:flex">
 				<span className="font-medium text-foreground">Working</span>
 				<span>conversations running now</span>

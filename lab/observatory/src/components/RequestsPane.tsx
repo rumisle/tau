@@ -15,7 +15,7 @@ import { Timeline } from "@/components/Timeline";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { observatory, type Request, type ToolSpan } from "@/tau/store";
 
-type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline"; active?: boolean };
+type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline"; active?: boolean; focus?: { rowKey: string; at: number } };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -303,7 +303,7 @@ function useDock() {
 	return { dock, changeDock, layouts, saveLayout };
 }
 
-export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView, active = true }: Props) {
+export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone, view: fixedView, active = true, focus }: Props) {
 	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
 	const { shown: requests, waiting, setHovering, setScrolled, release } = useHold(all);
@@ -336,6 +336,14 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 	// The call shown in full, by its row: it stays through finishing in place
 	const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
 	const selected = selectedKey === undefined ? undefined : all.find((request) => request.rowKey === selectedKey);
+	// A call asked for from elsewhere (an alert's): shown, and brought into the list's view
+	useEffect(() => {
+		if (focus === undefined || fixedView === "timeline") return;
+		setSelectedKey(focus.rowKey);
+		requestAnimationFrame(() => scroller.current?.querySelector(`[data-row="${CSS.escape(focus.rowKey)}"]`)?.scrollIntoView({ block: "nearest" }));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [focus?.at]);
+
 	/** Shows the call `by` rows below the one shown (above, when negative) */
 	const step = useCallback(
 		(by: number) => {
