@@ -1,7 +1,7 @@
 // Ported from Perfetto's ui/src/core_plugins/dev.perfetto.Timeline/gridline_helper.ts
 // (https://github.com/google/perfetto), Copyright (C) 2018 The Android Open Source Project, under the Apache License,
 // Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Changed: milliseconds as numbers in place of nanoseconds as
-// bigints, from a second up to a day; steps on round times of the local clock.
+// bigints, from a tenth of a second up to a week; steps on round times of the local clock; a day's first tick dated.
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -63,7 +63,8 @@ export function* generateTicks(start: number, end: number, majors: number): Gene
 /** A major tick's label: as precise as its step needs */
 export function tickLabel(time: number, step: number): string {
 	const date = new Date(time);
-	if (step >= DAY) return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+	// A day's first tick, or steps of days: the date
+	if (step >= DAY || (step >= HOUR && date.getHours() === 0 && date.getMinutes() === 0)) return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 	if (step < SECOND) return `${date.toLocaleTimeString("en-GB")}.${String(date.getMilliseconds()).padStart(3, "0")}`;
 	if (step < MINUTE) return date.toLocaleTimeString("en-GB");
 	return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });

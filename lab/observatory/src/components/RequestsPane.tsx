@@ -400,7 +400,7 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 			<ResizablePanel id="list" minSize="25%">
 			{view === "timeline" ? (
 				<div className="flex h-full min-h-0 flex-col">
-					<Timeline rows={allRows} tools={tools} dialogs={dialogs} phone={phone} selectedKey={selectedKey} onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)} />
+					<Timeline rows={allRows} tools={tools} dialogs={dialogs} phone={phone} hasOlder={hasOlder} loadingOlder={loadingOlder} selectedKey={selectedKey} onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)} />
 				</div>
 			) : (
 			<div

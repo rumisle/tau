@@ -1,16 +1,20 @@
-// The calls and tools on a time axis, drawn on a canvas as Perfetto draws its tracks (its slice track, time axis and
-// WASD navigation, ported in src/timeline/). A lane per chat, its subagents' under it, in an order that stays put. In a
-// lane each model call is a slice in the chat's color, lighter while it waited for the first token, and each tool run
-// a grey slice named for the tool and what it was asked; tools that ran side by side stack. A slice still going grows
-// to now and fades at its end. Cache refreshes and compactions are marks under the lane. W and S zoom about the
-// pointer, A and D pan, as do dragging, a sideways scroll and a pinch. The view stays where it is put unless Follow
-// keeps now at its right edge. A click on a call shows it; on a tool, the call that asked for it.
+// The calls and tools on a time axis, drawn on a canvas as Perfetto draws its tracks (its slice track, time axis, WASD
+// navigation and area selection, after its sources; the ported parts are in src/timeline/). A lane per chat, its
+// subagents' under it, in an order that stays. In a lane each model call is a slice in the chat's color, lighter while
+// it waited for the first token and named for what it did (the tools it called, or its answer); each tool run is a grey
+// slice named for the tool and what it was asked, and tools that ran side by side stack. A slice still going grows to
+// now and fades at its end. Cache refreshes and compactions are marks under the lane.
+//
+// W and S zoom about the pointer, A and D pan, as do Shift-dragging, a sideways scroll and a pinch; the view goes no
+// further than a little past now, and reads older calls when it reaches the oldest. It stays where it is put unless
+// Follow keeps now at its right edge. Dragging selects a span: its length on the axis, and below, how each chat spent
+// it. A click on a call shows it; on a tool, the call that asked for it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dialog } from "tau-client/protocol.ts";
-import { ChatDot, chatHex } from "@/components/colors";
+import { chatColor, chatHex } from "@/components/colors";
 import { cn } from "@/lib/utils";
-import { formatCost, formatDuration, formatTime, modelLabel, modelName } from "@/tau/format";
-import type { Request, ToolSpan } from "@/tau/store";
+import { formatCost, formatDuration, formatTime, modelLabel } from "@/tau/format";
+import { observatory, type Request, type ToolSpan } from "@/tau/store";
 import { KeyboardNavigation } from "@/timeline/wasd";
 import { generateTicks, maxMajorTicks, patternFor, tickLabel } from "@/timeline/ticks";
 
@@ -33,17 +37,23 @@ const INSTANT_STRIP = 9;
 // Perfetto's: adjacent slices keep a pixel between them; text only in slices this wide
 const SLICE_GAP_PX = 1;
 const SLICE_MIN_WIDTH_FOR_TEXT_PX = 5;
-// Perfetto's timeline: the shortest window, the gap kept past now, and the eased jump's length
+// Perfetto's timeline: the shortest window, the gap kept past the end, and the eased jump's length
 const MIN_DURATION = 50;
+const MAX_DURATION = 7 * 24 * 3600_000;
 const GUTTER_FRACTION = 0.02;
+/** How far past now the view may go, as a share of its width */
+const FUTURE_FRACTION = 0.1;
 const ANIMATION_DURATION_MS = 300;
 const WHEEL_ZOOM_SPEED = -0.02;
+const AXIS_HEIGHT = 28;
 
 type Item =
-	| { kind: "call"; request: Request; depth: number }
+	| { kind: "call"; request: Request; depth: number; label: string }
 	| { kind: "tool"; tool: ToolSpan; depth: number }
 	| { kind: "instant"; request: Request };
 type Lane = { conversationId: number; title: string; depth: number; rows: number; hasInstants: boolean; items: Item[]; top: number; height: number };
+type View = { start: number; duration: number };
+type Span = { from: number; to: number };
 
 const RUNNING_END = Number.POSITIVE_INFINITY;
 
@@ -57,10 +67,28 @@ function startOf(item: Item): number {
 	return item.kind === "tool" ? item.tool.start : item.request.at;
 }
 
+const STOPS: Record<string, string> = { stop: "answer", length: "hit the output limit", aborted: "stopped", error: "failed" };
+
+/** What a call did, for its slice: the tools it called, or how it ended */
+function callLabel(request: Request, called: string[] | undefined): string {
+	if (request.running) return "answering";
+	if (request.error !== undefined) return `failed: ${request.error.split(/(?<=\.)\s/)[0]}`;
+	if (called !== undefined && called.length > 0) {
+		const counts = new Map<string, number>();
+		for (const name of called) counts.set(name, (counts.get(name) ?? 0) + 1);
+		return `→ ${[...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(", ")}`;
+	}
+	return STOPS[request.stopReason ?? ""] ?? request.stopReason ?? "call";
+}
+
 /** Stacks a lane's slices: calls on the first row, tools on the first row free when they start */
-function stack(calls: Request[], tools: ToolSpan[]): { items: Item[]; rows: number } {
+function stack(calls: Request[], tools: ToolSpan[], calledBy: Map<string, string[]>): { items: Item[]; rows: number } {
 	const all: { start: number; end: number; item: Item }[] = [
-		...calls.map((request) => ({ start: request.at, end: request.running ? RUNNING_END : request.at + (request.durationMs ?? 0), item: { kind: "call", request, depth: 0 } as Item })),
+		...calls.map((request) => ({
+			start: request.at,
+			end: request.running ? RUNNING_END : request.at + (request.durationMs ?? 0),
+			item: { kind: "call", request, depth: 0, label: callLabel(request, calledBy.get(request.key)) } as Item,
+		})),
 		...tools.map((tool) => ({ start: tool.start, end: tool.end ?? RUNNING_END, item: { kind: "tool", tool, depth: 0 } as Item })),
 	].sort((a, b) => a.start - b.start);
 	const rowEnds: number[] = [];
@@ -85,7 +113,7 @@ function cropText(text: string, charWidth: number, width: number): string {
 	return `${text.slice(0, max - 1)}…`;
 }
 
-type Theme = { foreground: string; muted: string; border: string; background: string; tool: string; toolText: string; toolFailed: string; toolFailedText: string; overlay: string; now: string; dark: boolean };
+type Theme = { foreground: string; background: string; muted: string; border: string; tool: string; toolText: string; toolFailed: string; toolFailedText: string; overlay: string; now: string; selection: string; selectionEdge: string };
 
 function readTheme(): Theme {
 	const style = getComputedStyle(document.documentElement);
@@ -93,17 +121,22 @@ function readTheme(): Theme {
 	const css = (name: string) => style.getPropertyValue(name).trim();
 	return {
 		foreground: css("--foreground") || (dark ? "#fafafa" : "#0a0a0a"),
+		background: css("--background") || (dark ? "#0a0a0a" : "#ffffff"),
 		muted: css("--muted-foreground") || "#737373",
 		border: css("--border") || (dark ? "#262626" : "#e5e5e5"),
-		background: css("--background") || (dark ? "#0a0a0a" : "#ffffff"),
 		tool: dark ? "#3f3f46" : "#e4e4e7",
 		toolText: dark ? "#e4e4e7" : "#3f3f46",
 		toolFailed: dark ? "#7f1d1d" : "#fecaca",
 		toolFailedText: dark ? "#fecaca" : "#991b1b",
 		overlay: dark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.55)",
 		now: dark ? "rgba(96,165,250,0.7)" : "rgba(37,99,235,0.6)",
-		dark,
+		selection: dark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)",
+		selectionEdge: dark ? "rgba(255,255,255,0.45)" : "rgba(0,0,0,0.45)",
 	};
+}
+
+function percent(part: number, whole: number): string {
+	return whole > 0 ? `${Math.round((part / whole) * 100)}%` : "";
 }
 
 function describe(item: Item, now: number): string[] {
@@ -113,76 +146,168 @@ function describe(item: Item, now: number): string[] {
 	}
 	const { request } = item;
 	const { day, time } = formatTime(request.at);
-	const lines = [`${request.entryId ?? ""}  ${modelLabel(request)}`.trim(), `${day} ${time}`];
+	const lines = [item.kind === "call" ? `${modelLabel(request)}  ${item.label}` : modelLabel(request), `${day} ${time}`];
 	if (request.running) lines.push(`answering for ${formatDuration(now - request.at)}`);
-	else if (item.kind === "call") lines.push(`first token ${formatDuration(request.firstTokenMs)}, total ${formatDuration(request.durationMs)}`);
+	else if (item.kind === "call") {
+		const total = request.durationMs ?? 0;
+		const first = request.firstTokenMs;
+		lines.push(first === undefined ? `total ${formatDuration(total)}` : `first token ${formatDuration(first)} (${percent(first, total)}), writing ${formatDuration(total - first)} (${percent(total - first, total)})`);
+		lines.push(`total ${formatDuration(total)}`);
+	}
 	if (!request.running) lines.push(formatCost(request.usage?.cost?.total));
-	if (request.error && !request.running) lines.push(request.error.split(/(?<=\.)\s/)[0].slice(0, 160));
 	return lines;
 }
 
-type View = { start: number; duration: number };
+/** The length of [from, to) that a set of intervals covers, overlaps counted once */
+function covered(intervals: [number, number][], from: number, to: number): number {
+	const clipped = intervals.map(([a, b]) => [Math.max(a, from), Math.min(b, to)] as [number, number]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+	let total = 0;
+	let end = -Infinity;
+	for (const [a, b] of clipped) {
+		if (b <= end) continue;
+		total += b - Math.max(a, end);
+		end = b;
+	}
+	return total;
+}
 
-export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }: { rows: Row[]; tools: ToolSpan[]; dialogs: Map<number, Dialog>; selectedKey?: string; onSelect: (key: string) => void; phone: boolean }) {
+type Breakdown = { lane: Lane; waiting: number; writing: number; tools: number; idle: number; calls: number; cost: number };
+
+/** How a lane spent a span: waiting for first tokens, writing, running tools, and neither */
+function breakdown(lane: Lane, span: Span, now: number): Breakdown {
+	const callIntervals: [number, number][] = [];
+	const waitIntervals: [number, number][] = [];
+	const toolIntervals: [number, number][] = [];
+	let calls = 0;
+	let cost = 0;
+	for (const item of lane.items) {
+		const start = startOf(item);
+		const end = endOf(item, now);
+		if (item.kind === "instant") {
+			if (start >= span.from && start < span.to) cost += item.request.usage?.cost?.total ?? 0;
+			continue;
+		}
+		if (end <= span.from || start >= span.to) continue;
+		if (item.kind === "tool") {
+			toolIntervals.push([start, end]);
+			continue;
+		}
+		calls++;
+		cost += item.request.usage?.cost?.total ?? 0;
+		callIntervals.push([start, end]);
+		if (item.request.firstTokenMs !== undefined) waitIntervals.push([start, start + item.request.firstTokenMs]);
+	}
+	const length = span.to - span.from;
+	const model = covered(callIntervals, span.from, span.to);
+	const waiting = covered(waitIntervals, span.from, span.to);
+	const busy = covered([...callIntervals, ...toolIntervals], span.from, span.to);
+	return { lane, waiting, writing: model - waiting, tools: busy - model, idle: length - busy, calls, cost };
+}
+
+export function Timeline({
+	rows,
+	tools,
+	dialogs,
+	selectedKey,
+	onSelect,
+	phone,
+	hasOlder,
+	loadingOlder,
+}: {
+	rows: Row[];
+	tools: ToolSpan[];
+	dialogs: Map<number, Dialog>;
+	selectedKey?: string;
+	onSelect: (key: string) => void;
+	phone: boolean;
+	hasOlder: boolean;
+	loadingOlder: boolean;
+}) {
 	const labelWidth = phone ? 120 : 220;
 	const view = useRef<View>({ start: Date.now() - 15 * 60_000 * (1 - GUTTER_FRACTION), duration: 15 * 60_000 });
 	const [follow, setFollow] = useState(false);
 	const followRef = useRef(follow);
 	followRef.current = follow;
+	const root = useRef<HTMLDivElement>(null);
 	const trackBox = useRef<HTMLDivElement>(null);
 	const tracksCanvas = useRef<HTMLCanvasElement>(null);
 	const axisCanvas = useRef<HTMLCanvasElement>(null);
 	const tooltip = useRef<HTMLDivElement>(null);
 	const width = useRef(0);
-	const hovered = useRef<{ lane: number; item: Item } | undefined>(undefined);
+	const hovered = useRef<Item | undefined>(undefined);
 	const frame = useRef<number | undefined>(undefined);
 	const theme = useRef<Theme | undefined>(undefined);
+	// The span selected, as it is dragged, and once let go, for the table under the lanes
+	const selecting = useRef<Span | undefined>(undefined);
+	const [span, setSpan] = useState<Span | undefined>(undefined);
+	const spanRef = useRef(span);
+	spanRef.current = span;
+	const olderRef = useRef({ hasOlder, loadingOlder });
+	olderRef.current = { hasOlder, loadingOlder };
 
-	// Lanes in an order that stays: the first seen by latest activity, the new ones on top; subagents under their chat
+	// Lanes in an order that stays: each by its latest call when first seen, so a chat that goes on keeps its place and
+	// a new one comes in where its time puts it; subagents under their chat
 	const order = useRef(new Map<number, number>());
-	const lanes = useMemo<Lane[]>(() => {
-		const calls = new Map<number, { title: string; calls: Request[]; instants: Request[]; latest: number }>();
+	const { lanes, earliest } = useMemo(() => {
+		const byChat = new Map<number, { title: string; calls: Request[]; instants: Request[]; latest: number }>();
+		let earliest = Number.POSITIVE_INFINITY;
 		for (const { request, title } of rows) {
-			const lane = calls.get(request.conversationId) ?? calls.set(request.conversationId, { title, calls: [], instants: [], latest: 0 }).get(request.conversationId)!;
+			const lane = byChat.get(request.conversationId) ?? byChat.set(request.conversationId, { title, calls: [], instants: [], latest: 0 }).get(request.conversationId)!;
 			if (request.kind === undefined) lane.calls.push(request);
 			else lane.instants.push(request);
 			lane.latest = Math.max(lane.latest, request.at);
+			earliest = Math.min(earliest, request.at);
 		}
 		const toolsByChat = new Map<number, ToolSpan[]>();
-		for (const tool of tools) if (calls.has(tool.conversationId)) (toolsByChat.get(tool.conversationId) ?? toolsByChat.set(tool.conversationId, []).get(tool.conversationId)!).push(tool);
-		const unseen = [...calls.keys()].filter((id) => !order.current.has(id)).sort((a, b) => calls.get(b)!.latest - calls.get(a)!.latest);
-		const lowest = Math.min(0, ...order.current.values());
-		const firstBatch = order.current.size === 0;
-		unseen.forEach((id, index) => order.current.set(id, firstBatch ? index : lowest - unseen.length + index));
+		const calledBy = new Map<string, string[]>();
+		for (const tool of tools) {
+			if (!byChat.has(tool.conversationId)) continue;
+			(toolsByChat.get(tool.conversationId) ?? toolsByChat.set(tool.conversationId, []).get(tool.conversationId)!).push(tool);
+			if (tool.callerKey !== undefined) (calledBy.get(tool.callerKey) ?? calledBy.set(tool.callerKey, []).get(tool.callerKey)!).push(tool.name);
+		}
+		for (const [id, lane] of byChat) if (!order.current.has(id)) order.current.set(id, lane.latest);
+		const rank = (a: number, b: number) => order.current.get(b)! - order.current.get(a)!;
 		const ownerOf = (id: number) => dialogs.get(id)?.conversation.owner?.conversationId;
 		const children = new Map<number | undefined, number[]>();
-		for (const id of calls.keys()) {
+		for (const id of byChat.keys()) {
 			const owner = ownerOf(id);
-			const parent = owner !== undefined && calls.has(owner) ? owner : undefined;
+			const parent = owner !== undefined && byChat.has(owner) ? owner : undefined;
 			(children.get(parent) ?? children.set(parent, []).get(parent)!).push(id);
 		}
 		const result: Lane[] = [];
 		let top = 0;
 		const visit = (id: number, depth: number) => {
-			const lane = calls.get(id)!;
-			const { items, rows: stacked } = stack(lane.calls, toolsByChat.get(id) ?? []);
+			const lane = byChat.get(id)!;
+			const { items, rows: stacked } = stack(lane.calls, toolsByChat.get(id) ?? [], calledBy);
 			const hasInstants = lane.instants.length > 0;
 			items.push(...lane.instants.map((request) => ({ kind: "instant", request }) as Item));
 			const height = laneHeight(stacked, hasInstants);
 			result.push({ conversationId: id, title: depth > 0 ? (dialogs.get(id)?.title ?? lane.title).split(":")[0] : lane.title, depth, rows: stacked, hasInstants, items, top, height });
 			top += height + 1;
-			for (const child of (children.get(id) ?? []).sort((a, b) => order.current.get(a)! - order.current.get(b)!)) visit(child, depth + 1);
+			for (const child of (children.get(id) ?? []).sort(rank)) visit(child, depth + 1);
 		};
-		for (const root of (children.get(undefined) ?? []).sort((a, b) => order.current.get(a)! - order.current.get(b)!)) visit(root, 0);
-		return result;
+		for (const id of (children.get(undefined) ?? []).sort(rank)) visit(id, 0);
+		return { lanes: result, earliest };
 	}, [rows, tools, dialogs]);
 	const lanesRef = useRef(lanes);
 	lanesRef.current = lanes;
+	const earliestRef = useRef(earliest);
+	earliestRef.current = earliest;
 	const selectedRef = useRef(selectedKey);
 	selectedRef.current = selectedKey;
 	const totalHeight = lanes.length === 0 ? 0 : lanes[lanes.length - 1].top + lanes[lanes.length - 1].height + 1;
 
-	const xOf = (time: number) => ((time - view.current.start) / view.current.duration) * width.current;
+	/**
+	 * A view kept in bounds: no further than a little past now, and no further back than the oldest call read, a little
+	 * past it, once there are none older
+	 */
+	const clamp = useCallback((next: View): View => {
+		const duration = Math.min(Math.max(next.duration, MIN_DURATION), MAX_DURATION);
+		const latestStart = Date.now() + duration * FUTURE_FRACTION - duration;
+		let start = Math.min(next.start, latestStart);
+		if (!olderRef.current.hasOlder && Number.isFinite(earliestRef.current)) start = Math.max(start, Math.min(earliestRef.current - duration * FUTURE_FRACTION, latestStart));
+		return { start, duration };
+	}, []);
 
 	const draw = useCallback(() => {
 		frame.current = undefined;
@@ -193,35 +318,58 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 		const now = Date.now();
 		if (followRef.current) view.current = { start: now + view.current.duration * GUTTER_FRACTION - view.current.duration, duration: view.current.duration };
 		const { start, duration } = view.current;
+		// Reached the oldest call read: read older ones
+		if (start < earliestRef.current && olderRef.current.hasOlder && !olderRef.current.loadingOlder) {
+			olderRef.current = { ...olderRef.current, loadingOlder: true };
+			void observatory.loadOlder();
+		}
 		const w = width.current;
 		const dpr = window.devicePixelRatio || 1;
 		const x = (time: number) => ((time - start) / duration) * w;
 		const ticks = [...generateTicks(start, start + duration, maxMajorTicks(w))];
 		const [step] = patternFor(Math.floor(duration / maxMajorTicks(w)));
+		const selection = selecting.current ?? spanRef.current;
 
-		// The axis: major ticks and their times, as Perfetto's
+		// The axis: major ticks and their times, as Perfetto's, and a selected span's length
 		const actx = axis.getContext("2d")!;
 		actx.setTransform(dpr, 0, 0, dpr, 0, 0);
-		actx.clearRect(0, 0, w, 28);
+		actx.clearRect(0, 0, w, AXIS_HEIGHT);
 		actx.font = "11px 'Geist Mono Variable', ui-monospace, monospace";
 		actx.textBaseline = "middle";
+		actx.textAlign = "left";
 		for (const tick of ticks) {
 			const px = Math.floor(x(tick.time));
 			actx.fillStyle = colors.border;
 			if (tick.type === "major") {
-				actx.fillRect(px, 0, 1, 28);
+				actx.fillRect(px, 0, 1, AXIS_HEIGHT);
 				actx.fillStyle = colors.muted;
-				actx.fillText(tickLabel(tick.time, step), px + 5, 14);
+				actx.fillText(tickLabel(tick.time, step), px + 5, AXIS_HEIGHT / 2);
 			} else {
-				actx.fillRect(px, tick.type === "medium" ? 18 : 22, 1, 28);
+				actx.fillRect(px, tick.type === "medium" ? 18 : 22, 1, AXIS_HEIGHT);
 			}
+		}
+		if (selection !== undefined && selection.to > selection.from) {
+			const left = x(selection.from);
+			const right = x(selection.to);
+			actx.fillStyle = colors.selection;
+			actx.fillRect(left, 0, right - left, AXIS_HEIGHT);
+			const label = formatDuration(selection.to - selection.from);
+			actx.font = "600 11px 'Geist Mono Variable', ui-monospace, monospace";
+			const labelWidth = actx.measureText(label).width + 12;
+			const center = Math.min(Math.max((left + right) / 2, labelWidth / 2 + 2), w - labelWidth / 2 - 2);
+			actx.fillStyle = colors.foreground;
+			actx.beginPath();
+			actx.roundRect(center - labelWidth / 2, 5, labelWidth, AXIS_HEIGHT - 10, 4);
+			actx.fill();
+			actx.fillStyle = colors.background;
+			actx.textAlign = "center";
+			actx.fillText(label, center, AXIS_HEIGHT / 2 + 0.5);
 		}
 
 		const ctx = canvas.getContext("2d")!;
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		const height = canvas.height / dpr;
 		ctx.clearRect(0, 0, w, height);
-		// Gridlines at the major ticks, and the lanes' borders
 		ctx.fillStyle = colors.border;
 		for (const tick of ticks) if (tick.type === "major") ctx.fillRect(Math.floor(x(tick.time)), 0, 1, height);
 		ctx.font = "12px 'Geist Variable', system-ui, sans-serif";
@@ -231,7 +379,14 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 		let animating = followRef.current;
 		let selected: { x1: number; x2: number; y: number; h: number } | undefined;
 		let hover: { x1: number; x2: number; y: number; h: number } | undefined;
-		const labels: { text: string; x: number; y: number; color: string }[] = [];
+		const labels: { text: string; x: number; y: number; color: string; faint?: boolean }[] = [];
+		const label = (text: string, from: number, to: number, y: number, color: string, faint?: boolean) => {
+			const clampedLeft = Math.max(from, 0);
+			const clampedWidth = Math.min(to, w) - clampedLeft;
+			if (clampedWidth < SLICE_MIN_WIDTH_FOR_TEXT_PX) return;
+			const cropped = cropText(text, charWidth, clampedWidth);
+			if (cropped) labels.push({ text: cropped, x: clampedLeft + clampedWidth / 2, y: y + SLICE_HEIGHT / 2 + 1, color, faint });
+		};
 		for (const lane of lanesRef.current) {
 			ctx.fillStyle = colors.border;
 			ctx.fillRect(0, lane.top + lane.height, w, 1);
@@ -255,7 +410,7 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 					ctx.fill();
 					const box = { x1: px - 4, x2: px + 4, y, h: 7 };
 					if (key === selectedRef.current) selected = box;
-					if (hovered.current?.item === item) hover = box;
+					if (hovered.current === item) hover = box;
 					continue;
 				}
 				const startPx = x(itemStart);
@@ -267,28 +422,30 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 				const right = Math.min(endPx, w + 2);
 				const sliceWidth = Math.max(right - left, 1);
 				const y = lane.top + PADDING + item.depth * (SLICE_HEIGHT + ROW_GAP);
-				let text = "";
-				let textColor = "#ffffff";
 				if (item.kind === "call") {
 					const failed = item.request.error !== undefined && !item.request.running;
 					ctx.fillStyle = failed ? "#ef4444" : hex;
 					ctx.fillRect(left, y, sliceWidth, SLICE_HEIGHT);
 					// Waiting for the first token: the light part, as Perfetto lightens a slice's unfilled part
 					const first = item.request.firstTokenMs;
+					let writingFrom = left;
 					if (!failed && first !== undefined && !item.request.running) {
 						const firstPx = Math.min(x(itemStart + first), right);
 						if (firstPx > left) {
 							ctx.fillStyle = colors.overlay;
 							ctx.fillRect(left, y, firstPx - left, SLICE_HEIGHT);
+							// Named where there is room: "first token" in the light part, what it did in the rest
+							if (firstPx - left >= 80 && right - firstPx >= 40) {
+								label("first token", left, firstPx, y, "#ffffff", true);
+								writingFrom = firstPx;
+							}
 						}
 					}
-					// Its number: the lane already says the chat, and the model rarely changes within one
-					text = item.request.entryId === undefined ? (item.request.running ? "answering" : modelName(item.request.model)) : String(item.request.entryId);
+					label(item.label, writingFrom, right, y, "#ffffff");
 				} else {
 					ctx.fillStyle = item.tool.failed ? colors.toolFailed : colors.tool;
 					ctx.fillRect(left, y, sliceWidth, SLICE_HEIGHT);
-					textColor = item.tool.failed ? colors.toolFailedText : colors.toolText;
-					text = item.tool.preview ? `${item.tool.name}  ${item.tool.preview}` : item.tool.name;
+					label(item.tool.preview ? `${item.tool.name}  ${item.tool.preview}` : item.tool.name, left, right, y, item.tool.failed ? colors.toolFailedText : colors.toolText);
 				}
 				// Still going: fades at its end, as Perfetto's incomplete slices
 				if (running && sliceWidth >= 5) {
@@ -301,20 +458,26 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 					ctx.fillRect(left, y, sliceWidth, SLICE_HEIGHT);
 					ctx.restore();
 				}
-				if (sliceWidth >= SLICE_MIN_WIDTH_FOR_TEXT_PX) {
-					const clampedLeft = Math.max(left, 0);
-					const clampedWidth = Math.min(right, w) - clampedLeft;
-					const cropped = cropText(text, charWidth, clampedWidth);
-					if (cropped) labels.push({ text: cropped, x: clampedLeft + clampedWidth / 2, y: y + SLICE_HEIGHT / 2 + 1, color: textColor });
-				}
 				const box = { x1: startPx, x2: endPx, y, h: SLICE_HEIGHT };
 				if (key === selectedRef.current) selected = box;
-				if (hovered.current?.item === item) hover = box;
+				if (hovered.current === item) hover = box;
 			}
 		}
-		for (const label of labels) {
-			ctx.fillStyle = label.color;
-			ctx.fillText(label.text, label.x, label.y);
+		for (const each of labels) {
+			ctx.fillStyle = each.color;
+			ctx.globalAlpha = each.faint ? 0.75 : 1;
+			ctx.fillText(each.text, each.x, each.y);
+		}
+		ctx.globalAlpha = 1;
+		// A selected span: shaded, with its edges
+		if (selection !== undefined && selection.to > selection.from) {
+			const left = x(selection.from);
+			const right = x(selection.to);
+			ctx.fillStyle = colors.selection;
+			ctx.fillRect(left, 0, right - left, height);
+			ctx.fillStyle = colors.selectionEdge;
+			ctx.fillRect(Math.round(left), 0, 1, height);
+			ctx.fillRect(Math.round(right), 0, 1, height);
 		}
 		// Now
 		const nowPx = x(now);
@@ -346,28 +509,35 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 		frame.current ??= requestAnimationFrame(draw);
 	}, [draw]);
 
+	const stopFollowing = useCallback(() => {
+		if (!followRef.current) return;
+		followRef.current = false;
+		setFollow(false);
+	}, []);
+
 	// The view's changes, as Perfetto's timeline: pan by a duration, zoom by a ratio about a point
 	const pan = useCallback(
 		(delta: number) => {
-			view.current = { start: view.current.start + delta, duration: view.current.duration };
+			view.current = clamp({ start: view.current.start + delta, duration: view.current.duration });
 			requestDraw();
 		},
-		[requestDraw],
+		[clamp, requestDraw],
 	);
 	const zoom = useCallback(
 		(ratio: number, center: number) => {
 			const { start, duration } = view.current;
-			const next = Math.min(Math.max(duration * ratio, MIN_DURATION), 30 * 24 * 3600_000);
-			view.current = followRef.current ? { start: Date.now() + next * GUTTER_FRACTION - next, duration: next } : { start: start + (duration - next) * center, duration: next };
+			const next = Math.min(Math.max(duration * ratio, MIN_DURATION), MAX_DURATION);
+			view.current = clamp(followRef.current ? { start: Date.now() + next * GUTTER_FRACTION - next, duration: next } : { start: start + (duration - next) * center, duration: next });
 			requestDraw();
 		},
-		[requestDraw],
+		[clamp, requestDraw],
 	);
 	// Perfetto's animateToWindow: eased in and out over 300 ms, or at once when asked again before it is done
 	const animation = useRef<{ from: View; to: View; startedAt: number } | undefined>(undefined);
 	const lastJump = useRef(0);
 	const animateTo = useCallback(
-		(to: View) => {
+		(target: View) => {
+			const to = clamp(target);
 			const now = performance.now();
 			const spamming = animation.current !== undefined || now - lastJump.current < ANIMATION_DURATION_MS;
 			lastJump.current = now;
@@ -390,7 +560,7 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 			};
 			requestAnimationFrame(step);
 		},
-		[draw, requestDraw],
+		[clamp, draw, requestDraw],
 	);
 
 	// Size: the canvas as wide as its box and as tall as the lanes, at the screen's pixel ratio
@@ -402,7 +572,7 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 			const dpr = window.devicePixelRatio || 1;
 			for (const [canvas, height] of [
 				[tracksCanvas.current, Math.max(totalHeight, 1)],
-				[axisCanvas.current, 28],
+				[axisCanvas.current, AXIS_HEIGHT],
 			] as const) {
 				if (canvas === null) continue;
 				canvas.width = Math.round(width.current * dpr);
@@ -419,7 +589,7 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 	}, [draw, totalHeight]);
 
 	// New data, a selection or the theme: one more frame
-	useEffect(() => requestDraw(), [lanes, selectedKey, follow, requestDraw]);
+	useEffect(() => requestDraw(), [lanes, selectedKey, follow, span, requestDraw]);
 	useEffect(() => {
 		const media = matchMedia("(prefers-color-scheme: dark)");
 		const change = () => {
@@ -431,7 +601,7 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 	}, [requestDraw]);
 	useEffect(() => () => void (frame.current !== undefined && cancelAnimationFrame(frame.current)), []);
 
-	// WASD, as Perfetto's
+	// WASD, as Perfetto's; Escape lets go of a selected span
 	useEffect(() => {
 		const box = trackBox.current;
 		if (box === null) return;
@@ -439,14 +609,23 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 			element: box,
 			enabled: () => box.isConnected,
 			onPanned: (movedPx) => {
-				if (followRef.current) setFollow(false);
-				followRef.current = false;
+				stopFollowing();
 				pan((movedPx / width.current) * view.current.duration);
 			},
 			onZoomed: (positionPx, ratio) => zoom(1 - ratio, positionPx / width.current),
 		});
-		return () => navigation.dispose();
-	}, [pan, zoom]);
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape" && spanRef.current !== undefined) {
+				event.stopImmediatePropagation();
+				setSpan(undefined);
+			}
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => {
+			navigation.dispose();
+			window.removeEventListener("keydown", onKey, true);
+		};
+	}, [pan, zoom, stopFollowing]);
 
 	// A call shown from the list, out of view: brought in, as Perfetto's panIntoView
 	useEffect(() => {
@@ -456,29 +635,27 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 		const { start, duration } = view.current;
 		const margin = duration * 0.1;
 		if (request.at >= start + margin && request.at <= start + duration - margin) return;
-		if (followRef.current) {
-			setFollow(false);
-			followRef.current = false;
-		}
+		stopFollowing();
 		animateTo({ start: request.at - duration / 2, duration });
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [selectedKey]);
 
-	// The pointer: hover, click, drag to pan, wheel and pinch
-	const hitTest = useCallback((px: number, py: number): { lane: number; item: Item } | undefined => {
+	const timeAt = (px: number) => view.current.start + (px / width.current) * view.current.duration;
+
+	const hitTest = useCallback((px: number, py: number): Item | undefined => {
 		const now = Date.now();
-		const laneIndex = lanesRef.current.findIndex((lane) => py >= lane.top && py < lane.top + lane.height);
-		if (laneIndex < 0) return undefined;
-		const lane = lanesRef.current[laneIndex];
+		const lane = lanesRef.current.find((each) => py >= each.top && py < each.top + each.height);
+		if (lane === undefined) return undefined;
 		const inStrip = lane.hasInstants && py >= lane.top + lane.height - INSTANT_STRIP;
 		const depth = Math.floor((py - lane.top - PADDING) / (SLICE_HEIGHT + ROW_GAP));
+		const x = (time: number) => ((time - view.current.start) / view.current.duration) * width.current;
 		let best: Item | undefined;
 		let bestDistance = Number.POSITIVE_INFINITY;
 		for (const item of lane.items) {
 			if (inStrip !== (item.kind === "instant")) continue;
 			if (item.kind !== "instant" && item.depth !== depth) continue;
-			const x1 = xOf(startOf(item));
-			const x2 = item.kind === "instant" ? x1 : Math.max(x1 + 1, xOf(endOf(item, now)));
+			const x1 = x(startOf(item));
+			const x2 = item.kind === "instant" ? x1 : Math.max(x1 + 1, x(endOf(item, now)));
 			// Within it, or within 4 px of a thin one: the nearest
 			const distance = px < x1 ? x1 - px : px > x2 ? px - x2 : 0;
 			if (distance <= 4 && distance < bestDistance) {
@@ -486,33 +663,40 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 				bestDistance = distance;
 			}
 		}
-		return best === undefined ? undefined : { lane: laneIndex, item: best };
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		return best;
 	}, []);
 
-	const showTooltip = (hit: { lane: number; item: Item } | undefined, clientX: number, clientY: number) => {
+	/** The tooltip beside the pointer, turned to whichever side has room, never past the timeline's edges */
+	const showTooltip = (item: Item | undefined, clientX: number, clientY: number) => {
 		const element = tooltip.current;
-		if (element === null) return;
-		if (hit === undefined) {
+		const box = root.current;
+		if (element === null || box === null) return;
+		if (item === undefined) {
 			element.style.display = "none";
 			return;
 		}
 		element.textContent = "";
-		describe(hit.item, Date.now()).forEach((line, index) => {
+		describe(item, Date.now()).forEach((line, index) => {
 			const div = document.createElement("div");
 			div.textContent = line;
-			if (index === 0) div.className = "font-medium";
-			else div.className = "text-muted-foreground";
+			div.className = index === 0 ? "font-medium" : "text-muted-foreground";
 			element.appendChild(div);
 		});
 		element.style.display = "block";
-		const bounds = element.parentElement!.getBoundingClientRect();
-		const left = Math.min(clientX - bounds.left + 14, bounds.width - element.offsetWidth - 8);
-		element.style.left = `${Math.max(8, left)}px`;
-		element.style.top = `${clientY - bounds.top + 16}px`;
+		element.style.left = "0px";
+		element.style.top = "0px";
+		const bounds = box.getBoundingClientRect();
+		const { offsetWidth: tipWidth, offsetHeight: tipHeight } = element;
+		const pointerX = clientX - bounds.left;
+		const pointerY = clientY - bounds.top;
+		const left = pointerX + 14 + tipWidth <= bounds.width - 8 ? pointerX + 14 : pointerX - 14 - tipWidth;
+		const top = pointerY + 16 + tipHeight <= bounds.height - 8 ? pointerY + 16 : pointerY - 12 - tipHeight;
+		element.style.left = `${Math.max(8, Math.min(left, bounds.width - tipWidth - 8))}px`;
+		element.style.top = `${Math.max(8, Math.min(top, bounds.height - tipHeight - 8))}px`;
 	};
 
-	const drag = useRef<{ x: number; start: number; moved: boolean } | undefined>(undefined);
+	// The pointer: hover, click, drag to select a span (Shift-drag, or a finger, to pan), wheel and pinch
+	const drag = useRef<{ x: number; start: number; moved: boolean; mode: "pan" | "select" } | undefined>(undefined);
 	const pointers = useRef(new Map<number, number>());
 	const pinch = useRef<{ distance: number; duration: number } | undefined>(undefined);
 
@@ -524,8 +708,7 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 			const rect = box.getBoundingClientRect();
 			if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
 				event.preventDefault();
-				if (followRef.current) setFollow(false);
-				followRef.current = false;
+				stopFollowing();
 				pan((event.deltaX / width.current) * view.current.duration);
 			} else if (event.ctrlKey || event.metaKey) {
 				event.preventDefault();
@@ -534,24 +717,25 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 				zoom(1 - deltaY * WHEEL_ZOOM_SPEED, (event.clientX - rect.left) / rect.width);
 			} else if (event.shiftKey) {
 				event.preventDefault();
-				if (followRef.current) setFollow(false);
-				followRef.current = false;
+				stopFollowing();
 				pan((event.deltaY / width.current) * view.current.duration);
 			}
 		};
 		box.addEventListener("wheel", onWheel, { passive: false });
 		return () => box.removeEventListener("wheel", onWheel);
-	}, [pan, zoom]);
+	}, [pan, zoom, stopFollowing]);
 
 	const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+		if (event.button !== 0) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
 		pointers.current.set(event.pointerId, event.clientX);
 		if (pointers.current.size === 2) {
 			const [a, b] = [...pointers.current.values()];
 			pinch.current = { distance: Math.abs(a - b) || 1, duration: view.current.duration };
 			drag.current = undefined;
+			selecting.current = undefined;
 		} else {
-			drag.current = { x: event.clientX, start: view.current.start, moved: false };
+			drag.current = { x: event.clientX, start: view.current.start, moved: false, mode: event.pointerType === "mouse" && !event.shiftKey ? "select" : "pan" };
 		}
 	};
 	const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -560,28 +744,30 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 		if (pinch.current !== undefined && pointers.current.size === 2) {
 			const [a, b] = [...pointers.current.values()];
 			const ratio = pinch.current.distance / (Math.abs(a - b) || 1);
-			const center = ((a + b) / 2 - rect.left) / rect.width;
-			zoom((pinch.current.duration * ratio) / view.current.duration, center);
+			zoom((pinch.current.duration * ratio) / view.current.duration, ((a + b) / 2 - rect.left) / rect.width);
 			return;
 		}
 		const current = drag.current;
 		if (current !== undefined && (current.moved || Math.abs(event.clientX - current.x) > 3)) {
-			if (!current.moved && followRef.current) {
-				setFollow(false);
-				followRef.current = false;
-			}
 			current.moved = true;
-			view.current = { start: current.start - ((event.clientX - current.x) / width.current) * view.current.duration, duration: view.current.duration };
 			showTooltip(undefined, 0, 0);
+			if (current.mode === "pan") {
+				stopFollowing();
+				view.current = clamp({ start: current.start - ((event.clientX - current.x) / width.current) * view.current.duration, duration: view.current.duration });
+			} else {
+				const a = timeAt(current.x - rect.left);
+				const b = timeAt(event.clientX - rect.left);
+				selecting.current = { from: Math.min(a, b), to: Math.max(a, b) };
+			}
 			requestDraw();
 			return;
 		}
 		const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top);
-		if (hit?.item !== hovered.current?.item) {
+		if (hit !== hovered.current) {
 			hovered.current = hit;
 			requestDraw();
 		}
-		event.currentTarget.style.cursor = hit ? "pointer" : "grab";
+		event.currentTarget.style.cursor = hit ? "pointer" : "crosshair";
 		showTooltip(hit, event.clientX, event.clientY);
 	};
 	const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -589,25 +775,40 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 		if (pointers.current.size < 2) pinch.current = undefined;
 		const current = drag.current;
 		drag.current = undefined;
-		if (current === undefined || current.moved) return;
+		if (current === undefined) return;
+		if (current.moved) {
+			if (current.mode === "select" && selecting.current !== undefined) {
+				setSpan(selecting.current);
+				selecting.current = undefined;
+			}
+			return;
+		}
 		const rect = event.currentTarget.getBoundingClientRect();
 		const hit = hitTest(event.clientX - rect.left, event.clientY - rect.top);
-		if (hit === undefined) return;
-		const key = hit.item.kind === "tool" ? hit.item.tool.callerKey : hit.item.request.rowKey;
+		// A click on nothing lets go of a selected span
+		if (hit === undefined) {
+			setSpan(undefined);
+			return;
+		}
+		const key = hit.kind === "tool" ? hit.tool.callerKey : hit.request.rowKey;
 		if (key !== undefined) onSelect(key);
 	};
 
-	const showLast = (ms: number) => {
-		animateTo({ start: Date.now() + ms * GUTTER_FRACTION - ms, duration: ms });
-	};
+	const showLast = (ms: number) => animateTo({ start: Date.now() + ms * GUTTER_FRACTION - ms, duration: ms });
+
+	const table = useMemo(() => {
+		if (span === undefined) return undefined;
+		const now = Date.now();
+		return lanes.map((lane) => breakdown(lane, span, now)).filter((row) => row.calls > 0 || row.tools > 0);
+	}, [span, lanes]);
 
 	return (
-		<div className="relative flex h-full min-h-0 flex-col">
+		<div ref={root} className="relative flex h-full min-h-0 flex-col overflow-hidden">
 			<div className="flex h-10 shrink-0 items-center gap-2 border-b px-4">
 				<span className="inline-flex h-7 items-center rounded-md border p-0.5">
-					{SPANS.map((span) => (
-						<button key={span.label} type="button" onClick={() => showLast(span.ms)} className="h-full rounded-[5px] px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
-							{span.label}
+					{SPANS.map((each) => (
+						<button key={each.label} type="button" onClick={() => showLast(each.ms)} className="h-full rounded-[5px] px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
+							{each.label}
 						</button>
 					))}
 				</span>
@@ -619,23 +820,27 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 				>
 					Follow
 				</button>
-				<span className="ml-auto hidden truncate text-[11.5px] text-muted-foreground md:block">
-					<Key>W</Key> <Key>S</Key> zoom, <Key>A</Key> <Key>D</Key> pan, drag or scroll sideways to pan, pinch or Ctrl+scroll to zoom
+				{loadingOlder && <span className="text-xs text-muted-foreground">Reading older calls…</span>}
+				<span className="ml-auto hidden truncate text-[11.5px] text-muted-foreground lg:block">
+					<Key>W</Key> <Key>S</Key> zoom, <Key>A</Key> <Key>D</Key> pan, drag to measure, Shift-drag to pan
 				</span>
 			</div>
 			<div className="flex shrink-0 border-b">
-				<div className="shrink-0 px-4 py-1.5 text-xs text-muted-foreground" style={{ width: labelWidth }}>
+				<div className="shrink-0 border-r px-4 py-1.5 text-xs text-muted-foreground" style={{ width: labelWidth }}>
 					{lanes.length} chats
 				</div>
 				<canvas ref={axisCanvas} className="block" />
 			</div>
-			<div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+			<div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
 				<div className="flex">
 					<div className="shrink-0 border-r" style={{ width: labelWidth }}>
 						{lanes.map((lane) => (
-							<div key={lane.conversationId} className="flex items-start border-b border-border px-4 pt-[5px] text-[12.5px]" style={{ height: lane.height + 1, paddingLeft: 16 + lane.depth * 14 }}>
-								<ChatDot conversationId={lane.conversationId} />
-								<span className={cn("min-w-0 truncate leading-[16px]", lane.depth > 0 && "text-muted-foreground")}>{lane.title}</span>
+							<div key={lane.conversationId} className="border-b" style={{ height: lane.height + 1, paddingTop: PADDING, paddingLeft: 16 + lane.depth * 14, paddingRight: 12 }}>
+								<div className="flex items-center gap-2" style={{ height: SLICE_HEIGHT }}>
+									{lane.depth > 0 && <span className="-ml-1 shrink-0 text-[11px] text-muted-foreground">↳</span>}
+									<span className={cn("size-1.5 shrink-0 rounded-full", chatColor(lane.conversationId))} />
+									<span className={cn("min-w-0 truncate text-[12.5px]", lane.depth > 0 && "text-muted-foreground")}>{lane.title}</span>
+								</div>
 							</div>
 						))}
 					</div>
@@ -658,7 +863,84 @@ export function Timeline({ rows, tools, dialogs, selectedKey, onSelect, phone }:
 				</div>
 				{lanes.length === 0 && <p className="p-6 text-sm text-muted-foreground">No calls match.</p>}
 			</div>
-			<div ref={tooltip} className="pointer-events-none absolute z-20 hidden max-w-[360px] rounded-md border bg-popover px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] break-words text-popover-foreground shadow-md" />
+			{span !== undefined && table !== undefined && <SpanTable span={span} rows={table} onClose={() => setSpan(undefined)} />}
+			<div ref={tooltip} className="pointer-events-none absolute z-20 hidden max-w-[380px] rounded-md border bg-popover px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] break-words text-popover-foreground shadow-md" />
+		</div>
+	);
+}
+
+/** How each chat spent a selected span, as shares of it */
+function SpanTable({ span, rows, onClose }: { span: Span; rows: Breakdown[]; onClose: () => void }) {
+	const length = span.to - span.from;
+	const from = formatTime(span.from);
+	const to = formatTime(span.to);
+	const calls = rows.reduce((sum, row) => sum + row.calls, 0);
+	const cost = rows.reduce((sum, row) => sum + row.cost, 0);
+	const cell = "px-2 py-1 text-right font-mono tabular-nums";
+	return (
+		<div className="max-h-[42%] shrink-0 overflow-y-auto border-t bg-background">
+			<div className="sticky top-0 flex items-baseline gap-4 bg-background px-4 pt-2.5 pb-1.5 text-xs">
+				<span className="font-medium">{formatDuration(length)} selected</span>
+				<span className="font-mono text-muted-foreground tabular-nums">
+					{from.time} to {to.time}
+				</span>
+				<span className="text-muted-foreground">
+					<span className="font-mono text-foreground tabular-nums">{calls}</span> {calls === 1 ? "call" : "calls"}
+				</span>
+				<span className="font-mono tabular-nums">{formatCost(cost)}</span>
+				<button type="button" onClick={onClose} className="ml-auto text-muted-foreground hover:text-foreground" title="Let go (Esc)">
+					Clear
+				</button>
+			</div>
+			{rows.length === 0 ? (
+				<p className="px-4 pb-3 text-xs text-muted-foreground">Nothing ran in it.</p>
+			) : (
+				<table className="w-full text-[12px]">
+					<thead>
+						<tr className="text-[11px] text-muted-foreground">
+							<th className="px-4 py-1 text-left font-normal">Chat</th>
+							<th className="px-2 py-1 text-left font-normal">Time spent</th>
+							<th className="px-2 py-1 text-right font-normal">First token</th>
+							<th className="px-2 py-1 text-right font-normal">Writing</th>
+							<th className="px-2 py-1 text-right font-normal">Tools</th>
+							<th className="px-2 py-1 text-right font-normal">Idle</th>
+							<th className="px-2 py-1 text-right font-normal">Calls</th>
+							<th className="px-4 py-1 text-right font-normal">Cost</th>
+						</tr>
+					</thead>
+					<tbody>
+						{rows.map((row) => (
+							<tr key={row.lane.conversationId} className="border-t border-border/60">
+								<td className="max-w-[200px] truncate px-4 py-1">
+									<span className={cn("mr-2 inline-block size-1.5 rounded-full align-middle", chatColor(row.lane.conversationId))} />
+									{row.lane.title}
+								</td>
+								<td className="w-[28%] px-2 py-1">
+									<ShareBar row={row} length={length} hex={chatHex(row.lane.conversationId)} />
+								</td>
+								<td className={cell}>{percent(row.waiting, length)}</td>
+								<td className={cell}>{percent(row.writing, length)}</td>
+								<td className={cell}>{percent(row.tools, length)}</td>
+								<td className={cn(cell, "text-muted-foreground")}>{percent(row.idle, length)}</td>
+								<td className={cell}>{row.calls}</td>
+								<td className={cn(cell, "pr-4")}>{formatCost(row.cost)}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			)}
+		</div>
+	);
+}
+
+/** A span's parts in a lane as one bar, in the timeline's own colors: light and solid chat color, grey, then empty */
+function ShareBar({ row, length, hex }: { row: Breakdown; length: number; hex: string }) {
+	const part = (ms: number) => `${(ms / length) * 100}%`;
+	return (
+		<div className="flex h-2 overflow-hidden rounded-full bg-muted">
+			<div style={{ width: part(row.waiting), background: hex, opacity: 0.45 }} />
+			<div style={{ width: part(row.writing), background: hex }} />
+			<div className="bg-zinc-300 dark:bg-zinc-600" style={{ width: part(row.tools) }} />
 		</div>
 	);
 }
