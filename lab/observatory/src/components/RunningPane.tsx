@@ -75,13 +75,18 @@ function WorkingRow({ node, doing, now, depth }: { node: Node; doing: Map<number
 	);
 }
 
-/** Until when an idle chat's cache stays warm; undefined when it is cold or unknown */
+/**
+ * Until when an idle chat's cache stays warm; undefined when it is cold or unknown. Refreshes kept on between runs
+ * (docs/cache.md) make it last past one lifetime: the server says until when (`until`, the idle window's last refresh
+ * plus the lifetime). Without them it is the entry's own expiry, a lifetime after its last read or write.
+ */
 function warmUntil(dialog: Dialog, now: number): number | undefined {
 	const cache = dialog.cache as JsonObject | undefined;
 	const at = cache?.at as number | undefined;
 	const ttl = cache?.ttl as number | undefined;
-	if (at === undefined || ttl === undefined || at + ttl <= now) return undefined;
-	return at + ttl;
+	if (at === undefined || ttl === undefined) return undefined;
+	const until = cache?.warming && typeof cache.until === "number" ? cache.until : at + ttl;
+	return until > now ? until : undefined;
 }
 
 export function RunningPane({ dialogs, doing }: Props) {
@@ -108,15 +113,15 @@ export function RunningPane({ dialogs, doing }: Props) {
 				<>
 					<h2 className="flex items-baseline gap-2 border-b px-4 pb-2 pt-5 text-xs text-muted-foreground">
 						<span className="font-medium text-foreground">Warm cache</span>
-						<span>idle, a reply is cheap until it expires</span>
+						<span>idle, a reply is cheap for the time left</span>
 					</h2>
 					{warm.map((dialog) => {
 						const cache = dialog.cache as JsonObject;
 						return (
 							<div key={dialog.conversation.id} className="flex items-baseline gap-3 border-b border-border/60 px-4 py-1.5">
 								<span className="min-w-0 flex-1 truncate text-[13px]">{name(dialog)}</span>
-								<span className="shrink-0 font-mono text-[12px] tabular-nums">{cache.warming ? "kept warm" : `${formatDuration(warmUntil(dialog, now)! - now)} left`}</span>
-								<span className="w-16 shrink-0 text-right font-mono text-[12px] tabular-nums text-muted-foreground">TTL {formatDuration(cache.ttl as number)}</span>
+								{cache.warming === true && <span className="shrink-0 text-[12px] text-muted-foreground">refreshed</span>}
+								<span className="w-16 shrink-0 text-right font-mono text-[12px] tabular-nums">{formatDuration(warmUntil(dialog, now)! - now)}</span>
 							</div>
 						);
 					})}

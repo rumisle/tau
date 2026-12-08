@@ -223,6 +223,8 @@ type PromptCache = {
   ttl?: number;                       // ms the provider keeps it
   at?: number;                        // epoch ms it was last written or read; it expires at `at + ttl`
   warming?: true;                     // refreshes keep it
+  until?: number;                     // with warming between runs: epoch ms it will expire, the idle window's last
+                                      // refresh plus `ttl` (none while a run works: it lasts as long as the run)
   warms?: number; cost?: number; saved?: number; // refreshes over the conversation's life, their cost, what they saved
   failures?: number;                  // refreshes that failed, when any did
 };
