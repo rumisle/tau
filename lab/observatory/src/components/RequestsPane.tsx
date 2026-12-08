@@ -8,7 +8,7 @@ import type { Dialog } from "tau-client/protocol.ts";
 import { Elapsed } from "@/components/Elapsed";
 import { cn } from "@/lib/utils";
 import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelLabel, modelName, newOf, speedOf } from "@/tau/format";
-import { ChatDot, colorNumbers, doneClass, numberColor } from "@/components/colors";
+import { ChatDot, chatColor, colorNumbers, doneClass, numberColor } from "@/components/colors";
 import type { Layout } from "react-resizable-panels";
 import { RequestDetail, type Dock } from "@/components/RequestDetail";
 import { Timeline } from "@/components/Timeline";
@@ -190,6 +190,56 @@ function WideRow({ request, title, template, selected, onSelect }: { request: Re
 					<div className={cn("sticky left-0 max-w-[100vw] truncate px-4 pb-1.5 font-mono text-[12px]", RED)}>{shortError(request.error!)}</div>
 				</div>
 			)}
+		</div>
+	);
+}
+
+/**
+ * A phone's table: the columns a phone's width holds, one line a call, none of it scrolling sideways; the rest of a call
+ * is a tap away, in its details
+ */
+const PHONE_GRID = "grid grid-cols-[56px_minmax(0,1fr)_38px_34px_38px_46px] items-center gap-x-2";
+
+function PhoneHeader() {
+	return (
+		<div className={cn(PHONE_GRID, "sticky top-0 z-10 border-b bg-background px-4 py-2 text-[11px] text-muted-foreground")}>
+			<span>Time</span>
+			<span>Chat</span>
+			<span className="text-right">Ctx</span>
+			<span className="text-right">Cache</span>
+			<span className="text-right">TTFT</span>
+			<span className="text-right">Cost</span>
+		</div>
+	);
+}
+
+function PhoneRow({ request, title, selected, onSelect }: { request: Request; title: string; selected: boolean; onSelect: () => void }) {
+	const failed = request.error !== undefined && !request.running;
+	const facts = factsOf(request);
+	const hit = cacheHitOf(request);
+	const cell = "text-right font-mono text-[12px] tabular-nums";
+	return (
+		<div data-row={request.rowKey} onClick={onSelect} className={cn("border-b border-border/60 px-4 py-2", failed && "bg-red-500/[0.06]", doneClass(request), selected && "bg-muted")}>
+			<div className={PHONE_GRID}>
+				<span className="font-mono text-[12px] text-muted-foreground tabular-nums">{formatTime(request.at).time}</span>
+				<span className={cn("flex min-w-0 items-center gap-1.5 text-[13px]", failed && RED)}>
+					<span className={cn("size-1.5 shrink-0 rounded-full", chatColor(request.conversationId))} />
+					<span className="truncate">{request.kind === undefined ? title : <span className="text-muted-foreground italic">{modelLabel(request)}</span>}</span>
+				</span>
+				{request.running ? (
+					<span className="col-span-4 truncate text-right font-mono text-[12px]">
+						<Running request={request} />
+					</span>
+				) : (
+					<>
+						<span className={cn(cell, "text-muted-foreground")}>{formatTokens(contextOf(request))}</span>
+						<span className={cn(cell, "text-muted-foreground", facts.miss && AMBER)}>{hit === undefined ? "–" : `${Math.floor(hit * 100)}%`}</span>
+						<span className={cn(cell, "text-muted-foreground", facts.slowStart && AMBER)}>{formatDuration(request.firstTokenMs)}</span>
+						<span className={cell}>{formatCost(request.usage?.cost?.total)}</span>
+					</>
+				)}
+			</div>
+			{failed && <div className={cn("mt-0.5 truncate font-mono text-[11.5px]", RED)}>{shortError(request.error!)}</div>}
 		</div>
 	);
 }
@@ -383,33 +433,37 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 				{view === "list" && <span>every model call, newest first</span>}
 				<Stats requests={requests} />
 			</h2>
-			<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2">
-
+			{/* On a phone: the text and the model on a line, the call filters (the list's only) on the next; nothing scrolls sideways */}
+			<div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2 md:flex-nowrap md:overflow-x-auto">
 				<input
 					value={filter.text}
 					onChange={(event) => change({ text: event.target.value })}
-					placeholder="Filter by chat, model or number"
-					className="h-7 w-56 min-w-40 shrink rounded-md border bg-background px-2.5 text-xs placeholder:text-muted-foreground"
+					placeholder={view === "tools" ? "Filter by chat or command" : "Filter by chat, model or number"}
+					className="h-7 min-w-0 flex-1 rounded-md border bg-background px-2.5 text-xs placeholder:text-muted-foreground md:w-56 md:flex-none"
 				/>
-				<select value={filter.model} onChange={(event) => change({ model: event.target.value })} className="h-7 shrink-0 rounded-md border bg-background px-2 text-xs text-muted-foreground">
-					<option value="">All models</option>
-					{models.map((model) => (
-						<option key={model} value={model}>
-							{model}
-						</option>
-					))}
-				</select>
-				<Chip on={filter.failed} onClick={() => change({ failed: !filter.failed })}>
-					Failed
-				</Chip>
-				<Chip on={filter.miss} onClick={() => change({ miss: !filter.miss })}>
-					Cache miss
-				</Chip>
-				<Chip on={filter.slow} onClick={() => change({ slow: !filter.slow })}>
-					Slow start
-				</Chip>
+				{view !== "tools" && (
+					<select value={filter.model} onChange={(event) => change({ model: event.target.value })} className="h-7 w-32 shrink-0 rounded-md border bg-background px-2 text-xs text-muted-foreground md:w-auto">
+						<option value="">All models</option>
+						{models.map((model) => (
+							<option key={model} value={model}>
+								{model}
+							</option>
+						))}
+					</select>
+				)}
 				{view === "list" && (
-					<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
+					<span className="flex w-full items-center gap-2 md:w-auto md:flex-1">
+						<Chip on={filter.failed} onClick={() => change({ failed: !filter.failed })}>
+							Failed
+						</Chip>
+						<Chip on={filter.miss} onClick={() => change({ miss: !filter.miss })}>
+							Cache miss
+						</Chip>
+						<Chip on={filter.slow} onClick={() => change({ slow: !filter.slow })}>
+							Slow start
+						</Chip>
+						<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
+					</span>
 				)}
 			</div>
 			<ResizablePanelGroup key={dock} orientation={dock === "right" ? "horizontal" : "vertical"} defaultLayout={layouts[dock]} onLayoutChanged={saveLayout} className="min-h-0 flex-1">
@@ -436,20 +490,21 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 			)}
 			{(fixedView ?? "tools") === "tools" && (
 				<div className={cn("absolute inset-0", view !== "tools" && "invisible pointer-events-none")}>
-					<ToolsView tools={tools} dialogs={dialogs} query={filter.text} visible={active && view === "tools"} completeSince={completeSince} hasOlder={hasOlder} loadingOlder={loadingOlder} />
+					<ToolsView tools={tools} dialogs={dialogs} query={filter.text} phone={phone} visible={active && view === "tools"} completeSince={completeSince} hasOlder={hasOlder} loadingOlder={loadingOlder} />
 				</div>
 			)}
 			{(fixedView ?? "list") === "list" && (
 			<div
 				ref={scroller}
-				className={cn("absolute inset-0 min-w-0 overflow-auto", view !== "list" && "invisible pointer-events-none")}
+				className={cn("absolute inset-0 min-w-0", phone ? "overflow-x-hidden overflow-y-auto" : "overflow-auto", view !== "list" && "invisible pointer-events-none")}
 
 				onPointerEnter={(event) => event.pointerType === "mouse" && setHovering(true)}
 				onPointerLeave={() => setHovering(false)}
 				onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 8)}
 			>
+				{phone && <PhoneHeader />}
 				{/* In the scrolling box, so the header is as wide as the rows below it */}
-				<div className="sticky top-0 z-10 min-w-max border-b bg-background">
+				{!phone && <div className="sticky top-0 z-10 min-w-max border-b bg-background">
 					<div className="grid gap-x-3 px-4 text-xs text-muted-foreground" style={{ gridTemplateColumns: template }}>
 						{COLUMNS.map((column) => (
 							<span key={column.id} className={cn("relative py-2 select-none", column.right && "text-right", column.id === "number" && STICKY)}>
@@ -464,7 +519,7 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 						))}
 						<span className="py-2">Chat</span>
 					</div>
-				</div>
+				</div>}
 				{waiting > 0 && (
 					<div className="sticky top-[33px] left-0 z-10 flex h-0 justify-center">
 						<button
@@ -482,7 +537,10 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 				{page.length === 0 ? (
 					<p className="sticky left-0 p-6 text-sm text-muted-foreground">{requests.length === 0 ? "No model calls in the last day." : "No calls match."}</p>
 				) : (
-					page.map(({ request, title }) => (
+					page.map(({ request, title }) =>
+						phone ? (
+							<PhoneRow key={request.rowKey} request={request} title={title} selected={request.rowKey === selectedKey} onSelect={() => setSelectedKey(request.rowKey === selectedKey ? undefined : request.rowKey)} />
+						) : (
 						<WideRow
 							key={request.rowKey}
 							request={request}
@@ -491,7 +549,8 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 							selected={request.rowKey === selectedKey}
 							onSelect={() => setSelectedKey(request.rowKey === selectedKey ? undefined : request.rowKey)}
 						/>
-					))
+						),
+					)
 				)}
 				{(rows.length > shown || hasOlder) && (
 					<div className="sticky left-0 flex w-[min(100%,100vw)] justify-center p-4">

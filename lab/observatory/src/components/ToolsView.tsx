@@ -4,7 +4,7 @@
 // network, a remote machine, a sleep), how often it failed, and how much output it put into the context. A kind opens
 // into its programs; a program, into its runs, slowest, largest or failed first, each a click from the call that asked
 // for it. With nothing opened: the longest runs, the largest outputs, and the failures by exit code.
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { Dialog } from "tau-client/protocol.ts";
 import { chatColor } from "@/components/colors";
@@ -124,9 +124,23 @@ function sortValue(stats: Stats, key: SortKey): number {
 }
 
 const GRID = "grid grid-cols-[minmax(180px,1fr)_56px_72px_minmax(80px,140px)_60px_60px_64px_52px_56px_64px] items-center gap-x-3";
+/** On a phone: the columns its width holds, none scrolling sideways (the rest in a run's call) */
+const PHONE_GRID = "grid grid-cols-[minmax(0,1fr)_34px_62px_36px_36px] items-center gap-x-2";
+const PhoneContext = createContext(false);
 
 function StatCells({ stats, total }: { stats: Stats; total: number }) {
 	const cell = "text-right font-mono text-[12px] tabular-nums";
+	const failing = stats.failed > 0 && stats.failed / stats.calls >= 0.1;
+	if (useContext(PhoneContext)) {
+		return (
+			<>
+				<span className={cell}>{stats.calls}</span>
+				<span className={cell}>{formatDuration(stats.ms)}</span>
+				<span className={cn(cell, "text-muted-foreground")}>{percent(stats.ms, total)}</span>
+				<span className={cn(cell, failing && "text-red-600 dark:text-red-400")}>{stats.failed > 0 ? percent(stats.failed, stats.calls) : ""}</span>
+			</>
+		);
+	}
 	return (
 		<>
 			<span className={cell}>{stats.calls}</span>
@@ -148,6 +162,24 @@ function StatCells({ stats, total }: { stats: Stats; total: number }) {
 }
 
 function Header({ sort, onSort, label }: { sort: SortKey; onSort: (key: SortKey) => void; label: string }) {
+	if (useContext(PhoneContext)) {
+		const columns: { key: SortKey; title: string }[] = [
+			{ key: "calls", title: "Calls" },
+			{ key: "ms", title: "Time" },
+			{ key: "ms", title: "Share" },
+			{ key: "failed", title: "Fail" },
+		];
+		return (
+			<div className={cn(PHONE_GRID, "sticky top-0 z-10 border-b bg-background px-4 py-2 text-[11px] text-muted-foreground")}>
+				<span>{label}</span>
+				{columns.map((column, index) => (
+					<button key={index} type="button" onClick={() => onSort(column.key)} className={cn("text-right", sort === column.key && index !== 2 && "font-medium text-foreground")}>
+						{column.title}
+					</button>
+				))}
+			</div>
+		);
+	}
 	return (
 		<div className={cn(GRID, "sticky top-0 z-10 border-b bg-background px-4 py-2 text-[11px] text-muted-foreground")}>
 			<span>{label}</span>
@@ -202,6 +234,27 @@ function chatName(dialogs: Map<number, Dialog>, id: number): string {
 function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 	const { tool } = run;
 	const { day, time } = formatTime(tool.start);
+	const ending = tool.interrupted ? "cut" : tool.exitCode !== undefined ? `exit ${tool.exitCode}` : tool.failed ? "failed" : "";
+	if (useContext(PhoneContext)) {
+		// Two lines: what it ran and how long; then where, when, and how it ended
+		return (
+			<button type="button" onClick={() => tool.callerKey !== undefined && observatory.focus(tool.callerKey)} className="block w-full rounded px-1 py-1.5 text-left active:bg-background">
+				<span className="flex items-baseline gap-2">
+					<span className="min-w-0 flex-1 truncate font-mono text-[12px]">{tool.preview || tool.name}</span>
+					<span className="shrink-0 font-mono text-[12px] tabular-nums">{tool.end === undefined ? "running" : formatDuration(run.ms)}</span>
+				</span>
+				<span className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
+					<span className={cn("size-1.5 shrink-0 rounded-full", chatColor(tool.conversationId))} />
+					<span className="min-w-0 truncate">{chatName(dialogs, tool.conversationId)}</span>
+					<span className="ml-auto shrink-0 font-mono tabular-nums">
+						{day} {time.slice(0, 5)}
+					</span>
+					{ending && <span className={cn("shrink-0 font-mono", tool.failed && "text-red-600 dark:text-red-400")}>{ending}</span>}
+					<span className="shrink-0 font-mono tabular-nums">{formatTokensOf(tool.outputChars ?? 0)}</span>
+				</span>
+			</button>
+		);
+	}
 	return (
 		<button
 			type="button"
@@ -246,7 +299,7 @@ function Notable({ runs, dialogs }: { runs: Run[]; dialogs: Map<number, Dialog> 
 		return [...byExit].sort((a, b) => b[1].length - a[1].length);
 	}, [runs]);
 	return (
-		<div className="grid gap-x-8 gap-y-6 px-4 py-5 xl:grid-cols-2">
+		<div className="grid grid-cols-1 gap-x-8 gap-y-6 px-4 py-5 xl:grid-cols-2 [&>*]:min-w-0">
 			<section>
 				<h3 className="mb-2 text-xs font-medium text-muted-foreground">Longest runs</h3>
 				{longest.map((run) => (
@@ -279,7 +332,7 @@ function FailureGroup({ label, runs, dialogs }: { label: string; runs: Run[]; di
 		<div className="border-b border-border/60">
 			<button type="button" onClick={() => setOpen(!open)} className="flex w-full items-baseline gap-3 py-1.5 text-left text-[12.5px] hover:bg-muted/40">
 				{open ? <ChevronDown className="size-3.5 self-center text-muted-foreground" /> : <ChevronRight className="size-3.5 self-center text-muted-foreground" />}
-				<span className="w-44 shrink-0 font-mono text-[12px]">{label}</span>
+				<span className="w-28 shrink-0 font-mono text-[12px] md:w-44">{label}</span>
 				<span className="w-10 shrink-0 text-right font-mono tabular-nums">{runs.length}</span>
 				<span className="min-w-0 truncate text-muted-foreground">
 					{[...programs]
@@ -316,6 +369,7 @@ export function ToolsView({
 	tools,
 	dialogs,
 	query,
+	phone,
 	visible,
 	completeSince,
 	hasOlder,
@@ -324,6 +378,7 @@ export function ToolsView({
 	tools: ToolSpan[];
 	dialogs: Map<number, Dialog>;
 	query: string;
+	phone: boolean;
 	visible: boolean;
 	completeSince: number;
 	hasOlder: boolean;
@@ -389,7 +444,8 @@ export function ToolsView({
 		setOpenKinds(next);
 	};
 	return (
-		<div className="h-full min-h-0 overflow-auto">
+		<PhoneContext.Provider value={phone}>
+		<div className={cn("h-full min-h-0", phone ? "overflow-x-hidden overflow-y-auto" : "overflow-auto")}>
 			<div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b px-4 py-3">
 				<span className="inline-flex h-7 items-center rounded-md border p-0.5">
 					{WINDOWS.map((each) => (
@@ -449,14 +505,14 @@ export function ToolsView({
 					})}
 				</div>
 			</div>
-			<div className="min-w-[900px]">
+			<div className={phone ? "" : "min-w-[900px]"}>
 				<Header sort={sort} onSort={setSort} label={groupBy === "kind" ? "Kind, program" : "Chat, kind"} />
 				{rows.map(({ key, stats, parts }) => {
 					const open = openKinds.has(key);
 					const kind = key as ToolKind;
 					return (
 						<div key={key}>
-							<button type="button" onClick={() => toggleKind(key)} className={cn(GRID, "w-full border-b border-border/60 px-4 py-1.5 text-left hover:bg-muted/50")}>
+							<button type="button" onClick={() => toggleKind(key)} className={cn(phone ? PHONE_GRID : GRID, "w-full border-b border-border/60 px-4 py-1.5 text-left hover:bg-muted/50")}>
 								<span className="flex min-w-0 items-center gap-2">
 									{open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
 									{groupBy === "kind" ? (
@@ -480,7 +536,7 @@ export function ToolsView({
 									const partOpen = openProgram === partKey;
 									return (
 										<div key={partKey}>
-											<button type="button" onClick={() => setOpenProgram(partOpen ? undefined : partKey)} className={cn(GRID, "w-full border-b border-border/40 px-4 py-1 text-left hover:bg-muted/50", partOpen && "bg-muted/40")}>
+											<button type="button" onClick={() => setOpenProgram(partOpen ? undefined : partKey)} className={cn(phone ? PHONE_GRID : GRID, "w-full border-b border-border/40 px-4 py-1 text-left hover:bg-muted/50", partOpen && "bg-muted/40")}>
 												<span className="flex min-w-0 items-center gap-2 pl-6">
 													{partOpen ? <ChevronDown className="size-3 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3 shrink-0 text-muted-foreground" />}
 													{groupBy === "chat" && <span className="inline-block size-2 shrink-0 rounded-[2px]" style={{ background: KIND_COLORS[part as ToolKind] }} />}
@@ -499,5 +555,6 @@ export function ToolsView({
 			</div>
 			{runs.length > 0 && openProgram === undefined && <Notable runs={runs} dialogs={dialogs} />}
 		</div>
+		</PhoneContext.Provider>
 	);
 }
