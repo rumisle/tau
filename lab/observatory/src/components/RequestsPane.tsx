@@ -364,7 +364,7 @@ export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasO
 		<div className="flex h-full min-h-0 flex-col">
 			<h2 className="hidden shrink-0 items-center gap-3 border-b px-4 py-1.5 text-xs text-muted-foreground md:flex">
 				<Segmented value={view} options={VIEWS} onChange={changeView} />
-				<span>{view === "list" ? "every model call, newest first" : "every model call in time, a lane per chat"}</span>
+				{view === "list" && <span>every model call, newest first</span>}
 				<Stats requests={requests} />
 			</h2>
 			<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2">
