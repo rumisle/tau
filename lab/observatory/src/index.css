@@ -130,3 +130,16 @@
     @apply font-sans;
     }
 }
+/* A call that just finished: its row starts tinted in its number's color and fades back */
+@keyframes just-done {
+    from {
+        background-color: color-mix(in oklab, var(--done-color, var(--color-sky-500)) 16%, transparent);
+    }
+}
+.just-done {
+    animation: just-done 4s ease-out;
+}
+.done-sky { --done-color: var(--color-sky-500); }
+.done-teal { --done-color: var(--color-teal-500); }
+.done-violet { --done-color: var(--color-violet-500); }
+.done-pink { --done-color: var(--color-pink-500); }

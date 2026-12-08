@@ -30,10 +30,14 @@ export type Request = {
 	error?: string;
 	/** Being answered now: no usage yet. */
 	running?: true;
+	/** What the list knows the row by: a call being answered keeps it when it becomes its answer, so it finishes in place */
+	rowKey: string;
+	/** When it finished while the page watched, for a moment's highlight */
+	doneAt?: number;
 };
 
 /** What a working conversation is doing, from its `pi.live`. */
-export type Doing = { conversationId: number; text: string; since?: number; tools: string[]; retry?: string };
+export type Doing = { conversationId: number; text: string; since?: number; tools: string[]; retry?: string; callStart?: number };
 
 export type Status = "connecting" | "open" | "closed" | "unconfigured";
 
@@ -91,6 +95,7 @@ function requestOf(conversationId: number, entry: Entry): Request | undefined {
 	if (message === undefined) return undefined;
 	return {
 		key: `${conversationId}:${entry.id}`,
+		rowKey: `${conversationId}:${entry.id}`,
 		conversationId,
 		entryId: entry.id,
 		at: (message.timestamp as number | undefined) ?? 0,
@@ -125,7 +130,9 @@ function doingOf(conversationId: number, replica: ConversationReplica, starts: M
 	else if (retry !== undefined) text = "retrying";
 	else if (generation !== undefined) text = generation.message === undefined ? "waiting for the first token" : "answering";
 	else if (run.afterRun !== undefined) text = "finishing";
-	return { conversationId, text, since, tools, retry };
+	// The call's start, as its answer will have it
+	const callStart = (generation?.message as JsonObject | undefined)?.timestamp as number | undefined;
+	return { conversationId, text, since, tools, retry, callStart };
 }
 
 export class Observatory {
@@ -141,6 +148,11 @@ export class Observatory {
 	#config: Config | undefined;
 	/** When runs began whose first entry the replica does not have (a long run), by that entry */
 	readonly #runStarts = new Map<number, number>();
+	/** Whether the first read is done: what comes after it is new, and finishes with a highlight */
+	#started = false;
+	#runSeq = 0;
+	/** The row of a call that stopped being answered before its answer came, by conversation */
+	readonly #pendingRows = new Map<number, string>();
 	#retry: ReturnType<typeof setTimeout> | undefined;
 
 	subscribe = (listener: () => void) => {
@@ -243,18 +255,41 @@ export class Observatory {
 		if (now !== undefined && (now.text === "answering" || now.text === "waiting for the first token" || now.text === "retrying")) {
 			const dialog = this.#snapshot.dialogs.get(id);
 			const model = dialog?.agent.model;
-			this.#requests.set(runningKey, { key: runningKey, conversationId: id, at: this.#requests.get(runningKey)?.at ?? Date.now(), model: model?.modelId, running: true, ...(now.retry === undefined ? {} : { error: now.retry }) });
+			const before = this.#requests.get(runningKey);
+			// A new call: a row of its own, and an earlier call's answer that never came is not waited for
+			if (before === undefined) this.#pendingRows.delete(id);
+			const rowKey = before?.rowKey ?? `${id}:run:${++this.#runSeq}`;
+			const at = now.callStart ?? before?.at ?? Date.now();
+			this.#requests.set(runningKey, { key: runningKey, rowKey, conversationId: id, at, model: model?.modelId, running: true, ...(now.retry === undefined ? {} : { error: now.retry }) });
 		} else {
+			const before = this.#requests.get(runningKey);
+			if (before !== undefined) this.#pendingRows.set(id, before.rowKey);
 			this.#requests.delete(runningKey);
 		}
 		// New answers it streamed to completion come as entries of the replica too
-		if (replica !== undefined) for (const entry of replica.entries.values()) this.#addEntry(id, entry);
+		if (replica !== undefined) for (const entry of replica.entries.values()) this.#addEntry(id, entry, this.#started);
 		this.#set({ doing, requests: this.#sortedRequests() });
 	}
 
-	#addEntry(conversationId: number, entry: Entry) {
+	/** `live`: an answer that just came, which takes the row of its call being answered and finishes with a highlight */
+	#addEntry(conversationId: number, entry: Entry, live = false) {
 		const request = requestOf(conversationId, entry);
-		if (request !== undefined && !this.#requests.has(request.key)) this.#requests.set(request.key, request);
+		if (request !== undefined && !this.#requests.has(request.key)) {
+			if (live) {
+				request.doneAt = Date.now();
+				const runningKey = `${conversationId}:running`;
+				const running = this.#requests.get(runningKey);
+				// Its call still shows as being answered (the answer came first): this is that call
+				if (running !== undefined && Math.abs(running.at - request.at) < 3000) {
+					request.rowKey = running.rowKey;
+					this.#requests.delete(runningKey);
+				} else if (this.#pendingRows.has(conversationId)) {
+					request.rowKey = this.#pendingRows.get(conversationId)!;
+					this.#pendingRows.delete(conversationId);
+				}
+			}
+			this.#requests.set(request.key, request);
+		}
 		this.#readUpTo.set(conversationId, Math.max(this.#readUpTo.get(conversationId) ?? 0, entry.id));
 	}
 
@@ -272,6 +307,7 @@ export class Observatory {
 			.sort((a, b) => (b.last?.timestamp ?? 0) - (a.last?.timestamp ?? 0))
 			.slice(0, START_CONVERSATIONS);
 		await Promise.all(recent.map((dialog) => this.#readNew(dialog.conversation.id)));
+		this.#started = true;
 	}
 
 	/**
@@ -315,7 +351,7 @@ export class Observatory {
 		this.#readUpTo.set(conversationId, after ?? 0);
 		try {
 			const result = await client.request<HistoryResult>("conversation.history", { conversationId, limit: HISTORY_LIMIT, ...(after ? { after } : {}) });
-			for (const entry of result.entries) this.#addEntry(conversationId, entry);
+			for (const entry of result.entries) this.#addEntry(conversationId, entry, this.#started && after !== undefined);
 			// The first read of it: where an older page would start
 			const first = result.entries[0]?.id;
 			if (!after && result.hasOlder && first !== undefined) this.#olderFrom.set(conversationId, first);
