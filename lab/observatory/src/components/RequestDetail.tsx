@@ -208,7 +208,7 @@ function Tokens({ request }: { request: Request }) {
 				))}
 				{reasoning ? (
 					<tr className="text-muted-foreground">
-						<td className="py-[3px] pl-3 text-[12px]">of it thinking</td>
+						<td className="py-[3px] pl-3 text-[12px]">incl. thinking</td>
 						<td className={cell}>{reasoning.toLocaleString("en-US")}</td>
 						<td />
 						<td />
