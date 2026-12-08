@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState, type PointerEvent as ReactPointerEvent,
 import type { Dialog } from "tau-client/protocol.ts";
 import { Elapsed } from "@/components/Elapsed";
 import { cn } from "@/lib/utils";
-import { contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelName, newOf, speedOf } from "@/tau/format";
+import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTokens, missOf, modelName, newOf, speedOf } from "@/tau/format";
 import { observatory, type Request } from "@/tau/store";
 
 type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean };
@@ -36,6 +36,16 @@ type Column = { id: string; title: string; width: number; right?: boolean; cell:
 /** The columns after the number, time and model, which a call being answered covers with what it does */
 const NUMBERS: Column[] = [
 	{ id: "context", title: "Context", width: 64, right: true, cell: (request) => <span className="text-muted-foreground">{formatTokens(contextOf(request))}</span> },
+	{
+		id: "cache",
+		title: "Cache",
+		width: 52,
+		right: true,
+		cell: (request, { miss }) => {
+			const hit = cacheHitOf(request);
+			return <span className={cn("text-muted-foreground", miss && AMBER)}>{hit === undefined ? "–" : `${Math.floor(hit * 100)}%`}</span>;
+		},
+	},
 	{ id: "new", title: "New", width: 56, right: true, cell: (request, { miss }) => <span className={cn("text-muted-foreground", miss && AMBER)}>{formatTokens(newOf(request))}</span> },
 	{ id: "output", title: "Output", width: 56, right: true, cell: (request) => <span className="text-muted-foreground">{formatTokens(request.usage?.output)}</span> },
 	{ id: "ttft", title: "TTFT", width: 56, right: true, cell: (request, { slowStart }) => <span className={cn("text-muted-foreground", slowStart && AMBER)}>{formatDuration(request.firstTokenMs)}</span> },
@@ -49,7 +59,7 @@ const LEADING: Column[] = [
 ];
 const COLUMNS = [...LEADING, ...NUMBERS];
 const MIN_WIDTH = 36;
-const WIDTHS_KEY = "observatory.requestColumns.v3";
+const WIDTHS_KEY = "observatory.requestColumns.v4";
 
 function useColumnWidths() {
 	const [widths, setWidths] = useState<Record<string, number>>(() => {
@@ -82,6 +92,30 @@ function useColumnWidths() {
 	return { template, startResize };
 }
 
+/**
+ * Quiet colors for the numbers, so a call can be followed by eye as new ones push it down: muted cool hues that read on
+ * white and on black alike, none of the warm ones that mean a warning (amber) or a failure (red)
+ */
+const NUMBER_COLORS = [
+	"text-sky-700/80 dark:text-sky-300/80",
+	"text-violet-700/80 dark:text-violet-300/80",
+	"text-teal-700/80 dark:text-teal-300/80",
+	"text-indigo-700/80 dark:text-indigo-300/80",
+	"text-emerald-700/80 dark:text-emerald-300/80",
+	"text-fuchsia-700/80 dark:text-fuchsia-300/80",
+	"text-cyan-700/80 dark:text-cyan-300/80",
+	"text-purple-700/80 dark:text-purple-300/80",
+];
+
+/** A number's color: a well-mixed hash of it (an integer finalizer), so IDs a few apart land far apart */
+function numberColor(id: number): string {
+	let x = id >>> 0;
+	x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+	x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+	x = (x ^ (x >>> 16)) >>> 0;
+	return NUMBER_COLORS[x % NUMBER_COLORS.length];
+}
+
 function Number({ request, serverPrefix }: { request: Request; serverPrefix?: string }) {
 	const [copied, setCopied] = useState(false);
 	if (request.entryId === undefined) return <span className="text-muted-foreground">…</span>;
@@ -90,7 +124,7 @@ function Number({ request, serverPrefix }: { request: Request; serverPrefix?: st
 		<button
 			type="button"
 			title={link ? `Copy ${link}` : undefined}
-			className="text-left text-muted-foreground hover:text-foreground"
+			className={cn("text-left hover:underline", copied ? "text-muted-foreground" : numberColor(request.entryId))}
 			onClick={() => {
 				if (link === undefined) return;
 				void navigator.clipboard.writeText(link);
@@ -121,7 +155,7 @@ function WideRow({ request, title, template, serverPrefix }: { request: Request;
 				</span>
 				<span className="truncate">{modelName(request.model)}</span>
 				{request.running ? (
-					<span className="col-span-6 truncate">
+					<span className="col-span-7 truncate">
 						<Running request={request} />
 					</span>
 				) : (
