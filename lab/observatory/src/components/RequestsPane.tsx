@@ -12,10 +12,13 @@ import { ChatDot, colorNumbers, doneClass, numberColor } from "@/components/colo
 import type { Layout } from "react-resizable-panels";
 import { RequestDetail, type Dock } from "@/components/RequestDetail";
 import { Timeline } from "@/components/Timeline";
+import { ToolsView } from "@/components/ToolsView";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { observatory, type Report, type Request, type ToolSpan } from "@/tau/store";
 
-type Props = { completeSince: number; tools: ToolSpan[]; reports: Report[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: "list" | "timeline"; active?: boolean; focus?: { rowKey: string; at: number } };
+export type View = "list" | "timeline" | "tools";
+
+type Props = { completeSince: number; tools: ToolSpan[]; reports: Report[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean; view?: View; active?: boolean; focus?: { rowKey: string; at: number } };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -252,9 +255,10 @@ function useHold(all: Request[]) {
 
 const DOCK_KEY = "observatory.detailDock";
 const VIEW_KEY = "observatory.requestsView";
-const VIEWS: { value: "list" | "timeline"; label: string }[] = [
+const VIEWS: { value: View; label: string }[] = [
 	{ value: "list", label: "Requests" },
 	{ value: "timeline", label: "Timeline" },
+	{ value: "tools", label: "Tools" },
 ];
 
 /** A choice of a few, as one control of buttons side by side */
@@ -321,10 +325,13 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 	);
 	const page = rows.slice(0, shown);
 	const { dock, changeDock, layouts, saveLayout } = useDock();
-	const [chosenView, setView] = useState<"list" | "timeline">(() => (localStorage.getItem(VIEW_KEY) === "timeline" ? "timeline" : "list"));
+	const [chosenView, setView] = useState<View>(() => {
+		const kept = localStorage.getItem(VIEW_KEY);
+		return kept === "timeline" || kept === "tools" ? kept : "list";
+	});
 	// A phone's tabs choose it; on a wide screen, the switch in the header
 	const view = fixedView ?? chosenView;
-	const changeView = (next: "list" | "timeline") => {
+	const changeView = (next: View) => {
 		localStorage.setItem(VIEW_KEY, next);
 		setView(next);
 	};
@@ -425,6 +432,11 @@ export function RequestsPane({ completeSince, tools, reports, requests: all, dia
 						onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)}
 						visible={active && view === "timeline"}
 					/>
+				</div>
+			)}
+			{(fixedView ?? "tools") === "tools" && (
+				<div className={cn("absolute inset-0", view !== "tools" && "invisible pointer-events-none")}>
+					<ToolsView tools={tools} dialogs={dialogs} query={filter.text} visible={active && view === "tools"} completeSince={completeSince} hasOlder={hasOlder} loadingOlder={loadingOlder} />
 				</div>
 			)}
 			{(fixedView ?? "list") === "list" && (

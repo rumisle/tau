@@ -2,7 +2,7 @@
 // resizable; on a phone, one at a time under tabs, the requests' timeline a tab of its own. A new pane is a new component
 // added to both.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { RequestsPane } from "@/components/RequestsPane";
+import { RequestsPane, type View } from "@/components/RequestsPane";
 import { RunningPane } from "@/components/RunningPane";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
@@ -80,7 +80,7 @@ function Connect() {
 	);
 }
 
-function requestsPane(snapshot: Snapshot, phone: boolean, view?: "list" | "timeline", active?: boolean) {
+function requestsPane(snapshot: Snapshot, phone: boolean, view?: View, active?: boolean) {
 	return (
 		<RequestsPane
 			key={view}
@@ -110,6 +110,7 @@ const PHONE_TABS = [
 	PANES[0],
 	{ id: "requests", title: "Requests", render: (snapshot: Snapshot, _phone: boolean, active?: boolean) => requestsPane(snapshot, true, "list", active) },
 	{ id: "timeline", title: "Timeline", render: (snapshot: Snapshot, _phone: boolean, active?: boolean) => requestsPane(snapshot, true, "timeline", active) },
+	{ id: "tools", title: "Tools", render: (snapshot: Snapshot, _phone: boolean, active?: boolean) => requestsPane(snapshot, true, "tools", active) },
 ];
 
 export default function App() {

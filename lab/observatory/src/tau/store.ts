@@ -15,6 +15,8 @@ const START_SPAN_MS = 24 * 3600_000;
 /** How often the requests that are no answers are asked for: they come as no event */
 const BACKGROUND_POLL_MS = 5000;
 const HISTORY_LIMIT = 60;
+/** Reading further back (the timeline, the tools' window): larger pages, so a busy chat's day takes a few */
+const OLDER_LIMIT = 300;
 const MAX_REQUESTS = 5000;
 
 /** A tool's run: from a result's end less its duration, or, while it runs, from the end of the call that asked for it */
@@ -34,12 +36,27 @@ export type ToolSpan = {
 	callerKey?: string;
 	/** A `subagent` call's: the subagent it started or wrote to */
 	target?: { conversationId: number; action: string };
+	/** A command's whole text, heredoc bodies left out, at most a few thousand characters (src/tau/toolkinds.ts) */
+	command?: string;
+	/** What the result says: the CPU time a command took, its exit code, and the output's length in characters */
+	cpuMs?: number;
+	exitCode?: number;
+	outputChars?: number;
+	/** Cut off by the server restarting, or stopped */
+	interrupted?: boolean;
 };
 
 /** A subagent's answer coming back to its leader, as the leader's message (`<subagent … conversation="N">`) */
 export type Report = { key: string; conversationId: number; from: number; at: number; failed: boolean };
 
-type Caller = { key: string; at: number; end?: number; preview: string };
+type Caller = { key: string; at: number; end?: number; preview: string; command?: string };
+
+/** A command without its heredocs' bodies (the files it writes), kept short */
+function commandOf(args: JsonObject | undefined): string | undefined {
+	const command = args?.command;
+	if (typeof command !== "string") return undefined;
+	return command.replace(/<<-?\s*['"]?(\w+)['"]?([^\n]*)\n[\s\S]*?\n\1\b/g, "<<$1$2").slice(0, 4000);
+}
 
 /** A `subagent` tool result's subagent: from its details, `{ name, conversationId, action }` */
 function subagentTarget(message: JsonObject): { target?: ToolSpan["target"] } {
@@ -486,7 +503,13 @@ export class Observatory {
 			const duration = message.durationMs as number | undefined;
 			for (const part of (message.content as JsonObject[] | undefined) ?? []) {
 				if (part.type !== "toolCall") continue;
-				this.#callers.set(part.id as string, { key: `${conversationId}:${entry.id}`, at: at ?? 0, end: at === undefined || duration === undefined ? undefined : at + duration, preview: callPreview(part.arguments as JsonObject | undefined) });
+				this.#callers.set(part.id as string, {
+					key: `${conversationId}:${entry.id}`,
+					at: at ?? 0,
+					end: at === undefined || duration === undefined ? undefined : at + duration,
+					preview: callPreview(part.arguments as JsonObject | undefined),
+					command: commandOf(part.arguments as JsonObject | undefined),
+				});
 			}
 		} else if (entry.kind === "pi.user") {
 			const text = typeof message.content === "string" ? message.content : (((message.content as JsonObject[] | undefined) ?? []).find((part) => part.type === "text")?.text as string | undefined);
@@ -502,6 +525,13 @@ export class Observatory {
 			const duration = message.durationMs as number | undefined;
 			if (end === undefined) return;
 			const caller = this.#callers.get(message.toolCallId as string);
+			const text = ((message.content as JsonObject[] | undefined) ?? [])
+				.filter((part) => part.type === "text")
+				.map((part) => part.text as string)
+				.join("\n");
+			const tail = text.slice(-400);
+			const exit = tail.match(/exited with code (\d+)/);
+			const cpuMs = (message.details as JsonObject | undefined)?.cpuMs;
 			this.#tools.set(key, {
 				key,
 				conversationId,
@@ -513,6 +543,11 @@ export class Observatory {
 				preview: caller?.preview ?? "",
 				callerKey: caller?.key,
 				...subagentTarget(message),
+				...(caller?.command === undefined ? {} : { command: caller.command }),
+				...(typeof cpuMs === "number" ? { cpuMs } : {}),
+				...(exit === null ? {} : { exitCode: Number(exit[1]) }),
+				outputChars: text.length,
+				...(/was interrupted|tau server restarted|\baborted\b/i.test(tail) ? { interrupted: true } : {}),
 			});
 		}
 	}
@@ -571,7 +606,7 @@ export class Observatory {
 			...unread.map((dialog) => this.#readNew(dialog.conversation.id)),
 			...older.map(async ([conversationId, before]) => {
 				try {
-					const result = await client.request<HistoryResult>("conversation.history", { conversationId, before, limit: HISTORY_LIMIT });
+					const result = await client.request<HistoryResult>("conversation.history", { conversationId, before, limit: OLDER_LIMIT });
 					for (const entry of result.entries) {
 						this.#addTools(conversationId, entry);
 						const request = requestOf(conversationId, entry);
