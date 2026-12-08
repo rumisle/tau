@@ -4,7 +4,9 @@
 # Usage: scripts/observatory/build.sh [out dir]
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-out="$(realpath -m "${1:-$root/lab/observatory/dist}")"
+# Absolute, made first: macOS's realpath has no -m
+mkdir -p "${1:-$root/lab/observatory/dist}"
+out="$(cd "${1:-$root/lab/observatory/dist}" && pwd)"
 cd "$root/lab/observatory"
 bun install --frozen-lockfile --silent
 node_modules/.bin/vite build --base /observatory/ --outDir "$out" --emptyOutDir --logLevel error
