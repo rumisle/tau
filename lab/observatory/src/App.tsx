@@ -78,7 +78,7 @@ const PANES = [
 		id: "requests",
 		title: "Requests",
 		render: (snapshot: Snapshot, phone: boolean) => (
-			<RequestsPane requests={snapshot.requests} dialogs={snapshot.dialogs} serverPrefix={snapshot.serverPrefix} hasOlder={snapshot.hasOlder} loadingOlder={snapshot.loadingOlder} phone={phone} />
+			<RequestsPane tools={snapshot.tools} requests={snapshot.requests} dialogs={snapshot.dialogs} serverPrefix={snapshot.serverPrefix} hasOlder={snapshot.hasOlder} loadingOlder={snapshot.loadingOlder} phone={phone} />
 		),
 	},
 ];

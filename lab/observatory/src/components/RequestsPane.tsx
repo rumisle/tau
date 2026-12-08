@@ -11,11 +11,11 @@ import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTo
 import { ChatDot, colorNumbers, doneClass, numberColor } from "@/components/colors";
 import type { Layout } from "react-resizable-panels";
 import { RequestDetail, type Dock } from "@/components/RequestDetail";
-import { SPANS, Timeline } from "@/components/Timeline";
+import { Timeline } from "@/components/Timeline";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { observatory, type Request } from "@/tau/store";
+import { observatory, type Request, type ToolSpan } from "@/tau/store";
 
-type Props = { requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
+type Props = { tools: ToolSpan[]; requests: Request[]; dialogs: Map<number, Dialog>; serverPrefix?: string; hasOlder: boolean; loadingOlder: boolean; phone: boolean };
 
 const AMBER = "text-amber-600 dark:text-amber-400";
 const BLUE = "text-blue-600 dark:text-blue-400";
@@ -252,7 +252,6 @@ function useHold(all: Request[]) {
 
 const DOCK_KEY = "observatory.detailDock";
 const VIEW_KEY = "observatory.requestsView";
-const SPAN_KEY = "observatory.timelineSpan";
 const VIEWS: { value: "list" | "timeline"; label: string }[] = [
 	{ value: "list", label: "Requests" },
 	{ value: "timeline", label: "Timeline" },
@@ -304,7 +303,7 @@ function useDock() {
 	return { dock, changeDock, layouts, saveLayout };
 }
 
-export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone }: Props) {
+export function RequestsPane({ tools, requests: all, dialogs, serverPrefix, hasOlder, loadingOlder, phone }: Props) {
 	const { template, startResize } = useColumnWidths(phone);
 	const scroller = useRef<HTMLDivElement>(null);
 	const { shown: requests, waiting, setHovering, setScrolled, release } = useHold(all);
@@ -326,11 +325,6 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 	const changeView = (next: "list" | "timeline") => {
 		localStorage.setItem(VIEW_KEY, next);
 		setView(next);
-	};
-	const [span, setSpan] = useState(() => SPANS.find((each) => String(each.ms) === localStorage.getItem(SPAN_KEY))?.ms ?? SPANS[1].ms);
-	const changeSpan = (next: number) => {
-		localStorage.setItem(SPAN_KEY, String(next));
-		setSpan(next);
 	};
 	// The timeline shows every call as it comes: it holds nothing back while looked at, its bars do not move under the eye
 	const allRows = useMemo(
@@ -398,19 +392,15 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 				<Chip on={filter.slow} onClick={() => change({ slow: !filter.slow })}>
 					Slow start
 				</Chip>
-				{view === "list" ? (
+				{view === "list" && (
 					<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
-				) : (
-					<span className="ml-auto shrink-0 pl-2">
-						<Segmented value={span} options={SPANS.map((each) => ({ value: each.ms, label: each.label }))} onChange={changeSpan} />
-					</span>
 				)}
 			</div>
 			<ResizablePanelGroup key={dock} orientation={dock === "right" ? "horizontal" : "vertical"} defaultLayout={layouts[dock]} onLayoutChanged={saveLayout} className="min-h-0 flex-1">
 			<ResizablePanel id="list" minSize="25%">
 			{view === "timeline" ? (
 				<div className="flex h-full min-h-0 flex-col">
-					<Timeline rows={allRows} dialogs={dialogs} span={span} phone={phone} selectedKey={selectedKey} onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)} />
+					<Timeline rows={allRows} tools={tools} dialogs={dialogs} phone={phone} selectedKey={selectedKey} onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)} />
 				</div>
 			) : (
 			<div

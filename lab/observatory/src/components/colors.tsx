@@ -72,3 +72,10 @@ export function numberColor(entryId: number | undefined): string {
 	return NUMBER_COLORS[entryId === undefined ? 0 : (numberColors.get(entryId) ?? 0)];
 }
 
+
+/** The chats' colors as the canvas takes them: the dots' Tailwind colors (sky-500, fuchsia-500, ...) */
+const CHAT_HEX = ["#0ea5e9", "#d946ef", "#6366f1", "#06b6d4", "#ec4899", "#8b5cf6", "#60a5fa", "#c084fc"];
+
+export function chatHex(conversationId: number): string {
+	return CHAT_HEX[chatIndex(conversationId)];
+}

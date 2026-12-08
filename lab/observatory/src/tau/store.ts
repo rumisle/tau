@@ -16,6 +16,36 @@ const BACKGROUND_POLL_MS = 5000;
 const HISTORY_LIMIT = 60;
 const MAX_REQUESTS = 5000;
 
+/** A tool's run: from a result's end less its duration, or, while it runs, from the end of the call that asked for it */
+export type ToolSpan = {
+	key: string;
+	conversationId: number;
+	/** The result's entry; none while it runs */
+	entryId?: number;
+	name: string;
+	start: number;
+	/** None while it runs */
+	end?: number;
+	failed: boolean;
+	/** What it was asked, on one line */
+	preview: string;
+	/** The row of the call that asked for it */
+	callerKey?: string;
+};
+
+type Caller = { key: string; at: number; end?: number; preview: string };
+
+/** A tool call on one line: its command or code, or its arguments as `key value` pairs */
+export function callPreview(args: JsonObject | undefined): string {
+	const all = args ?? {};
+	if (typeof all.command === "string") return all.command.split("\n")[0].slice(0, 200);
+	if (typeof all.code === "string") return (all.code.split("\n").find((line) => line.trim() && !line.startsWith("//")) ?? "").slice(0, 200);
+	return Object.entries(all)
+		.map(([key, value]) => `${key} ${typeof value === "string" ? value.split("\n")[0] : JSON.stringify(value)}`)
+		.join("   ")
+		.slice(0, 200);
+}
+
 export type BackgroundKind = "cache-warming" | "compaction";
 type BackgroundCall = { kind: BackgroundKind; conversationId: number; time: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 
@@ -72,6 +102,8 @@ export type Snapshot = {
 	dialogs: Map<number, Dialog>;
 	doing: Map<number, Doing>;
 	requests: Request[];
+	/** Tools run, oldest first, and those running now */
+	tools: ToolSpan[];
 };
 
 type Config = { server: string; token: string };
@@ -155,7 +187,7 @@ function doingOf(conversationId: number, replica: ConversationReplica, starts: M
 }
 
 export class Observatory {
-	#snapshot: Snapshot = { status: "unconfigured", dialogs: new Map(), doing: new Map(), requests: [], hasOlder: true, loadingOlder: false };
+	#snapshot: Snapshot = { status: "unconfigured", dialogs: new Map(), doing: new Map(), requests: [], tools: [], hasOlder: true, loadingOlder: false };
 	readonly #listeners = new Set<() => void>();
 	#client: TauClient | undefined;
 	readonly #replicas = new Map<number, ConversationReplica>();
@@ -170,6 +202,13 @@ export class Observatory {
 	/** Whether the first read is done: what comes after it is new, and finishes with a highlight */
 	#started = false;
 	#runSeq = 0;
+	/** Tools run, by key, and those running now, by conversation */
+	readonly #tools = new Map<string, ToolSpan>();
+	readonly #liveTools = new Map<number, ToolSpan[]>();
+	/** The calls that asked for tools, by the tool call's ID */
+	readonly #callers = new Map<string, Caller>();
+	/** When a running tool was first seen, by its call ID: its start when its call's end is not known */
+	readonly #toolSeen = new Map<string, number>();
 	/** The row of a call that stopped being answered before its answer came, by conversation */
 	readonly #pendingRows = new Map<number, string>();
 	#retry: ReturnType<typeof setTimeout> | undefined;
@@ -250,7 +289,7 @@ export class Observatory {
 				this.#backgroundNewest = Math.max(this.#backgroundNewest, call.time);
 				this.#backgroundOldest = Math.min(this.#backgroundOldest, call.time);
 			}
-			if (calls.length > 0) this.#set({ requests: this.#sortedRequests() });
+			if (calls.length > 0) this.#set({ ...this.#lists() });
 		} catch {
 			clearInterval(this.#backgroundPoll);
 		}
@@ -330,11 +369,13 @@ export class Observatory {
 		}
 		// New answers it streamed to completion come as entries of the replica too
 		if (replica !== undefined) for (const entry of replica.entries.values()) this.#addEntry(id, entry, this.#started);
-		this.#set({ doing, requests: this.#sortedRequests() });
+		this.#updateLiveTools(id, now === undefined ? undefined : replica);
+		this.#set({ doing, ...this.#lists() });
 	}
 
 	/** `live`: an answer that just came, which takes the row of its call being answered and finishes with a highlight */
 	#addEntry(conversationId: number, entry: Entry, live = false) {
+		this.#addTools(conversationId, entry);
 		const request = requestOf(conversationId, entry);
 		if (request !== undefined && !this.#requests.has(request.key)) {
 			if (live) {
@@ -353,6 +394,70 @@ export class Observatory {
 			this.#requests.set(request.key, request);
 		}
 		this.#readUpTo.set(conversationId, Math.max(this.#readUpTo.get(conversationId) ?? 0, entry.id));
+	}
+
+	/** The requests, newest first, and the tools, oldest first, with what asked for each */
+	#lists(): { requests: Request[]; tools: ToolSpan[] } {
+		const requests = this.#sortedRequests();
+		const tools: ToolSpan[] = [];
+		for (const tool of this.#tools.values()) tools.push(tool);
+		for (const running of this.#liveTools.values()) tools.push(...running);
+		tools.sort((a, b) => a.start - b.start);
+		// As many as the requests kept: the oldest go
+		if (this.#tools.size > MAX_REQUESTS * 2) for (const tool of tools.slice(0, this.#tools.size - MAX_REQUESTS * 2)) this.#tools.delete(tool.key);
+		return { requests, tools };
+	}
+
+	/** A tool call's caller noted, and a tool result kept as the run it was */
+	#addTools(conversationId: number, entry: Entry) {
+		const message = (entry.model as JsonObject[] | undefined)?.[0];
+		if (message === undefined) return;
+		if (entry.kind === "pi.assistant") {
+			const at = message.timestamp as number | undefined;
+			const duration = message.durationMs as number | undefined;
+			for (const part of (message.content as JsonObject[] | undefined) ?? []) {
+				if (part.type !== "toolCall") continue;
+				this.#callers.set(part.id as string, { key: `${conversationId}:${entry.id}`, at: at ?? 0, end: at === undefined || duration === undefined ? undefined : at + duration, preview: callPreview(part.arguments as JsonObject | undefined) });
+			}
+		} else if (entry.kind === "pi.tool-result") {
+			const key = `${conversationId}:${entry.id}`;
+			if (this.#tools.has(key)) return;
+			const end = message.timestamp as number | undefined;
+			const duration = message.durationMs as number | undefined;
+			if (end === undefined) return;
+			const caller = this.#callers.get(message.toolCallId as string);
+			this.#tools.set(key, {
+				key,
+				conversationId,
+				entryId: entry.id,
+				name: (message.toolName as string) ?? "tool",
+				start: end - (duration ?? 0),
+				end,
+				failed: message.isError === true,
+				preview: caller?.preview ?? "",
+				callerKey: caller?.key,
+			});
+		}
+	}
+
+	/** The tools a working conversation runs now, from its `pi.live` */
+	#updateLiveTools(conversationId: number, replica: ConversationReplica | undefined) {
+		const slots = (((replica?.docs["pi.live"] as JsonObject | undefined)?.tools as JsonObject[] | undefined) ?? []).filter(
+			(slot) => slot.status === "running" || slot.status === "sleeping" || slot.status === "waiting",
+		);
+		if (slots.length === 0) {
+			this.#liveTools.delete(conversationId);
+			return;
+		}
+		this.#liveTools.set(
+			conversationId,
+			slots.map((slot) => {
+				const callId = slot.callId as string;
+				const caller = this.#callers.get(callId);
+				const seen = this.#toolSeen.get(callId) ?? this.#toolSeen.set(callId, Date.now()).get(callId)!;
+				return { key: `live:${callId}`, conversationId, name: (slot.name as string) ?? "tool", start: caller?.end ?? seen, failed: false, preview: caller?.preview ?? "", callerKey: caller?.key };
+			}),
+		);
 	}
 
 	#sortedRequests(): Request[] {
@@ -391,6 +496,7 @@ export class Observatory {
 				try {
 					const result = await client.request<HistoryResult>("conversation.history", { conversationId, before, limit: HISTORY_LIMIT });
 					for (const entry of result.entries) {
+						this.#addTools(conversationId, entry);
 						const request = requestOf(conversationId, entry);
 						if (request !== undefined) this.#requests.set(request.key, request);
 					}
@@ -406,7 +512,7 @@ export class Observatory {
 		const oldest = Math.min(...[...this.#requests.values()].filter((request) => request.kind === undefined).map((request) => request.at));
 		if (Number.isFinite(oldest) && oldest < this.#backgroundOldest) await this.#readBackground({ since: oldest - 1, before: this.#backgroundOldest }, false);
 		const hasOlder = this.#olderFrom.size > 0 || [...this.#snapshot.dialogs.values()].some((dialog) => !this.#readUpTo.has(dialog.conversation.id) && dialog.last !== undefined);
-		this.#set({ requests: this.#sortedRequests(), loadingOlder: false, hasOlder });
+		this.#set({ ...this.#lists(), loadingOlder: false, hasOlder });
 	}
 
 	async #readNew(conversationId: number) {
@@ -420,7 +526,7 @@ export class Observatory {
 			// The first read of it: where an older page would start
 			const first = result.entries[0]?.id;
 			if (!after && result.hasOlder && first !== undefined) this.#olderFrom.set(conversationId, first);
-			this.#set({ requests: this.#sortedRequests() });
+			this.#set({ ...this.#lists() });
 		} catch {
 			// A conversation that cannot be read is left out
 		}
@@ -429,3 +535,4 @@ export class Observatory {
 
 export const observatory = new Observatory();
 
+if (import.meta.env.DEV) (window as unknown as { observatory: Observatory }).observatory = observatory;
