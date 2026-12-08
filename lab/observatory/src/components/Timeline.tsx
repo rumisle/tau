@@ -51,7 +51,7 @@ type Item =
 	| { kind: "call"; request: Request; depth: number; label: string }
 	| { kind: "tool"; tool: ToolSpan; depth: number }
 	| { kind: "instant"; request: Request };
-type Lane = { conversationId: number; title: string; depth: number; rows: number; hasInstants: boolean; items: Item[]; top: number; height: number };
+type Lane = { conversationId: number; title: string; depth: number; rows: number; hasInstants: boolean; items: Item[]; top: number; height: number; parent?: number };
 type View = { start: number; duration: number };
 type Span = { from: number; to: number };
 
@@ -204,6 +204,21 @@ function breakdown(lane: Lane, span: Span, now: number): Breakdown {
 	return { lane, waiting, writing: model - waiting, tools: busy - model, idle: length - busy, calls, cost };
 }
 
+const ACTIVE_KEY = "observatory.timelineLanes";
+
+/** The lanes with a slice or a mark in view, and the chats over them, in their order */
+function activeLanes(lanes: Lane[], view: View, now: number): Lane[] {
+	const from = view.start;
+	const to = view.start + view.duration;
+	const active = new Set<number>();
+	for (const lane of lanes) {
+		if (lane.items.some((item) => startOf(item) <= to && endOf(item, now) >= from)) active.add(lane.conversationId);
+	}
+	// A subagent's chat shows over it
+	for (const lane of lanes) if (active.has(lane.conversationId)) for (let parent = lane.parent; parent !== undefined; parent = lanes.find((each) => each.conversationId === parent)?.parent) active.add(parent);
+	return lanes.filter((lane) => active.has(lane.conversationId));
+}
+
 export function Timeline({
 	rows,
 	tools,
@@ -248,7 +263,7 @@ export function Timeline({
 	// Lanes in an order that stays: each by its latest call when first seen, so a chat that goes on keeps its place and
 	// a new one comes in where its time puts it; subagents under their chat
 	const order = useRef(new Map<number, number>());
-	const { lanes, earliest } = useMemo(() => {
+	const { lanes: allLanes, earliest } = useMemo(() => {
 		const byChat = new Map<number, { title: string; calls: Request[]; instants: Request[]; latest: number }>();
 		let earliest = Number.POSITIVE_INFINITY;
 		for (const { request, title } of rows) {
@@ -275,20 +290,36 @@ export function Timeline({
 			(children.get(parent) ?? children.set(parent, []).get(parent)!).push(id);
 		}
 		const result: Lane[] = [];
-		let top = 0;
-		const visit = (id: number, depth: number) => {
+		const visit = (id: number, depth: number, parent?: number) => {
 			const lane = byChat.get(id)!;
 			const { items, rows: stacked } = stack(lane.calls, toolsByChat.get(id) ?? [], calledBy);
 			const hasInstants = lane.instants.length > 0;
 			items.push(...lane.instants.map((request) => ({ kind: "instant", request }) as Item));
 			const height = laneHeight(stacked, hasInstants);
-			result.push({ conversationId: id, title: depth > 0 ? (dialogs.get(id)?.title ?? lane.title).split(":")[0] : lane.title, depth, rows: stacked, hasInstants, items, top, height });
-			top += height + 1;
-			for (const child of (children.get(id) ?? []).sort(rank)) visit(child, depth + 1);
+			result.push({ conversationId: id, title: depth > 0 ? (dialogs.get(id)?.title ?? lane.title).split(":")[0] : lane.title, depth, rows: stacked, hasInstants, items, top: 0, height, parent });
+			for (const child of (children.get(id) ?? []).sort(rank)) visit(child, depth + 1, id);
 		};
 		for (const id of (children.get(undefined) ?? []).sort(rank)) visit(id, 0);
 		return { lanes: result, earliest };
 	}, [rows, tools, dialogs]);
+	// With Active only, the lanes with something in view (and the chats over them); laid out top to bottom
+	const [activeOnly, setActiveOnly] = useState(() => localStorage.getItem(ACTIVE_KEY) !== "all");
+	const activeOnlyRef = useRef(activeOnly);
+	activeOnlyRef.current = activeOnly;
+	const [, setViewChange] = useState(0);
+	const shownSignature = useRef("");
+	const lanes = (() => {
+		const shown = activeOnly ? activeLanes(allLanes, view.current, Date.now()) : allLanes;
+		shownSignature.current = shown.map((lane) => lane.conversationId).join(",");
+		let top = 0;
+		return shown.map((lane) => {
+			const placed = { ...lane, top };
+			top += lane.height + 1;
+			return placed;
+		});
+	})();
+	const allLanesRef = useRef(allLanes);
+	allLanesRef.current = allLanes;
 	const lanesRef = useRef(lanes);
 	lanesRef.current = lanes;
 	const earliestRef = useRef(earliest);
@@ -322,6 +353,16 @@ export function Timeline({
 		if (start < earliestRef.current && olderRef.current.hasOlder && !olderRef.current.loadingOlder) {
 			olderRef.current = { ...olderRef.current, loadingOlder: true };
 			void observatory.loadOlder();
+		}
+		// The lanes active in view changed: laid out again
+		if (activeOnlyRef.current) {
+			const signature = activeLanes(allLanesRef.current, view.current, now)
+				.map((lane) => lane.conversationId)
+				.join(",");
+			if (signature !== shownSignature.current) {
+				shownSignature.current = signature;
+				setViewChange((count) => count + 1);
+			}
 		}
 		const w = width.current;
 		const dpr = window.devicePixelRatio || 1;
@@ -799,8 +840,8 @@ export function Timeline({
 	const table = useMemo(() => {
 		if (span === undefined) return undefined;
 		const now = Date.now();
-		return lanes.map((lane) => breakdown(lane, span, now)).filter((row) => row.calls > 0 || row.tools > 0);
-	}, [span, lanes]);
+		return allLanes.map((lane) => breakdown(lane, span, now)).filter((row) => row.calls > 0 || row.tools > 0);
+	}, [span, allLanes]);
 
 	return (
 		<div ref={root} className="relative flex h-full min-h-0 flex-col overflow-hidden">
@@ -819,6 +860,17 @@ export function Timeline({
 					title="Keep now at the right edge"
 				>
 					Follow
+				</button>
+				<button
+					type="button"
+					onClick={() => {
+						localStorage.setItem(ACTIVE_KEY, activeOnly ? "all" : "active");
+						setActiveOnly(!activeOnly);
+					}}
+					className={cn("h-7 rounded-md border px-2.5 text-xs", activeOnly ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
+					title="Only the chats with something in view"
+				>
+					Active only
 				</button>
 				{loadingOlder && <span className="text-xs text-muted-foreground">Reading older calls…</span>}
 				<span className="ml-auto hidden truncate text-[11.5px] text-muted-foreground lg:block">
