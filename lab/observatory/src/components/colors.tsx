@@ -33,15 +33,27 @@ export function colorNumbers(requests: Request[]) {
 
 /** The chats' dots: a color per chat, given in turn as chats show up, of the same far-apart cool hues */
 const CHAT_COLORS = ["bg-sky-500", "bg-fuchsia-500", "bg-indigo-500", "bg-cyan-500", "bg-pink-500", "bg-violet-500", "bg-blue-400", "bg-purple-400"];
-const chatColors = new Map<number, string>();
+/** The same, light: a chat's calls on the timeline while they waited for the first token */
+const CHAT_LIGHT_COLORS = ["bg-sky-500/30", "bg-fuchsia-500/30", "bg-indigo-500/30", "bg-cyan-500/30", "bg-pink-500/30", "bg-violet-500/30", "bg-blue-400/30", "bg-purple-400/30"];
+const chatColors = new Map<number, number>();
+
+function chatIndex(conversationId: number): number {
+	let index = chatColors.get(conversationId);
+	if (index === undefined) {
+		index = chatColors.size % CHAT_COLORS.length;
+		chatColors.set(conversationId, index);
+	}
+	return index;
+}
 
 export function chatColor(conversationId: number): string {
-	let color = chatColors.get(conversationId);
-	if (color === undefined) {
-		color = CHAT_COLORS[chatColors.size % CHAT_COLORS.length];
-		chatColors.set(conversationId, color);
-	}
-	return color;
+	return CHAT_COLORS[chatIndex(conversationId)];
+}
+
+/** A chat's calls on the timeline in its dot's hue: solid while they wrote, light while they waited */
+export function chatBarColors(conversationId: number): { solid: string; light: string } {
+	const index = chatIndex(conversationId);
+	return { solid: CHAT_COLORS[index], light: CHAT_LIGHT_COLORS[index] };
 }
 
 export function ChatDot({ conversationId }: { conversationId: number }) {
@@ -59,3 +71,4 @@ export function justDone(request: Request): boolean {
 export function numberColor(entryId: number | undefined): string {
 	return NUMBER_COLORS[entryId === undefined ? 0 : (numberColors.get(entryId) ?? 0)];
 }
+

@@ -11,6 +11,7 @@ import { cacheHitOf, contextOf, formatCost, formatDuration, formatTime, formatTo
 import { ChatDot, colorNumbers, doneClass, numberColor } from "@/components/colors";
 import type { Layout } from "react-resizable-panels";
 import { RequestDetail, type Dock } from "@/components/RequestDetail";
+import { SPANS, Timeline } from "@/components/Timeline";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { observatory, type Request } from "@/tau/store";
 
@@ -250,6 +251,30 @@ function useHold(all: Request[]) {
 }
 
 const DOCK_KEY = "observatory.detailDock";
+const VIEW_KEY = "observatory.requestsView";
+const SPAN_KEY = "observatory.timelineSpan";
+const VIEWS: { value: "list" | "timeline"; label: string }[] = [
+	{ value: "list", label: "Requests" },
+	{ value: "timeline", label: "Timeline" },
+];
+
+/** A choice of a few, as one control of buttons side by side */
+function Segmented<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+	return (
+		<span className="inline-flex h-7 items-center rounded-md border p-0.5">
+			{options.map((option) => (
+				<button
+					key={option.value}
+					type="button"
+					onClick={() => onChange(option.value)}
+					className={cn("h-full rounded-[5px] px-2.5 text-xs", option.value === value ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
+				>
+					{option.label}
+				</button>
+			))}
+		</span>
+	);
+}
 const LAYOUT_KEY = "observatory.detailLayout";
 const DEFAULT_LAYOUTS: Record<Dock, Layout> = { right: { list: 58, detail: 42 }, bottom: { list: 45, detail: 55 } };
 
@@ -297,6 +322,21 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 	);
 	const page = rows.slice(0, shown);
 	const { dock, changeDock, layouts, saveLayout } = useDock();
+	const [view, setView] = useState<"list" | "timeline">(() => (localStorage.getItem(VIEW_KEY) === "timeline" ? "timeline" : "list"));
+	const changeView = (next: "list" | "timeline") => {
+		localStorage.setItem(VIEW_KEY, next);
+		setView(next);
+	};
+	const [span, setSpan] = useState(() => SPANS.find((each) => String(each.ms) === localStorage.getItem(SPAN_KEY))?.ms ?? SPANS[1].ms);
+	const changeSpan = (next: number) => {
+		localStorage.setItem(SPAN_KEY, String(next));
+		setSpan(next);
+	};
+	// The timeline shows every call as it comes: it holds nothing back while looked at, its bars do not move under the eye
+	const allRows = useMemo(
+		() => all.map((request) => ({ request, title: chatTitle(dialogs, request.conversationId) })).filter(({ request, title }) => matches(request, title, filter)),
+		[all, dialogs, filter],
+	);
 	// The call shown in full, by its row: it stays through finishing in place
 	const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
 	const selected = selectedKey === undefined ? undefined : all.find((request) => request.rowKey === selectedKey);
@@ -326,12 +366,15 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 	}, [selectedKey, step]);
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<h2 className="hidden shrink-0 items-baseline gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:flex">
-				<span className="font-medium text-foreground">Requests</span>
-				<span>every model call, newest first</span>
+			<h2 className="hidden shrink-0 items-center gap-3 border-b px-4 py-1.5 text-xs text-muted-foreground md:flex">
+				<Segmented value={view} options={VIEWS} onChange={changeView} />
+				<span>{view === "list" ? "every model call, newest first" : "every model call in time, a lane per chat"}</span>
 				<Stats requests={requests} />
 			</h2>
 			<div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2">
+				<span className="shrink-0 md:hidden">
+					<Segmented value={view} options={VIEWS} onChange={changeView} />
+				</span>
 				<input
 					value={filter.text}
 					onChange={(event) => change({ text: event.target.value })}
@@ -355,10 +398,21 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 				<Chip on={filter.slow} onClick={() => change({ slow: !filter.slow })}>
 					Slow start
 				</Chip>
-				<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
+				{view === "list" ? (
+					<span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted-foreground">{rows.length === requests.length ? requests.length : `${rows.length} of ${requests.length}`}</span>
+				) : (
+					<span className="ml-auto shrink-0 pl-2">
+						<Segmented value={span} options={SPANS.map((each) => ({ value: each.ms, label: each.label }))} onChange={changeSpan} />
+					</span>
+				)}
 			</div>
 			<ResizablePanelGroup key={dock} orientation={dock === "right" ? "horizontal" : "vertical"} defaultLayout={layouts[dock]} onLayoutChanged={saveLayout} className="min-h-0 flex-1">
 			<ResizablePanel id="list" minSize="25%">
+			{view === "timeline" ? (
+				<div className="flex h-full min-h-0 flex-col">
+					<Timeline rows={allRows} dialogs={dialogs} span={span} phone={phone} selectedKey={selectedKey} onSelect={(key) => setSelectedKey(key === selectedKey ? undefined : key)} />
+				</div>
+			) : (
 			<div
 				ref={scroller}
 				className="h-full min-h-0 min-w-0 overflow-auto"
@@ -428,6 +482,7 @@ export function RequestsPane({ requests: all, dialogs, serverPrefix, hasOlder, l
 					</div>
 				)}
 			</div>
+			)}
 			</ResizablePanel>
 			{selected !== undefined && !phone && (
 				<>
