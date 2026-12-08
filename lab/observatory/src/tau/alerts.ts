@@ -1,7 +1,7 @@
 // What deserves a look, worked out from what the observatory already has: a chat whose calls keep failing or that
 // retries now, a call that waits long for its first token, first tokens slow across a model's recent calls, a large
-// prompt written again when nothing explains it (no compaction before it), tools that keep failing, and a tool that has
-// run a long time (often a wait on purpose, so only a note). Each has a key that names the occasion, so one let go
+// prompt written again when nothing explains it (no compaction before it), and a tool that has run a long time (often a
+// wait on purpose, so only a note). Each has a key that names the occasion, so one let go
 // stays gone while a new occasion of the same kind comes back.
 import type { Dialog } from "tau-client/protocol.ts";
 import { formatCost, formatDuration, missOf, modelName } from "@/tau/format";
@@ -24,7 +24,6 @@ export type Alert = {
 };
 
 const FAILURE_STREAK = 3;
-const TOOL_FAILURE_STREAK = 5;
 const LONG_TOOL_MS = 10 * 60_000;
 const FIRST_TOKEN_WAIT_MS = 90_000;
 const SLOW_FIRST_TOKEN_MS = 20_000;
@@ -106,20 +105,10 @@ export function alertsOf(requests: Request[], tools: ToolSpan[], doing: Map<numb
 		});
 	}
 
-	// Tools: one failing again and again, and one running a long time
+	// A tool running a long time (not tools exiting non-zero: mostly searches with no match and probes, how agents work)
 	const toolsByChat = new Map<number, ToolSpan[]>();
 	for (const tool of tools) (toolsByChat.get(tool.conversationId) ?? toolsByChat.set(tool.conversationId, []).get(tool.conversationId)!).push(tool);
 	for (const [id, list] of toolsByChat) {
-		const finished = list.filter((tool) => tool.end !== undefined).sort((a, b) => b.start - a.start);
-		const streak: ToolSpan[] = [];
-		for (const tool of finished) {
-			if (!tool.failed) break;
-			streak.push(tool);
-		}
-		if (streak.length >= TOOL_FAILURE_STREAK && now - streak[0].end! < 3600_000) {
-			const oldest = streak[streak.length - 1];
-			alerts.push({ key: `toolfail:${id}:${oldest.key}`, severity: "warning", conversationId: id, title: `${streak.length} tool calls failed in a row`, detail: `${streak[0].name}  ${streak[0].preview}`, since: oldest.start, rowKey: streak[0].callerKey });
-		}
 		for (const tool of list) {
 			if (tool.end !== undefined || now - tool.start < LONG_TOOL_MS) continue;
 			alerts.push({ key: `long:${tool.key}`, severity: "note", conversationId: id, title: `${tool.name} running for ${formatDuration(now - tool.start)}`, detail: tool.preview, since: tool.start, rowKey: tool.callerKey, timed: true });

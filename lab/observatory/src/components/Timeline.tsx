@@ -119,7 +119,7 @@ function cropText(text: string, charWidth: number, width: number): string {
 	return `${text.slice(0, max - 1)}…`;
 }
 
-type Theme = { foreground: string; background: string; muted: string; border: string; tool: string; toolText: string; toolFailed: string; toolFailedText: string; overlay: string; now: string; selection: string; selectionEdge: string };
+type Theme = { foreground: string; background: string; muted: string; border: string; tool: string; toolText: string; overlay: string; now: string; selection: string; selectionEdge: string };
 
 function readTheme(): Theme {
 	const style = getComputedStyle(document.documentElement);
@@ -132,8 +132,6 @@ function readTheme(): Theme {
 		border: css("--border") || (dark ? "#262626" : "#e5e5e5"),
 		tool: dark ? "#3f3f46" : "#e4e4e7",
 		toolText: dark ? "#e4e4e7" : "#3f3f46",
-		toolFailed: dark ? "#7f1d1d" : "#fecaca",
-		toolFailedText: dark ? "#fecaca" : "#991b1b",
 		overlay: dark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.55)",
 		now: dark ? "rgba(96,165,250,0.7)" : "rgba(37,99,235,0.6)",
 		selection: dark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)",
@@ -148,7 +146,7 @@ function percent(part: number, whole: number): string {
 function describe(item: Item, now: number): string[] {
 	if (item.kind === "tool") {
 		const { tool } = item;
-		return [`${tool.name}${tool.failed ? " (failed)" : ""}`, tool.preview, tool.end === undefined ? `running for ${formatDuration(now - tool.start)}` : formatDuration(tool.end - tool.start)].filter(Boolean);
+		return [tool.name, tool.preview, tool.end === undefined ? `running for ${formatDuration(now - tool.start)}` : formatDuration(tool.end - tool.start)].filter(Boolean);
 	}
 	const { request } = item;
 	const { day, time } = formatTime(request.at);
@@ -549,9 +547,10 @@ export function Timeline({
 					}
 					label(item.label, writingFrom, right, y, "#ffffff");
 				} else {
-					ctx.fillStyle = item.tool.failed ? colors.toolFailed : colors.tool;
+					// A tool exiting non-zero is no failure worth a color: mostly a search with no match, a probe
+					ctx.fillStyle = colors.tool;
 					ctx.fillRect(left, y, sliceWidth, SLICE_HEIGHT);
-					label(item.tool.preview ? `${item.tool.name}  ${item.tool.preview}` : item.tool.name, left, right, y, item.tool.failed ? colors.toolFailedText : colors.toolText);
+					label(item.tool.preview ? `${item.tool.name}  ${item.tool.preview}` : item.tool.name, left, right, y, colors.toolText);
 				}
 				// Still going: fades at its end, as Perfetto's incomplete slices
 				if (running && sliceWidth >= 5) {

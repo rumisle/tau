@@ -1,9 +1,10 @@
 // Where the tools' time went, and what they cost the context: every tool run in a window, summed by what it was doing
 // (src/tau/toolkinds.ts) and, within that, by program. Totals first, then a bar of the time by kind, then the table:
 // calls, time and its share, median, p95 and longest, how much of the time was CPU (little means it waited: on a
-// network, a remote machine, a sleep), how often it failed, and how much output it put into the context. A kind opens
-// into its programs; a program, into its runs, slowest, largest or failed first, each a click from the call that asked
-// for it. With nothing opened: the longest runs, the largest outputs, and the failures by exit code.
+// network, a remote machine, a sleep), and how much output it put into the context. A kind opens into its programs; a
+// program, into its runs, slowest, largest or latest first, each a click from the call that asked for it. With nothing
+// opened: the longest runs and the largest outputs. Not failures: a command that exits non-zero is mostly a search with
+// no match, a probe for a file, a host not up, which is how agents work, not a problem.
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { Dialog } from "tau-client/protocol.ts";
@@ -38,7 +39,7 @@ const KIND_COLORS: Record<ToolKind, string> = {
 };
 
 type Run = { tool: ToolSpan; kind: ToolKind; program: string; ms: number };
-type Stats = { calls: number; ms: number; cpuMs: number; cpuKnownMs: number; failed: number; outputChars: number; durations: number[] };
+type Stats = { calls: number; ms: number; cpuMs: number; cpuKnownMs: number; outputChars: number; durations: number[] };
 
 const classified = new Map<string, { kind: ToolKind; program: string }>();
 function classifyOnce(tool: ToolSpan) {
@@ -51,7 +52,7 @@ function classifyOnce(tool: ToolSpan) {
 }
 
 function statsOf(runs: Run[]): Stats {
-	const stats: Stats = { calls: 0, ms: 0, cpuMs: 0, cpuKnownMs: 0, failed: 0, outputChars: 0, durations: [] };
+	const stats: Stats = { calls: 0, ms: 0, cpuMs: 0, cpuKnownMs: 0, outputChars: 0, durations: [] };
 	for (const run of runs) {
 		stats.calls++;
 		stats.ms += run.ms;
@@ -59,7 +60,6 @@ function statsOf(runs: Run[]): Stats {
 			stats.cpuMs += run.tool.cpuMs;
 			stats.cpuKnownMs += run.ms;
 		}
-		if (run.tool.failed) stats.failed++;
 		stats.outputChars += run.tool.outputChars ?? 0;
 		stats.durations.push(run.ms);
 	}
@@ -90,7 +90,7 @@ function percent(part: number, whole: number): string {
 	return `${Math.round(value)}%`;
 }
 
-type SortKey = "ms" | "calls" | "median" | "p95" | "max" | "cpu" | "failed" | "output";
+type SortKey = "ms" | "calls" | "median" | "p95" | "max" | "cpu" | "output";
 const COLUMNS: { key: SortKey; title: string; about: string }[] = [
 	{ key: "calls", title: "Calls", about: "Runs" },
 	{ key: "ms", title: "Time", about: "Wall time, summed" },
@@ -98,7 +98,6 @@ const COLUMNS: { key: SortKey; title: string; about: string }[] = [
 	{ key: "p95", title: "p95", about: "Nineteen in twenty took less" },
 	{ key: "max", title: "Longest", about: "The longest run" },
 	{ key: "cpu", title: "CPU", about: "CPU time as a share of the wall time: low, it waited" },
-	{ key: "failed", title: "Failed", about: "Share of runs that failed" },
 	{ key: "output", title: "Output", about: "Output into the context, in tokens (about four characters each)" },
 ];
 
@@ -116,28 +115,24 @@ function sortValue(stats: Stats, key: SortKey): number {
 			return stats.durations[stats.durations.length - 1] ?? 0;
 		case "cpu":
 			return stats.cpuKnownMs > 0 ? stats.cpuMs / stats.cpuKnownMs : -1;
-		case "failed":
-			return stats.calls > 0 ? stats.failed / stats.calls : 0;
 		case "output":
 			return stats.outputChars;
 	}
 }
 
-const GRID = "grid grid-cols-[minmax(180px,1fr)_56px_72px_minmax(80px,140px)_60px_60px_64px_52px_56px_64px] items-center gap-x-3";
+const GRID = "grid grid-cols-[minmax(180px,1fr)_56px_72px_minmax(80px,140px)_60px_60px_64px_52px_64px] items-center gap-x-3";
 /** On a phone: the columns its width holds, none scrolling sideways (the rest in a run's call) */
-const PHONE_GRID = "grid grid-cols-[minmax(0,1fr)_34px_62px_36px_36px] items-center gap-x-2";
+const PHONE_GRID = "grid grid-cols-[minmax(0,1fr)_40px_66px_40px] items-center gap-x-2";
 const PhoneContext = createContext(false);
 
 function StatCells({ stats, total }: { stats: Stats; total: number }) {
 	const cell = "text-right font-mono text-[12px] tabular-nums";
-	const failing = stats.failed > 0 && stats.failed / stats.calls >= 0.1;
 	if (useContext(PhoneContext)) {
 		return (
 			<>
 				<span className={cell}>{stats.calls}</span>
 				<span className={cell}>{formatDuration(stats.ms)}</span>
 				<span className={cn(cell, "text-muted-foreground")}>{percent(stats.ms, total)}</span>
-				<span className={cn(cell, failing && "text-red-600 dark:text-red-400")}>{stats.failed > 0 ? percent(stats.failed, stats.calls) : ""}</span>
 			</>
 		);
 	}
@@ -155,7 +150,6 @@ function StatCells({ stats, total }: { stats: Stats; total: number }) {
 			<span className={cell}>{formatDuration(quantile(stats.durations, 0.95))}</span>
 			<span className={cell}>{formatDuration(stats.durations[stats.durations.length - 1] ?? 0)}</span>
 			<span className={cn(cell, "text-muted-foreground")}>{stats.cpuKnownMs > 0 ? percent(stats.cpuMs, stats.cpuKnownMs) : "–"}</span>
-			<span className={cn(cell, stats.failed > 0 && stats.failed / stats.calls >= 0.1 && "text-red-600 dark:text-red-400")}>{stats.failed > 0 ? percent(stats.failed, stats.calls) : ""}</span>
 			<span className={cn(cell, "text-muted-foreground")}>{formatTokensOf(stats.outputChars)}</span>
 		</>
 	);
@@ -189,7 +183,6 @@ function Header({ sort, onSort, label }: { sort: SortKey; onSort: (key: SortKey)
 			{ key: "calls", title: "Calls" },
 			{ key: "ms", title: "Time" },
 			{ key: "ms", title: "Share" },
-			{ key: "failed", title: "Fail" },
 		];
 		return (
 			<div className={cn(PHONE_GRID, "sticky top-0 z-10 border-b bg-background px-4 py-2 text-[11px] text-muted-foreground")}>
@@ -221,13 +214,13 @@ function Header({ sort, onSort, label }: { sort: SortKey; onSort: (key: SortKey)
 	);
 }
 
-type RunSort = "slowest" | "largest" | "failed" | "latest";
+type RunSort = "slowest" | "largest" | "latest";
 
-/** A program's runs, slowest (or largest, failed, latest) first, each a click from its call */
+/** A program's runs, slowest (or largest, latest) first, each a click from its call */
 function Runs({ runs, dialogs }: { runs: Run[]; dialogs: Map<number, Dialog> }) {
 	const [order, setOrder] = useState<RunSort>("slowest");
 	const sorted = useMemo(() => {
-		const list = order === "failed" ? runs.filter((run) => run.tool.failed) : [...runs];
+		const list = [...runs];
 		if (order === "slowest") list.sort((a, b) => b.ms - a.ms);
 		else if (order === "largest") list.sort((a, b) => (b.tool.outputChars ?? 0) - (a.tool.outputChars ?? 0));
 		else list.sort((a, b) => b.tool.start - a.tool.start);
@@ -236,9 +229,9 @@ function Runs({ runs, dialogs }: { runs: Run[]; dialogs: Map<number, Dialog> }) 
 	return (
 		<div className="border-b bg-muted/30 px-4 py-2">
 			<div className="mb-1.5 flex gap-1">
-				{(["slowest", "largest", "failed", "latest"] as RunSort[]).map((each) => (
+				{(["slowest", "largest", "latest"] as RunSort[]).map((each) => (
 					<button key={each} type="button" onClick={() => setOrder(each)} className={cn("h-6 rounded-md px-2 text-[11.5px]", order === each ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-						{each === "failed" ? `failed (${runs.filter((run) => run.tool.failed).length})` : each}
+						{each}
 					</button>
 				))}
 			</div>
@@ -256,7 +249,6 @@ function chatName(dialogs: Map<number, Dialog>, id: number): string {
 function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 	const { tool } = run;
 	const { day, time } = formatTime(tool.start);
-	const ending = tool.interrupted ? "cut" : tool.exitCode !== undefined ? `exit ${tool.exitCode}` : tool.failed ? "failed" : "";
 	if (useContext(PhoneContext)) {
 		// Two lines: what it ran and how long; then where, when, and how it ended
 		return (
@@ -271,7 +263,6 @@ function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 					<span className="ml-auto shrink-0 font-mono tabular-nums">
 						{day} {time.slice(0, 5)}
 					</span>
-					{ending && <span className={cn("shrink-0 font-mono", tool.failed && "text-red-600 dark:text-red-400")}>{ending}</span>}
 					{tool.cpuMs !== undefined && run.ms > 0 && <span className="shrink-0 font-mono tabular-nums">CPU {percent(tool.cpuMs, run.ms)}</span>}
 					<span className="shrink-0 font-mono tabular-nums">{formatTokensOf(tool.outputChars ?? 0)} tok</span>
 				</span>
@@ -282,7 +273,7 @@ function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 		<button
 			type="button"
 			onClick={() => tool.callerKey !== undefined && observatory.focus(tool.callerKey)}
-			className="grid w-full grid-cols-[96px_minmax(0,140px)_60px_44px_44px_52px_minmax(0,1fr)] items-baseline gap-x-3 rounded px-1 py-[3px] text-left hover:bg-background"
+			className="grid w-full grid-cols-[96px_minmax(0,140px)_60px_44px_52px_minmax(0,1fr)] items-baseline gap-x-3 rounded px-1 py-[3px] text-left hover:bg-background"
 			title={tool.command ?? tool.preview}
 		>
 			<span className="font-mono text-[11.5px] text-muted-foreground tabular-nums">
@@ -297,9 +288,6 @@ function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 			<span className="text-right font-mono text-[11.5px] text-muted-foreground tabular-nums" title="CPU time">
 				{tool.cpuMs !== undefined && run.ms > 0 ? percent(tool.cpuMs, run.ms) : ""}
 			</span>
-			<span className={cn("text-right font-mono text-[11.5px] tabular-nums", tool.failed ? "text-red-600 dark:text-red-400" : "text-muted-foreground")} title="Exit code">
-				{tool.interrupted ? "cut" : tool.exitCode !== undefined ? `exit ${tool.exitCode}` : tool.failed ? "failed" : ""}
-			</span>
 			<span className="text-right font-mono text-[11.5px] text-muted-foreground tabular-nums" title="Output, in tokens">
 				{formatTokensOf(tool.outputChars ?? 0)}
 			</span>
@@ -308,21 +296,12 @@ function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 	);
 }
 
-/** What stands out with nothing opened: the longest runs, the largest outputs, and the failures by exit code */
+/** What stands out with nothing opened: the longest runs and the largest outputs */
 function Notable({ runs, dialogs }: { runs: Run[]; dialogs: Map<number, Dialog> }) {
 	const longest = useMemo(() => [...runs].sort((a, b) => b.ms - a.ms).slice(0, 8), [runs]);
 	const largest = useMemo(() => [...runs].sort((a, b) => (b.tool.outputChars ?? 0) - (a.tool.outputChars ?? 0)).slice(0, 8), [runs]);
-	const failures = useMemo(() => {
-		const byExit = new Map<string, Run[]>();
-		for (const run of runs) {
-			if (!run.tool.failed) continue;
-			const label = run.tool.interrupted ? "cut off (server restart, stop)" : run.tool.exitCode !== undefined ? `exit ${run.tool.exitCode}` : `${run.tool.name} failed`;
-			(byExit.get(label) ?? byExit.set(label, []).get(label)!).push(run);
-		}
-		return [...byExit].sort((a, b) => b[1].length - a[1].length);
-	}, [runs]);
 	return (
-		<div className="grid grid-cols-1 gap-x-8 gap-y-6 px-4 py-5 xl:grid-cols-2 [&>*]:min-w-0">
+		<div className="grid grid-cols-1 gap-y-6 px-4 py-5 [&>*]:min-w-0">
 			<section>
 				<h3 className="mb-2 text-xs font-medium text-muted-foreground">Longest runs</h3>
 				{longest.map((run) => (
@@ -335,46 +314,6 @@ function Notable({ runs, dialogs }: { runs: Run[]; dialogs: Map<number, Dialog> 
 					<RunRow key={run.tool.key} run={run} dialogs={dialogs} />
 				))}
 			</section>
-			<section className="xl:col-span-2">
-				<h3 className="mb-2 text-xs font-medium text-muted-foreground">Failures, by how they ended</h3>
-				{failures.length === 0 ? (
-					<p className="text-[12px] text-muted-foreground">None.</p>
-				) : (
-					failures.map(([label, list]) => <FailureGroup key={label} label={label} runs={list} dialogs={dialogs} />)
-				)}
-			</section>
-		</div>
-	);
-}
-
-function FailureGroup({ label, runs, dialogs }: { label: string; runs: Run[]; dialogs: Map<number, Dialog> }) {
-	const [open, setOpen] = useState(false);
-	const programs = new Map<string, number>();
-	for (const run of runs) programs.set(run.program, (programs.get(run.program) ?? 0) + 1);
-	return (
-		<div className="border-b border-border/60">
-			<button type="button" onClick={() => setOpen(!open)} className="flex w-full items-baseline gap-3 py-1.5 text-left text-[12.5px] hover:bg-muted/40">
-				{open ? <ChevronDown className="size-3.5 self-center text-muted-foreground" /> : <ChevronRight className="size-3.5 self-center text-muted-foreground" />}
-				<span className="w-28 shrink-0 font-mono text-[12px] md:w-44">{label}</span>
-				<span className="w-10 shrink-0 text-right font-mono tabular-nums">{runs.length}</span>
-				<span className="min-w-0 truncate text-muted-foreground">
-					{[...programs]
-						.sort((a, b) => b[1] - a[1])
-						.slice(0, 5)
-						.map(([program, count]) => `${program} ${count}`)
-						.join(", ")}
-				</span>
-			</button>
-			{open && (
-				<div className="pb-2 pl-6">
-					{[...runs]
-						.sort((a, b) => b.tool.start - a.tool.start)
-						.slice(0, 30)
-						.map((run) => (
-							<RunRow key={run.tool.key} run={run} dialogs={dialogs} />
-						))}
-				</div>
-			)}
 		</div>
 	);
 }
@@ -500,7 +439,6 @@ export function ToolsView({
 				</span>
 				<Figure label="Tool time" value={formatDuration(total.ms)} about="Wall time of every run, summed (runs side by side count each)" />
 				<Figure label="Runs" value={String(total.calls)} />
-				<Figure label="Failed" value={total.calls > 0 ? percent(total.failed, total.calls) : "–"} about={`${total.failed} runs`} />
 				<Figure label="CPU" value={total.cpuKnownMs > 0 ? percent(total.cpuMs, total.cpuKnownMs) : "–"} about="CPU time as a share of the wall time, where the command said: low, the tools mostly waited" />
 				<Figure label="Output" value={`${formatTokensOf(total.outputChars)} tokens`} about="What the runs put into the context, at about four characters a token" />
 				<Figure label="Side by side" value={percent(batched, parallel.length)} about="Runs that ran beside another from the same answer" />

@@ -254,14 +254,12 @@ function InputEntry({ entry, calls }: { entry: Entry; calls: Map<string, Call> }
 		);
 	}
 	if (entry.kind === "pi.tool-result") {
-		const failed = message?.isError === true;
 		const duration = message?.durationMs as number | undefined;
 		const call = calls.get(message?.toolCallId as string);
 		const name = call?.name ?? (message?.toolName as string) ?? "tool";
 		return (
 			<Fold
 				label={name}
-				tone={failed ? "text-red-600 dark:text-red-400" : undefined}
 				preview={call === undefined ? (text.split("\n").find((line) => line.trim()) ?? "") : previewOf(call)}
 				aside={
 					<span className="flex gap-3">
@@ -275,9 +273,7 @@ function InputEntry({ entry, calls }: { entry: Entry; calls: Map<string, Call> }
 						<Clamped text={callText(call.name, call.args)} mono lines={4} />
 					</div>
 				)}
-				<div className={cn(failed && "text-red-700 dark:text-red-300")}>
-					<Clamped text={text || "(no output)"} mono lines={30} />
-				</div>
+				<Clamped text={text || "(no output)"} mono lines={30} />
 			</Fold>
 		);
 	}
