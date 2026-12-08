@@ -161,6 +161,28 @@ function StatCells({ stats, total }: { stats: Stats; total: number }) {
 	);
 }
 
+/**
+ * On a phone, a group opened: the figures its table leaves out (median, p95, longest, CPU share, output), so a phone
+ * shows all a wide screen does
+ */
+function PhoneFigures({ stats, indent }: { stats: Stats; indent?: boolean }) {
+	const item = (label: string, value: string) => (
+		<span className="flex flex-col">
+			<span className="text-[10.5px] text-muted-foreground">{label}</span>
+			<span className="font-mono text-[12px] tabular-nums">{value}</span>
+		</span>
+	);
+	return (
+		<div className={cn("grid grid-cols-5 gap-2 border-b border-border/40 bg-muted/30 py-2 pr-4", indent ? "pl-14" : "pl-10")}>
+			{item("Median", formatDuration(quantile(stats.durations, 0.5)))}
+			{item("p95", formatDuration(quantile(stats.durations, 0.95)))}
+			{item("Longest", formatDuration(stats.durations[stats.durations.length - 1] ?? 0))}
+			{item("CPU", stats.cpuKnownMs > 0 ? percent(stats.cpuMs, stats.cpuKnownMs) : "–")}
+			{item("Output", formatTokensOf(stats.outputChars))}
+		</div>
+	);
+}
+
 function Header({ sort, onSort, label }: { sort: SortKey; onSort: (key: SortKey) => void; label: string }) {
 	if (useContext(PhoneContext)) {
 		const columns: { key: SortKey; title: string }[] = [
@@ -250,7 +272,8 @@ function RunRow({ run, dialogs }: { run: Run; dialogs: Map<number, Dialog> }) {
 						{day} {time.slice(0, 5)}
 					</span>
 					{ending && <span className={cn("shrink-0 font-mono", tool.failed && "text-red-600 dark:text-red-400")}>{ending}</span>}
-					<span className="shrink-0 font-mono tabular-nums">{formatTokensOf(tool.outputChars ?? 0)}</span>
+					{tool.cpuMs !== undefined && run.ms > 0 && <span className="shrink-0 font-mono tabular-nums">CPU {percent(tool.cpuMs, run.ms)}</span>}
+					<span className="shrink-0 font-mono tabular-nums">{formatTokensOf(tool.outputChars ?? 0)} tok</span>
 				</span>
 			</button>
 		);
@@ -530,6 +553,7 @@ export function ToolsView({
 								</span>
 								<StatCells stats={stats} total={total.ms} />
 							</button>
+							{open && phone && <PhoneFigures stats={stats} />}
 							{open &&
 								parts.map(({ part, runs: partRuns, stats: partStats }) => {
 									const partKey = `${key}:${part}`;
@@ -544,6 +568,7 @@ export function ToolsView({
 												</span>
 												<StatCells stats={partStats} total={total.ms} />
 											</button>
+											{partOpen && phone && <PhoneFigures stats={partStats} indent />}
 											{partOpen && <Runs runs={partRuns} dialogs={dialogs} />}
 										</div>
 									);
