@@ -14,8 +14,8 @@ final class ChannelTests: XCTestCase {
 
     func testMentionsLinkToTheChatsByTheirTitles() {
         let titles = [12: "Fix [the] build", 7: "Docs"]
-        let linked = ChannelText.linked("@12 look, @7 too, @9 unknown, me@12.dev", title: { titles[$0] }, link: { "tau://abc/\($0)?mention=1" })
-        XCTAssertEqual(linked, "[@Fix \\[the\\] build](tau://abc/12?mention=1) look, [@Docs](tau://abc/7?mention=1) too, @9 unknown, me@12.dev")
+        let linked = ChannelText.linked("@12 look, @7 too, @9 unknown, me@12.dev, `@7` as written", title: { titles[$0] }, link: { "tau://abc/\($0)?mention=1" })
+        XCTAssertEqual(linked, "[@Fix \\[the\\] build](tau://abc/12?mention=1) look, [@Docs](tau://abc/7?mention=1) too, @9 unknown, me@12.dev, `@7` as written")
     }
 
     func testACallSaysWhatCameOfIt() {

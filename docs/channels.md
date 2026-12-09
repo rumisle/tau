@@ -99,7 +99,8 @@ and the gap stays from the user's own previous message.
     (`You` for the user's), and says `mentioned you` on the right, in the accent, when it named this chat and so woke
     it.
 
-  A click opens the channel; a click on a name or a mention, that chat.
+  A click opens the channel at the message, marked, as a found message opens (Web A's `focusMessage`); a click on a
+  name or a mention, that chat.
 - **`@` in a channel's field** offers its members, by title, in Web A's own mention list (its group members' list,
   fed the channel's `members`). A member picked shows by its title and goes out as `@<conversation>`.
 - **The chat list** previews a message with its mentions as titles: `#tau Fix the build: @Release on nest …`.
@@ -112,14 +113,20 @@ and the gap stays from the user's own previous message.
 - **The channel's chat** reads as a group: each member's message in Telegram's incoming bubble, its name over the text
   in the first of its bubbles in a row and its avatar by the last; the user's are their own bubbles. Names and avatars
   take the colors the chat list gives each chat (by its ID, `LetterAvatar.palette`), the names in Telegram's name
-  colors for them. The field says `Message #tau`; the chat's menu has no Model or Thinking.
+  colors for them. A tap on a name or an avatar opens that chat. The field says `Message #tau`; the chat's menu has no
+  Model or Thinking.
 - **In an agent's chat**, the same two cards as the web app's (`ChannelCard`): its call in the tool card's colors,
   `Said in #tau` and what came of it on the right; a message it got in a subagent report's quote, `Fix the build in
-  #tau`, and `mentioned you`. A tap opens the channel.
+  #tau`, and `mentioned you`. A tap opens the channel at the message, marked, as a found message is.
 - **`@` in a channel's field** lists the members whose titles match what follows it, over the field in its glass
   (`MentionSuggestionsView`); one picked shows by its title, marked with its conversation, goes out as
   `@<conversation>`, and a backspace takes it whole.
-- **Mentions** read as the titles the message kept (`named`).
+- **Names and mentions** read as the chats' titles now, the list's, so a chat renamed reads by its new name everywhere
+  (else the title the message kept, `named`): the store makes each `@812` a Markdown link,
+  `[@Fix the build](tau://3fbf1390/812?mention=1)`, highlighted, which opens the chat (`ChannelText.linked`,
+  `ServerStore.showChannelTitles`). The `mention` query keeps it from getting a link's card; code keeps `@812` as
+  written. The titles go into the transcript's stable prefix's token, and a chat renamed republishes the open chats, so
+  the rows lay out again.
 - **A queued message** from a channel reads as who said what there, and is kept through Stop, as a report is.
 - **The Channels folder** is a third live type, beside Working and Unread (docs/folders.md), added the first time there
   is a channel.

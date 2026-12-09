@@ -32,6 +32,8 @@ struct ChannelCard: Equatable {
 enum ChannelText {
     /// `@812`, a chat named by its conversation; not inside a word, as in me@5.dev.
     private static let mention = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_.-])@(\\d+)(?![A-Za-z0-9_])")
+    /// Markdown's code: a fenced block, or a span in backticks.
+    private static let code = try! NSRegularExpression(pattern: "```[\\s\\S]*?(```|$)|`[^`\\n]*`")
 
     /// The conversations `text` names.
     static func mentioned(_ text: String) -> [Int] {
@@ -60,7 +62,10 @@ enum ChannelText {
             return text
         }
         var result = text
-        let matches = self.mention.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        let all = NSRange(text.startIndex..., in: text)
+        // Code keeps `@812` as written.
+        let code = self.code.matches(in: text, range: all).map(\.range)
+        let matches = self.mention.matches(in: text, range: all).filter { match in !code.contains { NSIntersectionRange($0, match.range).length > 0 } }
         for match in matches.reversed() {
             guard let whole = Range(match.range, in: result), let idRange = Range(match.range(at: 1), in: result), let id = Int(result[idRange]), let name = title(id) else {
                 continue
