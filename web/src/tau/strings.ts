@@ -53,6 +53,8 @@ export const STRINGS = {
   ChannelTo: 'to {n} members',
   ChannelToOne: 'to 1 member',
   ChannelToNone: 'no one else here yet',
+  ChannelToNoOne: 'to no one',
+  ChannelQuietly: 'quietly',
   ChannelWoke: 'woke {n}',
   ChannelJoined: '{n} members',
   ChannelJoinedOne: 'the first here',

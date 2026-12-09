@@ -68,6 +68,8 @@ export type MetaState = {
 	channel?: string;
 	/** A channel's members, by conversation ID, in the order they joined: whom the apps offer to @ there. */
 	members?: number[];
+	/** The members that joined quietly: only a message that names them reaches them. */
+	quiet?: number[];
 	/** Pinned to the top of its list, as Telegram pins chats: when, so later pins sit higher. */
 	pinned?: number;
 	/** A fork's: what the history it started with cost, in the conversations it came from. */

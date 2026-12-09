@@ -796,15 +796,19 @@ function buildMentionedText(text: string, context: MessageContext, named?: Named
   return { text: shown, entities: entities.length ? entities : undefined };
 }
 
-/** What came of a channel call, from its result's details: "to 3 members, woke 1", "4 members" */
-function channelCallState(details: { action?: string; members?: number[]; recipients?: number; woken?: number[] }) {
+/** What came of a channel call, from its result's details: "to 3 members, woke 1", "quietly, 4 members" */
+function channelCallState(details: {
+  action?: string; members?: number[]; quiet?: boolean; recipients?: number; skipped?: number; woken?: number[];
+}) {
   if (details.action === 'leave') return undefined;
   if (details.action === 'join') {
     const count = details.members?.length ?? 1;
-    return count <= 1 ? STRINGS.ChannelJoinedOne : STRINGS.ChannelJoined.replace('{n}', String(count));
+    const members = count <= 1 ? STRINGS.ChannelJoinedOne : STRINGS.ChannelJoined.replace('{n}', String(count));
+    return details.quiet ? `${STRINGS.ChannelQuietly}, ${members}` : members;
   }
   const recipients = details.recipients ?? 0;
-  const to = recipients === 0 ? STRINGS.ChannelToNone
+  // Everyone else here quiet, and none of them named
+  const to = recipients === 0 ? (details.skipped ? STRINGS.ChannelToNoOne : STRINGS.ChannelToNone)
     : recipients === 1 ? STRINGS.ChannelToOne : STRINGS.ChannelTo.replace('{n}', String(recipients));
   const woken = details.woken?.length ?? 0;
   return woken ? `${to}, ${STRINGS.ChannelWoke.replace('{n}', String(woken))}` : to;

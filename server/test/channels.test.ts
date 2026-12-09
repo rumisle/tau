@@ -130,4 +130,26 @@ describe("channels", () => {
 		assert.match(read, new RegExp(`user: @${a.id} please stop`));
 		assert.match(read, /: one more/);
 	});
+
+	test("a quiet member gets only what names it, and can join again to get everything", async () => {
+		const a = await chat();
+		const q = await chat();
+		await call(a, { action: "join", channel: "#quiet" });
+		const joined = await call(q, { action: "join", channel: "#quiet", quiet: true });
+		assert.match(joined, new RegExp(`^Joined #quiet quietly \\(tau://\\w+/\\d+\\)\\.[^\\n]*\\nOnly messages that name you \\(@${q.id}\\) reach you, and wake you; read the rest with history_read on tau://`));
+		assert.match(joined, new RegExp(`Members: ${a.id}( \\([^)]*\\))?, ${q.id} \\(you, quiet\\)\\.`));
+
+		// Not named: q gets nothing, and a is told so.
+		assert.match(await call(a, { action: "say", channel: "#quiet", text: "chatter" }), /^Posted #\d+ in #quiet, to 0 members\. 1 quiet member not named, so not told\.$/);
+		// Named: q gets it and wakes.
+		const answersQ = answers(q);
+		assert.match(await call(a, { action: "say", channel: "#quiet", text: `@${q.id} a question` }), new RegExp(`to 1 member; woke ${q.id}`));
+		await until(q, () => deliveries(q).length === 1 && answers(q) > answersQ && idle(q));
+		assert.match(text(deliveries(q)[0]!), /a question/);
+
+		// Joined again without quiet: every message.
+		assert.match(await call(q, { action: "join", channel: "#quiet" }), new RegExp(`${q.id} \\(you\\)\\.`));
+		assert.match(await call(a, { action: "say", channel: "#quiet", text: "more chatter" }), /^Posted #\d+ in #quiet, to 1 member\.$/);
+		await until(q, () => deliveries(q).length === 2);
+	});
 });

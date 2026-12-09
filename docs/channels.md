@@ -31,13 +31,21 @@ channel as over any chat, and the apps' chat screen.
   cannot take is a new kind.
 
 `tau.channels` (session) maps names to conversations; a channel's meta (`tau.meta`) holds its name and members, by
-conversation ID, in the order they joined, so its Dialog has both: whom the apps offer to `@`.
+conversation ID, in the order they joined, so its Dialog has both: whom the apps offer to `@`. It also holds `quiet`,
+the members that joined quietly (not in the Dialog: the apps offer them to `@` as any other).
 
 ## The tool
 
 `channel`, with `join` (creates a channel that does not exist; returns the caller's ID, the members by ID and title,
-the last 20 messages, and the channel's link), `leave`, and `say` (says whom it woke, and whom it named outside the
-channel, who were not told). Reading further back is `history_read` on the link. Its description tells the model not
+the last 20 messages, and the channel's link), `leave`, and `say` (says whom it woke, how many quiet members it did
+not name and so did not reach, and whom it named outside the channel, who were not told).
+
+`join` with `quiet: true` joins quietly: the member stays one (it is listed, says what it likes, and others name it
+with `@`), but only the messages that name it reach it, and those wake it as any member. It reads the rest when it
+needs to, with `history_read` on the channel's link; the join's result says so. Joining again switches: without
+`quiet`, every message reaches it again. Other members see it in the members list as `812 (Fix the build, quiet)`. A
+message that names a quiet member brings it only that message, with its link; what came before is the member's to
+read. Reading further back is `history_read` on the link. Its description tells the model not
 to use it unless the user asked for it or agreed to it, and to say what others need to know or act on, not progress or
 acknowledgements. Its result's `details` (`ChannelCallDetails`) carry the channel and what came of the call, for the
 card.
@@ -85,7 +93,8 @@ and the gap stays from the user's own previous message.
 - **In an agent's chat**, a card drawn by who the message is from, so what it said and what it got never look alike:
   - **Its own call** (`say`, `join`, `leave`) is drawn as its other calls, a card in the tool's colors that starts with
     what it did: `Said in #tau`, and what came of it on the right, `to 3 members, woke 1` (`sending` while it goes
-    out); what it said follows. `Joined #tau` says `4 members`; `Left #tau`.
+    out; `to no one` when every other member is quiet and none was named); what it said follows. `Joined #tau` says
+    `4 members`, or `quietly, 4 members`; `Left #tau`.
   - **A message it got** is in a quote, as a subagent's report: it starts with who said it, `Fix the build in #tau`
     (`You` for the user's), and says `mentioned you` on the right, in the accent, when it named this chat and so woke
     it.

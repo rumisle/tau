@@ -77,17 +77,20 @@ enum ChannelText {
         return ChannelCard(kind: kind, channel: channel, text: kind == .said ? (arguments.string("text") ?? "") : "")
     }
 
-    /// What came of a call, from its result's details: "to 3 members, woke 1", "4 members".
+    /// What came of a call, from its result's details: "to 3 members, woke 1", "quietly, 4 members".
     static func state(_ details: JSONObject) -> String? {
         switch details.string("action") {
         case "leave":
             return nil
         case "join":
             let count = details.array("members")?.count ?? 1
-            return count <= 1 ? "the first here" : "\(count) members"
+            let members = count <= 1 ? "the first here" : "\(count) members"
+            return details.bool("quiet") == true ? "quietly, \(members)" : members
         default:
             let recipients = details.int("recipients") ?? 0
-            let to = recipients == 0 ? "no one else here yet" : recipients == 1 ? "to 1 member" : "to \(recipients) members"
+            // "to no one": everyone else here is quiet, and none of them named.
+            let none = (details.int("skipped") ?? 0) > 0 ? "to no one" : "no one else here yet"
+            let to = recipients == 0 ? none : recipients == 1 ? "to 1 member" : "to \(recipients) members"
             let woken = details.array("woken")?.count ?? 0
             return woken > 0 ? "\(to), woke \(woken)" : to
         }

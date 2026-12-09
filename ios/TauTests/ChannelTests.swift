@@ -20,6 +20,8 @@ final class ChannelTests: XCTestCase {
         XCTAssertEqual(ChannelText.state(["action": "say", "recipients": 0]), "no one else here yet")
         XCTAssertEqual(ChannelText.state(["action": "join", "members": [1, 2, 3, 4]]), "4 members")
         XCTAssertEqual(ChannelText.state(["action": "join", "members": [1]]), "the first here")
+        XCTAssertEqual(ChannelText.state(["action": "join", "members": [1, 2], "quiet": true]), "quietly, 2 members")
+        XCTAssertEqual(ChannelText.state(["action": "say", "recipients": 0, "skipped": 1]), "to no one")
         XCTAssertNil(ChannelText.state(["action": "leave"]))
     }
 

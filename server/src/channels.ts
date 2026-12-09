@@ -3,12 +3,13 @@
 // `<tau:channel>` message, at its next step if it is working. A message that names it (`@<its conversation ID>`; no
 // one names themselves, so there are no nicks to keep unique) wakes it when idle,
 // as a subagent's report does; any other waits in its context, written but starting no run, until something else
-// wakes it. The user writes in a channel's chat as in any other, and their messages go out the same way.
+// wakes it. A member that joined quietly gets only the messages that name it, and reads the rest when it wants. The
+// user writes in a channel's chat as in any other, and their messages go out the same way.
 //
 // A message is posted in one commit with the task that delivers it (`Deliver`), which admits it to each member in a
 // commit of its own (one admission per commit), so a stop of the server resumes the delivery where it was.
 import type { Context } from "@earendil-works/chord/context";
-import { lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import {
 	type ConversationId,
 	defineDoc,
@@ -155,26 +156,32 @@ const Deliver = defineTask<DeliverInput, DeliverState, null>({
 });
 
 /** A channel as its chat's meta has it (`MetaState.channel`, `members`), read before a commit's first write. */
-type Channel = { name: string; members: number[] };
+type Channel = { name: string; members: number[]; quiet: number[] };
 
 /**
  * Posts a message in a channel, in the caller's commit: who gets it, and whom it wakes, as the channel's members are
  * now (`channel`, read before the commit's first write). The sender is left out. `entry` or `submission` says where
  * the message itself is.
  */
-async function deliver(tx: Tx, channelId: ConversationId, channel: Channel, message: ChannelMessage, sender: ConversationId | undefined, where: { entry: EntryId } | { submission: SubmissionId }): Promise<{ recipients: number; woken: ConversationId[]; outside: ConversationId[] }> {
+async function deliver(tx: Tx, channelId: ConversationId, channel: Channel, message: ChannelMessage, sender: ConversationId | undefined, where: { entry: EntryId } | { submission: SubmissionId }): Promise<{ recipients: number; woken: ConversationId[]; skipped: number; outside: ConversationId[] }> {
 	const named = mentioned(message.text);
 	const members = channel.members.filter((id) => id !== sender) as ConversationId[];
-	const recipients = members.map((id) => ({ conversationId: id, wake: named.includes(id) }));
+	// A quiet member gets only what names it.
+	const recipients = members.filter((id) => named.includes(id) || !channel.quiet.includes(id)).map((id) => ({ conversationId: id, wake: named.includes(id) }));
 	if (recipients.length > 0) {
 		await tx.createTask(Deliver, { channel: channel.name, channelId, recipients, message, ...where }, { ownership: { kind: "conversation" }, background: true, conversationId: channelId });
 	}
-	return { recipients: recipients.length, woken: named.filter((id) => members.includes(id)), outside: named.filter((id) => id !== sender && !channel.members.includes(id)) };
+	return {
+		recipients: recipients.length,
+		woken: named.filter((id) => members.includes(id)),
+		skipped: members.length - recipients.length,
+		outside: named.filter((id) => id !== sender && !channel.members.includes(id)),
+	};
 }
 
 async function channelIn(tx: Tx, channelId: ConversationId): Promise<Channel> {
 	const meta = await tx.doc(MetaDoc, channelId);
-	return { name: meta.channel!, members: [...(meta.members ?? [])] };
+	return { name: meta.channel!, members: [...(meta.members ?? [])], quiet: [...(meta.quiet ?? [])] };
 }
 
 /** A channel's name, when the conversation is one. */
@@ -221,7 +228,9 @@ const DESCRIPTION =
 	"title), at your next step if you are working. A message that names you with @ and your conversation ID wakes you " +
 	"when you are idle; any other waits in your context until something else does. Do not use this tool unless the user " +
 	"asked for it or agreed to it. Actions: join (channel; one that does not exist is created; returns your ID, the " +
-	"members, the recent messages and the channel's link, which history_read reads further back), leave (channel), say " +
+	"members, the recent messages and the channel's link, which history_read reads further back; quiet: true to get only " +
+	"the messages that name you, and read the rest with history_read when you need it; join again without it to get " +
+	"every message), leave (channel), say " +
 	"(channel, text: one message; name members with @<conversation ID> to wake them, such as a subagent's ID from its " +
 	"spawn). Say what others need to know or act on (a finding, a blocker, a result, a question), not progress or " +
 	"acknowledgements.";
@@ -231,11 +240,16 @@ export type ChannelCallDetails = {
 	action: "join" | "leave" | "say";
 	channel: string;
 	channelId: ConversationId;
-	/** join: the members, this conversation among them, in the order they joined. */
+	/** join: the members, this conversation among them, in the order they joined; whether it joined quietly. */
 	members?: number[];
-	/** say: the message's entry in the channel, how many got it, whom it woke, and whom it named outside the channel. */
+	quiet?: boolean;
+	/**
+	 * say: the message's entry in the channel, how many got it, how many quiet members it did not name and so skipped,
+	 * whom it woke, and whom it named outside the channel.
+	 */
 	entry?: EntryId;
 	recipients?: number;
+	skipped?: number;
 	woken?: number[];
 	outside?: number[];
 };
@@ -247,6 +261,7 @@ const channelTool = defineTool({
 		action: union([lit("join"), lit("leave"), lit("say")]),
 		channel: str({ description: "The channel's name, such as #tau" }),
 		text: opt(str({ description: "say: the message" })),
+		quiet: opt(bool({ description: "join: get only the messages that name you" })),
 	}, { open: true }),
 	// A say cut off by a crash is not run again: the message may be out already.
 	replay: "unsafe",
@@ -258,14 +273,15 @@ const channelTool = defineTool({
 		const index = (await api.snapshot(ChannelsIndex, callContext))?.channels ?? {};
 		const existing = Object.hasOwn(index, name) ? index[name] : undefined;
 		const serverId = (await api.snapshot(ServerDoc, callContext))?.id ?? "";
-		/** A member as the model reads it: `812 (Fix the build)`. */
-		const who = async (id: number) => {
-			if (id === self) return `${id} (you)`;
-			const title = (await api.snapshot(MetaDoc, id as ConversationId, callContext))?.title;
-			return title === undefined ? `${id}` : `${id} (${title})`;
+		/** A member as the model reads it: `812 (Fix the build)`, `812 (Fix the build, quiet)`. */
+		const who = async (id: number, quiet = false) => {
+			const title = id === self ? "you" : (await api.snapshot(MetaDoc, id as ConversationId, callContext))?.title;
+			const said = [title, quiet ? "quiet" : undefined].filter((each) => each !== undefined);
+			return said.length === 0 ? `${id}` : `${id} (${said.join(", ")})`;
 		};
 
 		if (args.action === "join") {
+			const quiet = args.quiet === true;
 			const joined = await api.commit(async (tx) => {
 				const channels = await tx.doc(ChannelsIndex);
 				let channelId = Object.hasOwn(channels.channels, name) ? channels.channels[name] : undefined;
@@ -282,18 +298,24 @@ const channelTool = defineTool({
 				const meta = await tx.doc(MetaDoc, channelId);
 				meta.members ??= [];
 				if (!meta.members.includes(self)) meta.members.push(self);
-				return { channelId, created, members: [...meta.members] };
+				// Joining again switches between quiet and not.
+				const others = (meta.quiet ?? []).filter((id) => id !== self);
+				if (quiet) meta.quiet = [...others, self];
+				else if (meta.quiet !== undefined) meta.quiet = others;
+				return { channelId, created, members: [...meta.members], quiet: [...(meta.quiet ?? [])] };
 			}, callContext);
 			const page = await api.commit((tx) => tx.scanEntries({ conversationId: joined.channelId, order: "descending" }, RECENT), callContext);
 			const recent = page.items.map(line).filter((each) => each !== undefined).reverse();
-			const members = await Promise.all(joined.members.map(who));
+			const members = await Promise.all(joined.members.map((id) => who(id, joined.quiet.includes(id))));
+			const link = chatLink(serverId, joined.channelId);
 			return reply(
 				[
-					`${joined.created ? "Created and joined" : "Joined"} #${name} (${chatLink(serverId, joined.channelId)}). You are ${self} here; name a member with @ and its ID to wake it.`,
-					`Members: ${members.join(", ")}. The user writes as user.`,
+					`${joined.created ? "Created and joined" : "Joined"} #${name}${quiet ? " quietly" : ""} (${link}). You are ${self} here; name a member with @ and its ID to wake it.`,
+					...(quiet ? [`Only messages that name you (@${self}) reach you, and wake you; read the rest with history_read on ${link}.`] : []),
+					`Members: ${members.join(", ")}. A quiet member gets only what names it. The user writes as user.`,
 					recent.length === 0 ? "No messages yet." : `Recent messages:\n${recent.join("\n")}`,
 				].join("\n"),
-				{ action: "join", channel: name, channelId: joined.channelId, members: joined.members },
+				{ action: "join", channel: name, channelId: joined.channelId, members: joined.members, ...(quiet ? { quiet: true } : {}) },
 			);
 		}
 		if (existing === undefined) return reply(`No channel #${name}.`);
@@ -303,6 +325,7 @@ const channelTool = defineTool({
 			await api.commit(async (tx) => {
 				const meta = await tx.doc(MetaDoc, existing);
 				meta.members = (meta.members ?? []).filter((id) => id !== self);
+				if (meta.quiet !== undefined) meta.quiet = meta.quiet.filter((id) => id !== self);
 			}, callContext);
 			return reply(`Left #${name}.`, { action: "leave", channel: name, channelId: existing });
 		}
@@ -326,14 +349,16 @@ const channelTool = defineTool({
 			const sent = await deliver(tx, existing, state, message, self, { entry: entry.id });
 			return { entry: entry.id, ...sent };
 		}, callContext);
-		const woke = posted.woken.length === 0 ? "" : `; woke ${(await Promise.all(posted.woken.map(who))).join(", ")}`;
+		const woke = posted.woken.length === 0 ? "" : `; woke ${(await Promise.all(posted.woken.map((id) => who(id)))).join(", ")}`;
+		const skipped = posted.skipped === 0 ? "" : ` ${posted.skipped} quiet member${posted.skipped === 1 ? "" : "s"} not named, so not told.`;
 		const outside = posted.outside.length === 0 ? "" : ` Not in #${name}, so not told: ${posted.outside.join(", ")}.`;
-		return reply(`Posted #${posted.entry} in #${name}, to ${posted.recipients} member${posted.recipients === 1 ? "" : "s"}${woke}.${outside}`, {
+		return reply(`Posted #${posted.entry} in #${name}, to ${posted.recipients} member${posted.recipients === 1 ? "" : "s"}${woke}.${skipped}${outside}`, {
 			action: "say",
 			channel: name,
 			channelId: existing,
 			entry: posted.entry,
 			recipients: posted.recipients,
+			...(posted.skipped === 0 ? {} : { skipped: posted.skipped }),
 			...(posted.woken.length === 0 ? {} : { woken: posted.woken }),
 			...(posted.outside.length === 0 ? {} : { outside: posted.outside }),
 		});
