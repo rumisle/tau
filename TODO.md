@@ -8,6 +8,50 @@ doc's hidden spans, `tau.edit` and `tau.version` entries, `conversation.version`
 hidden ones too. To do: send `edit`, hide what `tau.versions` hides and the two entry kinds, mark an edited message,
 and switch versions from hover `‹ 2/3 ›` and the message's context menu.
 
+## A deploy that changes a tool costs every working chat its prompt cache twice
+
+Seen on a server's restarts from October 21 to December 9, 2026 (80 restarts, Anthropic models, chats whose cache was
+still warm):
+
+- **A restart that changes no tool keeps the cache**: 59 of 59 first calls after one read it whole.
+- **A restart that changes any tool** (adds one, or changes a description or parameters, the codemode tool's included)
+  makes durable append one system message to every conversation that removes every tool and adds every tool again
+  (`toolsRemoved` and `toolsAdded` each the whole list, with the codemode section). In 15 of 16 such cases:
+  1. The first call after it reads only the tool definitions (8k to 14k tokens) and writes nothing past them
+     (`cacheWrite` 0, or only that prefix): the whole conversation is billed as uncached input. Example: 615k tokens
+     in, 13.7k read, 0 written, $2.47 on Opus.
+  2. The next call writes the whole conversation again: 13.7k read, 615k written, $3.09.
+  3. The call after that reads it again.
+
+  The one exception: a second deploy 18 minutes after the first, with the same tool definitions.
+- **A restart that changes a system prompt section but no tool** (agents-md, preamble, the codemode section alone):
+  sometimes a hit, sometimes one miss that writes; never the double miss.
+
+Why, as far as the numbers say:
+
+- When that system message ends the request (the run resumes after the restart with no new user message), pi-ai's
+  Anthropic provider puts the conversation's cache breakpoint on its last block, a `tool_addition`
+  (`convertMessages` in `api/anthropic-messages.ts`, "Add cache_control to the last user or system message"). The API
+  neither reads nor writes the cache there: only the earlier breakpoints (tools, system) hit, and nothing new is
+  written. Requests after a system message that end in a user message write normally (a deploy's first message from
+  the user wrote 30k to 53k).
+- The next request, its breakpoint on a tool result after the system message, does not reach the prefix cached before
+  the restart either, so it writes everything again. Not understood yet: whether `tool_addition` and `tool_removal`
+  blocks change the cache key for all that follows, or the API's lookback (about 20 blocks before a breakpoint) misses
+  the old entry. Looking at the request bodies would settle it.
+
+To do, both upstream in pi:
+
+1. **pi-ai**: when the last message is a system message, put the conversation's breakpoint on the last user message
+   (tool result or text) before it, so the first call after a deploy reads the cached conversation up to there and
+   writes there, paying full price only for the short system message. Mind Anthropic's limit of four breakpoints: with
+   an OAuth token the system prompt has two and the tools one.
+2. **durable**: on a tool change, remove and add only the tools that changed, not all of them, so the system message
+   is small and touches as little as possible.
+
+Then check with a deploy that changes one tool description: the first call after it should read nearly the whole
+conversation, and the second should not write it again.
+
 ## Compress requests to Anthropic
 
 Every turn sends the whole conversation again; Anthropic's API takes it gzipped (`Content-Encoding: gzip`, gzip only:
