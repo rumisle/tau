@@ -376,3 +376,49 @@ describe("history index from before tool calls", () => {
 		}
 	});
 });
+
+describe("history_read of a working chat", () => {
+	test("live: the answer streaming in after the newest entry, gone once it is an entry; status says where it is", async () => {
+		// A slow dev model: `!doc` streams a long answer at 40 tokens a second, to read while it streams.
+		const host = await openHost({ devTokensPerSecond: 40, cwd: tmpdir() });
+		const server = await serve(host);
+		const client = await TauClient.connect(server.url);
+		try {
+			const { dialog } = await client.request("conversation.create", {});
+			const replica = new ConversationReplica(dialog.conversation.id);
+			await replica.sync(client);
+			const caller = (await client.request("conversation.create", {})).dialog.conversation.id as ConversationId;
+			const read = (args: ReadArgs) => host.history.read(caller, args, BACKGROUND_CONTEXT);
+			const live = () => (replica.docs["pi.live"] as { generation?: { message?: { content: { type: string; text?: string }[] } } } | undefined)?.generation?.message;
+			await client.request("conversation.submit", { conversationId: replica.id, requestId: "live-1", content: "!doc 2" });
+			await until(replica, () => (live()?.content.find((part) => part.type === "text")?.text?.length ?? 0) > 40);
+
+			const chatLink = (await read({ link: "this" })).chat.link.replace(/\/\d+$/, `/${replica.id}`);
+			const during = await read({ link: chatLink });
+			assert.equal(during.chat.status, "working");
+			assert.ok(during.live !== undefined, "a working chat's answer in progress");
+			const streamed = during.live.parts.find((part) => part.kind === "assistant");
+			assert.ok(streamed !== undefined && streamed.text.length > 0, JSON.stringify(during.live));
+			assert.equal(during.entries.at(-1)?.parts[0]?.kind, "user", "the answer is not an entry yet");
+			// kinds narrows live parts as it does entries'.
+			assert.equal((await read({ link: chatLink, kinds: ["user"] })).live, undefined);
+			// An entry linked in the middle of the chat is not its newest end: no live.
+			assert.equal((await read({ link: `${chatLink}/${during.entries[0]!.id}`, older: 0, newer: 0 })).live, undefined, "only at the newest end");
+
+			const { doingText } = await import("../src/subagent.ts");
+			const doing = doingText(replica.docs["pi.live"] as never, undefined, Date.now());
+			assert.match(doing ?? "", /^writing its next message, now at: \S/);
+
+			// Stopped, the answer so far becomes an entry (aborted), and live is gone.
+			await client.request("conversation.abort", { conversationId: replica.id });
+			await until(replica, () => idle(replica));
+			const done = await read({ link: chatLink });
+			assert.equal(done.live, undefined, "once it is an entry, not live");
+			assert.ok(done.entries.at(-1)?.parts.some((part) => part.kind === "assistant"), JSON.stringify(done.entries.at(-1)));
+		} finally {
+			client.close();
+			await server.close();
+			await host.close();
+		}
+	});
+});

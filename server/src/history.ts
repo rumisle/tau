@@ -87,7 +87,13 @@ export type HistoryIndex = {
 type CursorValue = { o: number; n: number };
 
 export type ReadArgs = { link?: string; kinds?: HistoryKind[]; older?: number; newer?: number; part?: number; offset?: number; truncate?: boolean };
-export type ReadResult = { chat: ChatCard; entries: ReadEntry[]; older: ReadArgs | null; newer: ReadArgs | null };
+/**
+ * What a working chat is writing or running now, after its newest entry: the answer streaming in (`pi.live`'s
+ * generation partial) and the output of its running tool calls. Not an entry yet, so it has no ID or link; the entry
+ * it becomes replaces it once the answer or the call ends.
+ */
+export type LiveRead = { parts: Part[] };
+export type ReadResult = { chat: ChatCard; entries: ReadEntry[]; older: ReadArgs | null; newer: ReadArgs | null; live?: LiveRead };
 
 /** A conversation, or one of its entries, as a link or an alias names it. */
 export type Address = { conversation: ConversationId; entry?: EntryId };
@@ -207,7 +213,10 @@ export class History {
 			}, context);
 		}
 		const card = await this.card(id, context);
-		if (anchor === undefined) return { chat: card, entries: [], older: null, newer: null };
+		if (anchor === undefined) {
+			const live = card.status === "working" ? await this.live(id, kinds, whole, context) : undefined;
+			return { chat: card, entries: [], older: null, newer: null, ...(live === undefined ? {} : { live }) };
+		}
 
 		// The window: `older` shown entries before the anchor and `newer` after it, one more each way to know there is more.
 		const before: EntryRecord[] = [];
@@ -251,7 +260,28 @@ export class History {
 		const page = (count: number) => (count === 0 ? 9 : count);
 		const olderNext = before.length > older ? { link: this.link(id, before[older]!.id), older: page(older), newer: 0, ...(args.kinds === undefined ? {} : { kinds: args.kinds }) } : null;
 		const newerNext = after.length > newer ? { link: this.link(id, after[newer]!.id), older: 0, newer: page(newer), ...(args.kinds === undefined ? {} : { kinds: args.kinds }) } : null;
-		return { chat: card, entries, older: olderNext, newer: newerNext };
+		// At the newest end of a working chat: what it is writing or running now. Not with one entry read whole.
+		const live = card.status === "working" && newerNext === null && !alone ? await this.live(id, kinds, whole, context) : undefined;
+		return { chat: card, entries, older: olderNext, newer: newerNext, ...(live === undefined ? {} : { live }) };
+	}
+
+	/** A working chat's answer in progress and its running calls' output, as parts; undefined when it has none. */
+	async live(id: ConversationId, kinds: ReadonlySet<HistoryKind>, whole: boolean, context: Context): Promise<LiveRead | undefined> {
+		const state = await this.#host.harness.snapshot(LiveDoc, id, context);
+		const message = state?.generation?.message as AssistantMessage | undefined;
+		const parts = message === undefined ? [] : assistantParts(message, new Map());
+		for (const slot of state?.tools ?? []) {
+			if (slot.status === "running" && slot.output !== undefined && slot.output.trim() !== "") parts.push({ kind: "tool_output", name: slot.name, text: slot.output });
+		}
+		// The newest of a long answer or output is what says where it is.
+		const shown = parts
+			.filter((part) => kinds.has(part.kind))
+			.map((part) => {
+				if (whole) return part;
+				const piece = cut(part.text, { maxLines: PART_LINES, maxBytes: PART_BYTES, tail: true });
+				return piece.truncated === undefined ? part : { ...part, text: piece.text, truncated: piece.truncated };
+			});
+		return shown.length === 0 ? undefined : { parts: shown };
 	}
 
 	async search(caller: ConversationId, args: SearchArgs, context: Context, callId?: string): Promise<SearchResult> {
@@ -429,6 +459,11 @@ export function entryParts(entry: EntryRecord, results: ReadonlyMap<string, Entr
 		return [{ kind: "assistant", text, summary: true }];
 	}
 	if (entry.kind !== "pi.assistant" || message.role !== "assistant") return [];
+	return assistantParts(message, results);
+}
+
+/** An answer's parts in order, each call followed by its result when `results` has it. */
+function assistantParts(message: AssistantMessage, results: ReadonlyMap<string, EntryRecord>): Part[] {
 	const parts: Part[] = [];
 	for (const block of message.content) {
 		if (block.type === "text" && block.text.trim() !== "") parts.push({ kind: "assistant", text: block.text });
@@ -475,7 +510,8 @@ const READ_DESCRIPTION =
 	'"this" (default) or "owner". older/newer size the window; older: 0, newer: 0 reads one entry whole. The result: ' +
 	"chat (link, title, status, owner, forkOf, subagents), entries (id; an entry's link is chat.link + /id; parts by " +
 	"kind: user, assistant, reasoning, tool_call, tool_output), and older/newer: the arguments to call again for the " +
-	"entries before or after. A cut part has next: the arguments to read the rest. kinds narrows the parts shown.";
+	"entries before or after. A cut part has next: the arguments to read the rest. kinds narrows the parts shown. " +
+	"live, at the newest end of a working chat: what it is writing or running now, not an entry yet (the newest of a long part).";
 
 const SEARCH_DESCRIPTION =
 	"Search the chats of this server, yours included past its compaction, for messages: what the user wrote, answers, " +

@@ -106,7 +106,18 @@ export function doingText(live: LiveState | undefined, since: number | undefined
 		return `${verb} ${names}${since === undefined ? "" : ` for ${formatDuration(Math.max(0, now - since))}`}`;
 	}
 	if (live.run.afterRun !== undefined) return "finishing its answer";
-	return "writing its next message";
+	const at = lastLine(live.generation?.message as AssistantMessage | undefined);
+	return at === undefined ? "writing its next message" : `writing its next message, now at: ${at}`;
+}
+
+/** The last line an answer in progress has written, text or thinking, cut to 80 characters. */
+function lastLine(message: AssistantMessage | undefined): string | undefined {
+	for (const block of [...(message?.content ?? [])].reverse()) {
+		const text = block.type === "text" ? block.text : block.type === "thinking" ? block.thinking : "";
+		const line = text.split("\n").map((each) => each.trim()).findLast((each) => each !== "" && !each.startsWith("```"));
+		if (line !== undefined) return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+	}
+	return undefined;
 }
 
 /** Said in a report whose work was given in a part of the chat an edit hid (src/versions.ts). */
