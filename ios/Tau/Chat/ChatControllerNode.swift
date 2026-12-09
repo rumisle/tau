@@ -47,8 +47,9 @@ final class ChatControllerNode: ASDisplayNode {
     let historyNode: ListViewImpl
     let inputPanelNode: ChatInputPanelNode
     /// The channel members matching an @ in the field, over it (docs/channels.md).
-    private let mentionsView = MentionSuggestionsView()
-    private var mentions: [MentionCandidate] = []
+    private var mentionPanel: MentionPanelNode?
+    /// The panel came and has not been laid out: its first layout places it at once, and its rows spring up.
+    private var mentionPanelIsNew = false
     private let selectionPanel = SelectionPanelView()
     /// In place of the input panel while the chat is searched: where in the results, and Up and Down to step.
     private let searchPanel = ChatSearchPanelView()
@@ -248,11 +249,35 @@ final class ChatControllerNode: ASDisplayNode {
         }
         // A channel's members to name, over the field while an @ is being typed (docs/channels.md).
         self.inputPanelNode.mentionsChanged = { [weak self] candidates in
-            self?.mentions = candidates
-            self?.relayout(.animated(duration: 0.2, curve: .easeInOut))
+            self?.updateMentions(candidates)
         }
-        self.mentionsView.selected = { [weak self] candidate in
-            self?.inputPanelNode.insertMention(candidate)
+    }
+
+    /// The members matching an @ in the field (docs/channels.md): Telegram's mention panel comes with the first, follows
+    /// what is typed, and goes with the last.
+    private func updateMentions(_ candidates: [MentionCandidate]) {
+        if candidates.isEmpty {
+            if let panel = self.mentionPanel {
+                self.mentionPanel = nil
+                panel.isUserInteractionEnabled = false
+                panel.animateOut { [weak panel] in
+                    panel?.removeFromSupernode()
+                }
+            }
+            return
+        }
+        if self.mentionPanel == nil {
+            let panel = MentionPanelNode(theme: self.theme)
+            panel.selected = { [weak self] candidate in
+                self?.inputPanelNode.insertMention(candidate)
+            }
+            self.mentionPanel = panel
+            self.mentionPanelIsNew = true
+            self.insertSubnode(panel, belowSubnode: self.inputPanelNode)
+            panel.update(candidates: candidates)
+            self.relayout(.immediate)
+        } else {
+            self.mentionPanel?.update(candidates: candidates)
         }
     }
 
@@ -269,8 +294,6 @@ final class ChatControllerNode: ASDisplayNode {
         self.view.addGestureRecognizer(selectionTap)
         self.bottomEdgeEffectView.isUserInteractionEnabled = false
         self.view.insertSubview(self.bottomEdgeEffectView, belowSubview: self.inputPanelNode.view)
-        self.mentionsView.isHidden = true
-        self.view.addSubview(self.mentionsView)
         self.selectionPanel.alpha = 0.0
         self.searchPanel.alpha = 0.0
         self.searchPanel.isUserInteractionEnabled = false
@@ -1322,12 +1345,15 @@ final class ChatControllerNode: ASDisplayNode {
                 }
             }
             self.inputPanelNode.isUserInteractionEnabled = !isSelecting && !isSearchingChat
-            let mentionsHeight = MentionSuggestionsView.height(count: self.mentions.count)
-            self.mentionsView.isHidden = self.mentions.isEmpty || isSelecting || isSearchingChat
-            if !self.mentions.isEmpty {
-                let mentionsFrame = CGRect(x: panelFrame.minX, y: panelFrame.minY - 8.0 - mentionsHeight, width: panelWidth, height: mentionsHeight)
-                transition.updateFrame(view: self.mentionsView, frame: mentionsFrame)
-                self.mentionsView.update(candidates: self.mentions, theme: self.theme, size: mentionsFrame.size, transition: transition)
+            if let mentionPanel = self.mentionPanel {
+                // As Telegram's input context panel: over the chat from under the bar to the bottom, its rows above
+                // the field.
+                let mentionsFrame = CGRect(x: 0.0, y: navigationHeight, width: size.width, height: max(0.0, size.height - navigationHeight))
+                let panelTransition: ContainedViewLayoutTransition = self.mentionPanelIsNew ? .immediate : transition
+                self.mentionPanelIsNew = false
+                mentionPanel.isHidden = isSelecting || isSearchingChat
+                panelTransition.updateFrame(node: mentionPanel, frame: mentionsFrame)
+                mentionPanel.updateLayout(size: mentionsFrame.size, leftInset: layout.safeInsets.left, rightInset: layout.safeInsets.right, bottomInset: size.height - panelFrame.minY + 8.0, theme: self.theme, transition: panelTransition)
             }
 
             let searchFrame = CGRect(x: panelFrame.minX, y: size.height - bottomInset - (keyboardHeight > 0.0 ? 8.0 : max(0.0, 8.0 - layout.intrinsicInsets.bottom)) - 48.0, width: panelWidth, height: 48.0)

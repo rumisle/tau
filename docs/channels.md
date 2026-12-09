@@ -119,7 +119,8 @@ and the gap stays from the user's own previous message.
   `Said in #tau` and what came of it on the right; a message it got in a subagent report's quote, `Fix the build in
   #tau`, and `mentioned you`. A tap opens the channel at the message, marked, as a found message is.
 - **`@` in a channel's field** lists the members whose titles match what follows it, over the field in its glass
-  (`MentionSuggestionsView`); one picked shows by its title, marked with its conversation, goes out as
+  (Telegram's mention panel, `MentionPanelNode`: it springs up from the field, rows that stop matching leave, three
+  and a half show and the rest scroll); one picked shows by its title, marked with its conversation, goes out as
   `@<conversation>`, and a backspace takes it whole.
 - **Names and mentions** read as the chats' titles now, the list's, so a chat renamed reads by its new name everywhere
   (else the title the message kept, `named`): the store makes each `@812` a Markdown link,
