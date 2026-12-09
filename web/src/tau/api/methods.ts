@@ -9,14 +9,14 @@ import { DEFAULT_APP_CONFIG } from '../../limits';
 import { draftsOf, writeDraft } from '../db/drafts';
 import { agentPatchOf } from './agent';
 import {
-  buildChat, buildChatId, buildReadState, buildThreadInfo, buildUser, entryIdOf,
+  buildChat, buildChatId, buildReadState, buildThreadInfo, buildUser, colorMembers, entryIdOf,
 } from './builders';
 import { downloadMedia } from './media';
 import { toMarkdown } from './outgoing';
 import {
-  chatListMessage, dialogs, draftHistory, editMessage, fetchHistory, isDraftChat, isListed, mark, markRead,
-  pin, rename, requestDialog, searchConversation, searchConversations, searchMessage, sendChatListMessages, sendText,
-  stop,
+  CHANNELS_FOLDER, chatListMessage, dialogs, draftHistory, editMessage, fetchHistory, isDraftChat, isListed, mark,
+  markRead, noteChannelsFolder, pin, rename, requestDialog, searchConversation, searchConversations, searchMessage,
+  sendChatListMessages, sendText, stop,
 } from './session';
 
 // Telegram's seven peer colors, which its server sends with `help.getPeerColors`; without them avatars are black
@@ -95,6 +95,8 @@ export const methods: Record<string, (...args: any[]) => unknown> = {
     sendChatListMessages(messages);
     const pinned = listed.filter((dialog) => dialog.pinned).sort((a, b) => b.pinned! - a.pinned!);
     const chatIds = listed.map((dialog) => buildChatId(dialog.conversation.id));
+    // Channels' members colored before their users are built (docs/channels.md)
+    dialogs.ordered().forEach(colorMembers);
     return {
       chatIds,
       chats: listed.map(buildChat),
@@ -196,8 +198,16 @@ export const methods: Record<string, (...args: any[]) => unknown> = {
   },
 
   fetchChatFolders() {
-    // No folders: the list without tabs
-    return { byId: {}, orderedIds: [ALL_FOLDER_ID], areTagsEnabled: false };
+    // No folders but Channels, once there is one: else the list without tabs
+    if (!dialogs.ordered().some((dialog) => dialog.channel !== undefined)) {
+      return { byId: {}, orderedIds: [ALL_FOLDER_ID], areTagsEnabled: false };
+    }
+    noteChannelsFolder();
+    return {
+      byId: { [CHANNELS_FOLDER.id]: CHANNELS_FOLDER },
+      orderedIds: [ALL_FOLDER_ID, CHANNELS_FOLDER.id],
+      areTagsEnabled: false,
+    };
   },
 
   fetchPeerColors() {

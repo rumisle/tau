@@ -3,8 +3,8 @@ import SwiftSignalKit
 
 /// A chat folder, as Telegram's ChatListFilter (docs/folders.md): a tab over the chat list that shows the chats it
 /// takes in and leaves out the ones it excludes. Telegram takes in chat types (contacts, groups, bots); tau's chats
-/// differ by where they run, so a folder takes in servers, plus chats by hand and two live categories:
-/// chats an agent is working in, and unread ones.
+/// differ by where they run, so a folder takes in servers, plus chats by hand and three live categories:
+/// chats an agent is working in, unread ones, and channels (docs/channels.md).
 struct ChatFolder: Codable, Equatable {
     var id: Int32
     var title: String
@@ -16,6 +16,8 @@ struct ChatFolder: Codable, Equatable {
     var working = false
     /// Chats with an answer not seen.
     var unread = false
+    /// Channels (docs/channels.md), as Telegram's folders take in groups.
+    var channels = false
     /// Never these chats.
     var excludedChats: [Int] = []
     /// Telegram's "Read" exclusion: only chats with something new.
@@ -25,7 +27,36 @@ struct ChatFolder: Codable, Equatable {
 
     /// Whether it takes in anything at all.
     var isEmpty: Bool {
-        return self.servers.isEmpty && self.chats.isEmpty && !self.working && !self.unread
+        return self.servers.isEmpty && self.chats.isEmpty && !self.working && !self.unread && !self.channels
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, servers, chats, working, unread, channels, excludedChats, excludeRead, excludeArchived
+    }
+
+    init(id: Int32, title: String, servers: [Int] = [], chats: [Int] = [], working: Bool = false, unread: Bool = false, channels: Bool = false) {
+        self.id = id
+        self.title = title
+        self.servers = servers
+        self.chats = chats
+        self.working = working
+        self.unread = unread
+        self.channels = channels
+    }
+
+    /// Folders saved before a key was added read it as its default.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(Int32.self, forKey: .id)
+        self.title = try container.decode(String.self, forKey: .title)
+        self.servers = try container.decodeIfPresent([Int].self, forKey: .servers) ?? []
+        self.chats = try container.decodeIfPresent([Int].self, forKey: .chats) ?? []
+        self.working = try container.decodeIfPresent(Bool.self, forKey: .working) ?? false
+        self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+        self.channels = try container.decodeIfPresent(Bool.self, forKey: .channels) ?? false
+        self.excludedChats = try container.decodeIfPresent([Int].self, forKey: .excludedChats) ?? []
+        self.excludeRead = try container.decodeIfPresent(Bool.self, forKey: .excludeRead) ?? false
+        self.excludeArchived = try container.decodeIfPresent(Bool.self, forKey: .excludeArchived) ?? true
     }
 
     func contains(_ dialog: DialogModel) -> Bool {
@@ -44,6 +75,9 @@ struct ChatFolder: Codable, Equatable {
         if self.working && (dialog.busy || !dialog.workingSubagents.isEmpty) {
             return true
         }
+        if self.channels && dialog.channel != nil {
+            return true
+        }
         return self.unread && dialog.isUnread
     }
 }
@@ -56,6 +90,7 @@ final class ChatFolderStore {
 
     private static let key = "chatFolders"
     private static let seededKey = "chatFoldersSeeded"
+    private static let channelsSeededKey = "chatFoldersChannelsSeeded"
     private let promise: ValuePromise<[ChatFolder]>
     private(set) var folders: [ChatFolder]
     private let isEphemeral: Bool
@@ -117,7 +152,7 @@ final class ChatFolderStore {
         var suggested: [ChatFolder] = []
         var id = self.nextId
         func add(_ folder: ChatFolder) {
-            guard !self.folders.contains(where: { $0.servers == folder.servers && $0.working == folder.working && $0.unread == folder.unread && $0.chats.isEmpty }) else {
+            guard !self.folders.contains(where: { $0.servers == folder.servers && $0.working == folder.working && $0.unread == folder.unread && $0.channels == folder.channels && $0.chats.isEmpty }) else {
                 return
             }
             suggested.append(folder)
@@ -131,6 +166,9 @@ final class ChatFolderStore {
         }
         add(ChatFolder(id: id, title: "Working", working: true))
         add(ChatFolder(id: id, title: "Unread", unread: true))
+        if dialogs.contains(where: { $0.channel != nil }) {
+            add(ChatFolder(id: id, title: "Channels", channels: true))
+        }
         return suggested
     }
 
@@ -145,5 +183,17 @@ final class ChatFolderStore {
         }
         let suggestions = self.suggestions(store: store, dialogs: dialogs)
         self.set(suggestions.filter { !$0.servers.isEmpty })
+    }
+
+    /// The first time there is a channel: a Channels folder, as the IRC client's list of channels, unless the user has one.
+    func addChannelsIfNeeded(store: TauStore, dialogs: [DialogModel]) {
+        guard !store.isDemo, !self.isEphemeral, !UserDefaults.standard.bool(forKey: ChatFolderStore.channelsSeededKey), dialogs.contains(where: { $0.channel != nil && !$0.hidden }) else {
+            return
+        }
+        UserDefaults.standard.set(true, forKey: ChatFolderStore.channelsSeededKey)
+        guard !self.folders.contains(where: \.channels) else {
+            return
+        }
+        self.update(ChatFolder(id: self.nextId, title: "Channels", channels: true))
     }
 }

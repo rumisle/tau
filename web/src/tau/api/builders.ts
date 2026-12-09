@@ -3,11 +3,12 @@
 import type { Dialog, Entry } from 'tau-client/protocol';
 
 import type {
-  ApiChat, ApiMessage, ApiPageBlock, ApiRichMessage, ApiThreadInfo, ApiUser,
+  ApiChat, ApiFormattedText, ApiMessage, ApiMessageEntity, ApiPageBlock, ApiRichMessage, ApiRichText, ApiThreadInfo,
+  ApiUser,
 } from '../../api/types';
 import type { ThreadReadState } from '../../types';
 import type { ApiTauPart, RunSpeed } from './types';
-import { MAIN_THREAD_ID } from '../../api/types';
+import { ApiMessageEntityTypes, MAIN_THREAD_ID } from '../../api/types';
 
 import { ARCHIVED_FOLDER_ID } from '../../config';
 import { STRINGS } from '../strings';
@@ -49,7 +50,34 @@ export function buildTitle(dialog: Dialog) {
   return dialog.title || `Chat ${dialog.conversation.id}`;
 }
 
+// Each chat's peer color, by the order members joined the channels it is in (`colorMembers`): its avatar and, in a
+// channel, its name, apart from the others there
+const memberColors = new Map<number, number>();
+// Web A's peer colors in the order a channel's members get them: blue, green, violet, cyan, pink, orange, and red,
+// which reads as an error, last
+const MEMBER_COLORS = [5, 3, 2, 4, 6, 1, 0];
+
+/**
+ * Colors a channel's members by the order they joined, each a color no other member there has while one is left; a
+ * chat keeps the color it got first. Returns those colored now, whose users are to be built again.
+ */
+export function colorMembers(dialog: Dialog) {
+  const taken = new Set<number>();
+  const colored: number[] = [];
+  for (const id of dialog.members ?? []) {
+    let color = memberColors.get(id);
+    if (color === undefined) {
+      color = MEMBER_COLORS.find((each) => !taken.has(each)) ?? MEMBER_COLORS[taken.size % MEMBER_COLORS.length];
+      memberColors.set(id, color);
+      colored.push(id);
+    }
+    taken.add(color);
+  }
+  return colored;
+}
+
 export function buildUser(dialog: Dialog): ApiUser {
+  const color = memberColors.get(dialog.conversation.id);
   return {
     id: buildChatId(dialog.conversation.id),
     isMin: false,
@@ -57,6 +85,7 @@ export function buildUser(dialog: Dialog): ApiUser {
     firstName: buildTitle(dialog),
     phoneNumber: '',
     noStatus: true,
+    color: color === undefined ? undefined : { type: 'regular', color },
   };
 }
 
@@ -96,7 +125,9 @@ export function buildDraftChat(id = DRAFT_CHAT_ID, title: string = STRINGS.NewCh
 export function buildChat(dialog: Dialog): ApiChat {
   return {
     id: buildChatId(dialog.conversation.id),
-    type: 'chatTypePrivate',
+    // A channel reads as a group: its messages in bubbles under their senders' names (docs/channels.md)
+    type: dialog.channel !== undefined ? 'chatTypeBasicGroup' : 'chatTypePrivate',
+    membersCount: dialog.members?.length,
     title: buildTitle(dialog),
     folderId: dialog.archived ? ARCHIVED_FOLDER_ID : undefined,
     isListed: true,
@@ -182,6 +213,8 @@ export type MessageContext = {
   // A subagent's task, by its conversation, from the call that started it
   subagentTask: (conversationId: number) => string | undefined;
   isBusy: (conversationId: number) => boolean;
+  // A chat's title, as the chat list has it now: how a channel shows who said a message and whom it names
+  chatTitle: (conversationId: number) => string | undefined;
   // A model error's fate: asked past (another attempt came), pending (the server may ask again), or the run's end
   errorState: (entryId: number) => 'retried' | 'pending' | 'stands';
   // Model errors the server asked past in the run an entry ends
@@ -405,6 +438,58 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
         tau: { role: 'assistant', parts: [part] },
       };
     }
+    case 'tau.channel.message': {
+      // A channel's message (server/src/channels.ts): the user's as their own, a member's under its name
+      const data = entry.data as ChannelMessageData;
+      const date = Math.floor(data.at / 1000);
+      if (data.from === 'user') {
+        return {
+          ...base,
+          date,
+          isOutgoing: true,
+          senderId: ME_ID,
+          content: { text: buildMentionedText(data.text, context, data.named) },
+        };
+      }
+      // A member's: Web A's group message, a bubble under its sender's name and avatar, the sender's chat a user
+      return {
+        ...base,
+        date,
+        isOutgoing: false,
+        senderId: buildChatId(data.from.conversationId),
+        content: { richMessage: { blocks: buildChannelBlocks(data.text, context, data.named) } },
+      };
+    }
+    case 'tau.channel': {
+      // A channel's message as this chat got it: the channel, who said it, and what; marked when it names this chat
+      const data = entry.data as ChannelDeliveryData;
+      const text = buildChannelBlocks(data.text, context, data.named);
+      const sender = data.from === 'user' ? { title: STRINGS.ChannelYou } : {
+        title: context.chatTitle(data.from) ?? data.title ?? String(data.from),
+        conversationId: data.from,
+      };
+      const isMention = mentionedIn(data.text).includes(entry.conversationId);
+      return {
+        ...base,
+        date: Math.floor(data.at / 1000),
+        isOutgoing: false,
+        senderId: chatId,
+        content: { richMessage: { blocks: text } },
+        tau: {
+          role: 'assistant',
+          parts: [{
+            type: 'channel',
+            channel: data.channel,
+            channelId: data.conversationId,
+            sender,
+            state: isMention ? STRINGS.ChannelMentionedYou : undefined,
+            isMention,
+            text,
+          }],
+          copyText: data.text,
+        },
+      };
+    }
     default:
       // Resets and other kinds: a placeholder per kind
       return {
@@ -577,6 +662,22 @@ function buildToolPart(
         ...base, title: toolCardTitle('send_file'), summary: names.join(', '), isOutputFromStart: true,
       };
     }
+    case 'channel': {
+      // What it said, or that it joined or left, in the card a message it got has (server/src/channels.ts)
+      const details = result?.details;
+      const isSay = args.action === 'say';
+      return {
+        type: 'channel',
+        action: args.action === 'join' || args.action === 'leave' ? args.action : 'say',
+        channel: String(details?.channel ?? args.channel ?? '').replace(/^#/, ''),
+        channelId: details?.channelId,
+        state: status === 'running' ? (isSay ? STRINGS.ChannelSending : undefined)
+          : status === 'failed' || !details ? output : channelCallState(details),
+        isWorking: status === 'running',
+        isFailed: status === 'failed' || (status === 'done' && !details),
+        text: isSay && args.text ? buildChannelBlocks(String(args.text), context) : undefined,
+      };
+    }
     case 'subagent': {
       const childId = result?.details?.conversationId;
       // A send without a message only switches its model or effort: no work of its own, and its quote is the task
@@ -606,6 +707,107 @@ function buildToolPart(
       };
     }
   }
+}
+
+/** A channel's message in its chat (server/src/channels.ts, `ChannelMessage`) */
+type ChannelMessageData = {
+  text: string; from: 'user' | { conversationId: number }; title?: string; named?: Named; at: number;
+};
+/** A channel's message as a member got it (`ChannelDelivery`) */
+type ChannelDeliveryData = {
+  channel: string;
+  conversationId: number;
+  entry: number;
+  from: number | 'user';
+  title?: string;
+  named?: Named;
+  text: string;
+  at: number;
+};
+
+// `@812`, a chat named by its conversation, as the server reads it; not inside a word, as in me@5.dev
+const MENTION = /(?<![A-Za-z0-9_.-])@(\d+)(?![A-Za-z0-9_])/g;
+
+function mentionedIn(text: string) {
+  return [...text.matchAll(MENTION)].map((match) => Number(match[1]));
+}
+
+type Named = { conversationId: number; title?: string }[];
+
+/** How a mention reads: the chat's title now, else when the message named it, else its ID */
+function mentionTitle(conversationId: number, context?: MessageContext, named?: Named) {
+  const title = context?.chatTitle(conversationId)
+    ?? named?.find((each) => each.conversationId === conversationId)?.title;
+  return `@${title ?? conversationId}`;
+}
+
+/** A channel's message as Markdown, each `@812` the chat's title, which opens it (Web A's mention of a user) */
+function buildChannelBlocks(text: string, context?: MessageContext, named?: Named): ApiPageBlock[] {
+  return replaceMentions(buildMarkdownBlocks(text), context, named) as ApiPageBlock[];
+}
+
+// Blocks whose text is code: a mention there is written as it is
+const CODE_TYPES = new Set(['preformatted', 'fixed']);
+
+function replaceMentions(value: unknown, context?: MessageContext, named?: Named): unknown {
+  if (Array.isArray(value)) return value.map((each) => replaceMentions(each, context, named));
+  if (!value || typeof value !== 'object') return value;
+  const node = value as Record<string, unknown>;
+  if (CODE_TYPES.has(node.type as string)) return value;
+  if (node.type === 'plain' && typeof node.text === 'string') {
+    const parts: ApiRichText[] = [];
+    let last = 0;
+    for (const match of node.text.matchAll(MENTION)) {
+      if (match.index > last) parts.push({ type: 'plain', text: node.text.slice(last, match.index) });
+      const conversationId = Number(match[1]);
+      parts.push({
+        type: 'mentionName',
+        text: { type: 'plain', text: mentionTitle(conversationId, context, named) },
+        userId: buildChatId(conversationId),
+      });
+      last = match.index + match[0].length;
+    }
+    if (!parts.length) return value;
+    if (last < node.text.length) parts.push({ type: 'plain', text: node.text.slice(last) });
+    return { type: 'concat', texts: parts };
+  }
+  return Object.fromEntries(Object.entries(node).map(([key, each]) => [key, replaceMentions(each, context, named)]));
+}
+
+/** The user's message in a channel's chat: each `@812` the chat's title, as Web A's mention of a user */
+function buildMentionedText(text: string, context: MessageContext, named?: Named): ApiFormattedText {
+  const entities: ApiMessageEntity[] = [];
+  let shown = '';
+  let last = 0;
+  for (const match of text.matchAll(MENTION)) {
+    shown += text.slice(last, match.index);
+    const conversationId = Number(match[1]);
+    const title = mentionTitle(conversationId, context, named);
+    entities.push({
+      type: ApiMessageEntityTypes.MentionName,
+      offset: shown.length,
+      length: title.length,
+      userId: buildChatId(conversationId),
+    });
+    shown += title;
+    last = match.index + match[0].length;
+  }
+  shown += text.slice(last);
+  return { text: shown, entities: entities.length ? entities : undefined };
+}
+
+/** What came of a channel call, from its result's details: "to 3 members, woke 1", "4 members" */
+function channelCallState(details: { action?: string; members?: number[]; recipients?: number; woken?: number[] }) {
+  if (details.action === 'leave') return undefined;
+  if (details.action === 'join') {
+    const count = details.members?.length ?? 1;
+    return count <= 1 ? STRINGS.ChannelJoinedOne : STRINGS.ChannelJoined.replace('{n}', String(count));
+  }
+  const recipients = details.recipients ?? 0;
+  const to = recipients === 0 ? STRINGS.ChannelToNone
+    : recipients === 1 ? STRINGS.ChannelToOne : STRINGS.ChannelTo.replace('{n}', String(recipients));
+  const woken = details.woken?.length ?? 0;
+  return woken ? `${to}, ${STRINGS.ChannelWoke.replace('{n}', String(woken))}` : to;
 }
 
 /** What a spawn runs on, or a send switched it to (docs/protocol.md: `model`, `thinking`, `fork`), as iOS's card says it under the task */

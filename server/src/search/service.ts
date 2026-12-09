@@ -1,5 +1,6 @@
 // The search index kept current: entries are indexed as the Session commits them, and on start whatever was written
 // before the index caught up (src/search/index.ts).
+import { ChannelMessageEntry, channelLine } from "../channels.ts";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
@@ -52,6 +53,8 @@ export function indexParts(entry: EntryRecord, calls: CallEntries, toolsOnly = f
 
 /** A conversation's searchable parts as the user's search has them: what the user and the model said, and the model's reasoning. */
 export function searchParts(entry: EntryRecord): IndexPart[] {
+	// A channel's message, in the channel: the user's, or an agent's.
+	if (ChannelMessageEntry.is(entry)) return [{ kind: entry.data.from === "user" ? Kind.user : Kind.assistant, text: channelLine(entry.data), idx: 0 }];
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return [];
 	if (entry.kind === "pi.user" && message.role === "user") {
@@ -80,6 +83,7 @@ function userSearchText(content: Extract<Message, { role: "user" }>["content"]):
 
 /** The text of part `idx` of an entry, as `indexParts` indexed it (a tool's output: the result's entry). */
 function partText(entry: EntryRecord, idx: number, kind: number): string | undefined {
+	if (ChannelMessageEntry.is(entry)) return channelLine(entry.data);
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return undefined;
 	if (kind === Kind.tool_output) return message.role === "toolResult" ? indexedOutputText(toolOutputText(message)) : undefined;
@@ -96,7 +100,7 @@ function partText(entry: EntryRecord, idx: number, kind: number): string | undef
 /** Every entry moves its conversation's cursor; those with something to search add parts. */
 function indexEntry(entry: EntryRecord, calls: CallEntries): IndexEntry {
 	calls.note(entry);
-	const timestamp = (entry.model?.[0] as { timestamp?: number } | undefined)?.timestamp;
+	const timestamp = (entry.model?.[0] as { timestamp?: number } | undefined)?.timestamp ?? (ChannelMessageEntry.is(entry) ? entry.data.at : undefined);
 	const files = entryFiles(entry);
 	return { conversationId: entry.conversationId, entryId: entry.id, time: timestamp ?? Date.now(), parts: indexParts(entry, calls), ...(files.length === 0 ? {} : { files }) };
 }

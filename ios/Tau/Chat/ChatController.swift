@@ -286,7 +286,12 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         let verb = busy ? "Steer" : "Message"
         if self.isNodeLoaded {
             let target = name.isEmpty || thinking == "off" ? name : "\(name) \(thinkingTitle(thinking))"
-            self.controllerNode.inputPanelNode.placeholder = target.isEmpty ? verb : "\(verb) \(target)"
+            // A channel runs no model: what is sent goes to its members (docs/channels.md).
+            self.controllerNode.inputPanelNode.placeholder = dialog.channel.map { "Message #\($0)" } ?? (target.isEmpty ? verb : "\(verb) \(target)")
+            // A channel's members, to name with @: by the conversation the server knows them by.
+            self.controllerNode.inputPanelNode.mentionCandidates = dialog.channel == nil ? [] : dialog.members.compactMap { id in
+                self.context.store.dialog(id).map { MentionCandidate(id: MultiStore.split(id).local, title: $0.title, avatarId: id) }
+            }
         }
     }
 
@@ -1147,26 +1152,29 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             f(.default)
             self?.openRename()
         })))
-        let modelName = self.modelName()
-        items.append(.action(ContextMenuActionItem(text: "Model", textLayout: .secondLineWithValue(modelName), icon: icon("Chat/Context Menu/Settings"), action: { [weak self] _, f in
-            f(.default)
-            self?.openModelPicker()
-        })))
-        // The levels this model has (pi-ai's getSupportedThinkingLevels); the server fits the rest.
-        let levels = agent.provider.flatMap { provider in agent.modelId.flatMap { store.server(of: id)?.cachedModel(provider: provider, id: $0)?.thinkingLevels } } ?? ["off", "low", "medium", "high"]
-        items.append(.action(ContextMenuActionItem(text: "Thinking", textLayout: .secondLineWithValue(thinkingTitle(thinking)), icon: icon("Chat/Context Menu/Timer"), action: { controller, _ in
-            var levelItems: [ContextMenuItem] = [.action(ContextMenuActionItem(text: self.theme.presentationStrings.Common_Back, icon: icon("Chat/Context Menu/Back"), iconPosition: .left, action: { controller, _ in
-                controller?.popItems()
-            })), .separator]
-            for level in levels {
-                levelItems.append(.action(ContextMenuActionItem(text: thinkingTitle(level), icon: checkIcon(level == thinking), action: { [weak self] _, f in
-                    f(.default)
-                    store.configure(id, model: nil, thinkingLevel: level)
-                    self?.presentToast(.succeed(text: level == "off" ? "Thinking turned off" : "Thinking set to **\(thinkingTitle(level))**", timeout: nil, customUndoText: nil))
-                })))
-            }
-            controller?.pushItems(items: .single(ContextController.Items(content: .list(levelItems))))
-        })))
+        // A channel runs no model (docs/channels.md): no model or thinking to set.
+        if store.dialog(id)?.channel == nil {
+            let modelName = self.modelName()
+            items.append(.action(ContextMenuActionItem(text: "Model", textLayout: .secondLineWithValue(modelName), icon: icon("Chat/Context Menu/Settings"), action: { [weak self] _, f in
+                f(.default)
+                self?.openModelPicker()
+            })))
+            // The levels this model has (pi-ai's getSupportedThinkingLevels); the server fits the rest.
+            let levels = agent.provider.flatMap { provider in agent.modelId.flatMap { store.server(of: id)?.cachedModel(provider: provider, id: $0)?.thinkingLevels } } ?? ["off", "low", "medium", "high"]
+            items.append(.action(ContextMenuActionItem(text: "Thinking", textLayout: .secondLineWithValue(thinkingTitle(thinking)), icon: icon("Chat/Context Menu/Timer"), action: { controller, _ in
+                var levelItems: [ContextMenuItem] = [.action(ContextMenuActionItem(text: self.theme.presentationStrings.Common_Back, icon: icon("Chat/Context Menu/Back"), iconPosition: .left, action: { controller, _ in
+                    controller?.popItems()
+                })), .separator]
+                for level in levels {
+                    levelItems.append(.action(ContextMenuActionItem(text: thinkingTitle(level), icon: checkIcon(level == thinking), action: { [weak self] _, f in
+                        f(.default)
+                        store.configure(id, model: nil, thinkingLevel: level)
+                        self?.presentToast(.succeed(text: level == "off" ? "Thinking turned off" : "Thinking set to **\(thinkingTitle(level))**", timeout: nil, customUndoText: nil))
+                    })))
+                }
+                controller?.pushItems(items: .single(ContextController.Items(content: .list(levelItems))))
+            })))
+        }
         let subagents = store.subagents(of: id)
         if !subagents.isEmpty {
             let working = subagents.filter(\.busy).count

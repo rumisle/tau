@@ -847,6 +847,8 @@ final class ServerStore: ConversationStore, TauServer {
             switch summary.string("kind") {
             case "pi.user":
                 role = .user
+            case "tau.channel.message" where summary.string("role") == "user":
+                role = .user
             case "pi.tool-result":
                 role = .tool(name: "")
             default:
@@ -870,6 +872,8 @@ final class ServerStore: ConversationStore, TauServer {
         dialog.hidden = self.pendingHides[id] ?? raw.bool("hidden") ?? false
         dialog.pinned = raw.double("pinned")
         dialog.spentBefore = raw.double("spentBefore")
+        dialog.channel = raw.string("channel")
+        dialog.members = raw.array("members")?.compactMap { ($0 as? NSNumber)?.intValue } ?? []
         dialog.hasFailedMessage = self.hasFailedMessage(id)
         dialog.outgoing = self.outgoingSummary(id)
         // A read this device sent and the server has not reflected yet.

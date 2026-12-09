@@ -601,3 +601,67 @@
 
   background: none;
 }
+
+// A channel's message (components/ChannelCard.tsx) this chat got: who said it first, in the accent, as a subagent's
+// name
+.channelSender {
+  overflow: hidden;
+  flex-shrink: 1;
+
+  min-width: 0;
+
+  font-weight: var(--font-weight-semibold);
+  color: var(--accent-color, var(--tau-card-title));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// "in #tau", after who said it
+.channelWhere {
+  flex-shrink: 0;
+  color: var(--tau-card-text);
+  white-space: nowrap;
+}
+
+.channelName {
+  color: var(--tau-accent);
+}
+
+// What came of it, on the right, kept whole while a title gives way
+.channelState {
+  flex-shrink: 0;
+
+  margin-left: auto;
+  padding-left: 0.5rem;
+
+  color: var(--tau-card-text);
+  white-space: nowrap;
+
+  &.failed {
+    color: var(--color-error);
+  }
+}
+
+.channelMention {
+  font-weight: var(--font-weight-medium);
+  color: var(--tau-accent);
+}
+
+// This chat's own call: a tool's card, whole width for what it said
+.channelCall {
+  cursor: pointer;
+  width: calc(100% + 0.25rem);
+
+  .channelName {
+    font-weight: var(--font-weight-medium);
+  }
+}
+
+// What it said, in words at the card's size, not a command's monospace
+.channelCallText {
+  --color-text: var(--tau-card-title);
+
+  margin-top: 0.3125rem;
+  font-size: 0.9375rem;
+  color: var(--tau-card-title);
+}

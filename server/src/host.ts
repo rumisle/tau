@@ -45,6 +45,7 @@ import { isTimeZone, systemTimeZone, timeHook } from "./time.ts";
 import { CommandScopes } from "./scopes.ts";
 import { FileStore } from "./files.ts";
 import { sendFileExtension } from "./send-file.ts";
+import { Channels } from "./channels.ts";
 
 /** Per-conversation metadata the chat list shows. */
 export type MetaState = {
@@ -63,6 +64,10 @@ export type MetaState = {
 	 * none.
 	 */
 	hidden?: boolean;
+	/** A channel (src/channels.ts), by name: it runs no model, and the apps show it so. */
+	channel?: string;
+	/** A channel's members, by conversation ID, in the order they joined: whom the apps offer to @ there. */
+	members?: number[];
 	/** Pinned to the top of its list, as Telegram pins chats: when, so later pins sit higher. */
 	pinned?: number;
 	/** A fork's: what the history it started with cost, in the conversations it came from. */
@@ -285,6 +290,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	registry.install(Subagent);
 	registry.install(SubagentReports);
 	registry.install(sendFileExtension(files));
+	registry.install(Channels);
 	// history_read and history_search (docs/history.md), over the Harness once it is open.
 	let opened: { harness: Harness; serverId: string } | undefined;
 	const history = new History(() => {

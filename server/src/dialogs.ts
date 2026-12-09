@@ -36,6 +36,8 @@ const PAGE = 32;
  * unread, so a start reading every chat reads a few entries of each instead of a page.
  */
 const FIRST_PAGE = 4;
+const CHANNEL_MESSAGE = "tau.channel.message";
+const CHANNEL_DELIVERY = "tau.channel";
 /** Kinds a chat list never shows as the last message. */
 // tau.edit and tau.version (src/versions.ts), by name: that module imports this one.
 const HIDDEN_KINDS: ReadonlySet<string> = new Set(["pi.system", "tau.edit", "tau.version"]);
@@ -318,6 +320,7 @@ export class Dialogs {
 			conversation,
 			...(meta?.title === undefined ? {} : { title: meta.title }),
 			...(meta?.createdAt === undefined ? {} : { createdAt: meta.createdAt }),
+			...(meta?.channel === undefined ? {} : { channel: meta.channel, members: meta.members ?? [] }),
 			...(state.last === undefined ? {} : { last: state.last }),
 			agent: {
 				...(agent?.model === undefined ? {} : { model: agent.model }),
@@ -330,7 +333,8 @@ export class Dialogs {
 			...(meta?.hidden === true ? { hidden: true as const } : {}),
 			...(typeof meta?.pinned === "number" ? { pinned: meta.pinned } : {}),
 			...(typeof meta?.spentBefore === "number" ? { spentBefore: meta.spentBefore } : {}),
-			...promptCache(cache, cacheModel(agent?.model ?? this.#host.defaultModel), this.#host.cache.warming(conversation.id)),
+			// A channel runs no model: no prompt cache.
+			...(meta?.channel === undefined ? promptCache(cache, cacheModel(agent?.model ?? this.#host.defaultModel), this.#host.cache.warming(conversation.id)) : {}),
 		};
 	}
 }
@@ -380,6 +384,12 @@ export function summarize(entry: EntryRecord): EntrySummary {
 		summary.role = message.role;
 		summary.timestamp = message.timestamp;
 	}
+	// A channel's message (src/channels.ts) carries its time, and the user's reads as theirs.
+	const posted = entry.kind === CHANNEL_MESSAGE ? (entry.data as { from: unknown; at: number }) : undefined;
+	if (posted !== undefined) {
+		summary.role = posted.from === "user" ? "user" : "assistant";
+		summary.timestamp = posted.at;
+	}
 	summary.text = preview(previewText(entry, message));
 	return summary;
 }
@@ -399,6 +409,16 @@ function previewText(entry: EntryRecord, message: Message | undefined): string {
 		}
 		case SubagentEntry.kind:
 			return "→ subagent";
+		// A channel's messages, by kind name: src/channels.ts imports host.ts, which imports this module.
+		case CHANNEL_MESSAGE: {
+			const { from, title, named, text } = entry.data as { from: "user" | { conversationId: number }; title?: string; named?: Named[]; text: string };
+			const said = withTitles(text, named);
+			return from === "user" ? said : `${title ?? from.conversationId}: ${said}`;
+		}
+		case CHANNEL_DELIVERY: {
+			const { channel, from, title, named, text } = entry.data as { channel: string; from: number | "user"; title?: string; named?: Named[]; text: string };
+			return `#${channel} ${from === "user" ? "You" : (title ?? from)}: ${withTitles(text, named)}`;
+		}
 	}
 	if (message === undefined) return typeof entry.data === "string" ? entry.data : entry.kind;
 	switch (message.role) {
@@ -435,6 +455,17 @@ function previewText(entry: EntryRecord, message: Message | undefined): string {
 		default:
 			return "";
 	}
+}
+
+type Named = { conversationId: number; title?: string };
+
+/** A channel message's `@812` as the chat's title then, `@Fix the build`, as the apps show it. */
+function withTitles(text: string, named: Named[] | undefined): string {
+	const titles = new Map((named ?? []).map((each) => [each.conversationId, each.title]));
+	return text.replace(/(?<![A-Za-z0-9_.-])@(\d+)(?![A-Za-z0-9_])/g, (match, id: string) => {
+		const title = titles.get(Number(id));
+		return title === undefined ? match : `@${title}`;
+	});
 }
 
 function preview(text: string): string {

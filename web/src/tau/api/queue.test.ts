@@ -61,6 +61,12 @@ describe('buildQueue', () => {
     expect(queued.isReport).toBe(true);
     expect(queuedPreview(queued)).toBe('helper answered: All done.');
     expect(buildQueue([{ id: 10, mode: 'steer', content: 'hi' }], [], true)[0].isReport).toBeUndefined();
+    // A channel's message, as who said what where
+    const delivered = '<tau:channel name="#tau" from="812" title="Fix the build" link="tau://a/1/2">\n'
+      + '@9 ready\n</tau:channel>';
+    const channel = buildQueue([{ id: 11, mode: 'steer', content: delivered }], [], true)[0];
+    expect(channel.isReport).toBe(true);
+    expect(channel.text).toBe('#tau Fix the build: @9 ready');
     // A newer report says what the subagent does next, for the model: the panel shows the same
     const then = text.replace('status="answered"', 'status="answered" then="idle until sent a message"');
     const [newer] = buildQueue([{ id: 11, mode: 'steer', content: then }], [], true);

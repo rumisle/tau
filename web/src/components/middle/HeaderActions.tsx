@@ -35,6 +35,7 @@ import {
 import { ARE_CALLS_SUPPORTED, IS_APP } from '../../util/browser/windowEnvironment';
 import { isUserId } from '../../util/entities/ids';
 import focusNoScroll from '../../util/focusNoScroll';
+import { channelOfChat } from '../../tau/api/session'; // tau: a channel has no context ring
 import { IS_TAU } from '../../tau/config'; // tau: Telegram-only UI left out
 
 import { useHotkeys } from '../../hooks/useHotkeys';
@@ -348,7 +349,9 @@ const HeaderActions = ({
         </DropdownMenu>
       )}
       {IS_TAU && <TauComposeButton isInHeader />/* tau: New Chat while the list is folded away, as iOS's chat has it */}
-      {IS_TAU && <UsageRing chatId={chatId} />/* tau: how full the context is, in the search button's place */}
+      {IS_TAU && !channelOfChat(chatId) && (
+        <UsageRing chatId={chatId} />/* tau: how full the context is, in the search button's place; a channel has none */
+      )}
       {!isMobile && (
         <>
           {canSearch && !IS_TAU && ( // tau: Search is in the ⋯ menu

@@ -403,6 +403,9 @@ enum TranscriptBuilder {
                     let arguments = block.object("arguments") ?? [:]
                     var tool = ToolCallInfo(callId: callId, name: name, summary: ToolSummary.summary(name: name, arguments: arguments), status: streaming ? .preparing : .pending, output: nil, childConversationId: nil, detail: ToolSummary.detail(name: name, arguments: arguments))
                     tool.startedAt = toolStart
+                    if name == "channel" {
+                        tool.channel = ChannelText.call(arguments)
+                    }
                     if name == "subagent", var call = ToolSummary.subagent(arguments) {
                         call.startedAt = toolStart
                         if call.kind == .spawn {
@@ -613,6 +616,18 @@ enum TranscriptBuilder {
                             tool.subagent = call
                         }
                     }
+                    // A channel call: what came of it, and its channel, which the card opens (server/src/channels.ts).
+                    if var card = tool.channel {
+                        let details = message.object("details")
+                        if let details, tool.status == .done {
+                            card.state = ChannelText.state(details)
+                            card.channel = details.string("channel") ?? card.channel
+                            tool.childConversationId = details.int("channelId")
+                        } else {
+                            card.state = tool.output
+                        }
+                        tool.channel = card
+                    }
                     // What send_file sent: shown as photos and files, not as a card (server/src/send-file.ts).
                     if tool.name == "send_file", let files = message.object("details")?.objects("files") {
                         tool.sentFiles = sentFiles(files, entryId: id)
@@ -635,6 +650,31 @@ enum TranscriptBuilder {
                     var tool = ToolCallInfo(callId: data.string("callId") ?? "files-\(id)", name: "send_file", summary: "", status: .done, output: nil, childConversationId: nil)
                     tool.sentFiles = sentFiles(data.objects("files"), entryId: id)
                     rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .tool(name: "send_file"), text: "", date: rows.last?.date ?? Date(), tool: tool, entryId: id))
+                case "tau.channel.message":
+                    // A channel's message, in the channel's own chat (server/src/channels.ts): the user's as their
+                    // bubble, a member's as a group's message under its name.
+                    let data = entry.object("data") ?? [:]
+                    let at = data.double("at").map { Date(timeIntervalSince1970: $0 / 1000.0) } ?? rows.last?.date ?? Date()
+                    let text = ChannelText.withTitles(data.string("text") ?? "", named: data.objects("named"))
+                    if let from = data.object("from"), let sender = from.int("conversationId") {
+                        var row = ChatMessage(id: self.rowId(base: id, block: 0), role: .assistant, text: text, date: at, entryId: id)
+                        row.member = ChannelMember(conversationId: sender, title: data.string("title") ?? "\(sender)")
+                        rows.append(row)
+                    } else {
+                        rows.append(ChatMessage(id: rowIdForUserEntry[id] ?? self.rowId(base: id, block: 0), role: .user, text: text, date: at, entryId: id))
+                    }
+                case "tau.channel":
+                    // A channel's message this chat got: its card, which opens the channel; marked when it names this
+                    // chat, and so woke it.
+                    let data = entry.object("data") ?? [:]
+                    let at = data.double("at").map { Date(timeIntervalSince1970: $0 / 1000.0) } ?? date
+                    let raw = data.string("text") ?? ""
+                    let isMention = ChannelText.mentioned(raw).contains(replica.id)
+                    let sender = data.string("from") == "user" ? "You" : (data.string("title") ?? data.int("from").map { "\($0)" } ?? "")
+                    let card = ChannelCard(kind: .received, channel: data.string("channel") ?? "", sender: sender, text: ChannelText.withTitles(raw, named: data.objects("named")), state: isMention ? "mentioned you" : nil, isMention: isMention)
+                    var tool = ToolCallInfo(callId: "channel-\(id)", name: "channel", summary: "", status: .done, output: nil, childConversationId: data.int("conversationId"))
+                    tool.channel = card
+                    rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .tool(name: "channel"), text: "", date: at, tool: tool, entryId: id))
                 case "tau.subagent":
                     // A subagent a script started, sent to, or stopped: the card the model's own call has.
                     let data = entry.object("data") ?? [:]

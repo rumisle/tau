@@ -10,7 +10,9 @@ import { ConversationReplica } from 'tau-client/replica';
 import { addCallback } from '../../lib/teact/teactn';
 import { getActions, getGlobal } from '../../global';
 
-import type { ApiAttachment, ApiMessage, ApiUpdate } from '../../api/types';
+import type {
+  ApiAttachment, ApiChatFolder, ApiChatMember, ApiMessage, ApiUpdate,
+} from '../../api/types';
 import type { GlobalState } from '../../global/types';
 import type { AccountsState } from './accounts';
 import type { MessageContext } from './builders';
@@ -42,7 +44,7 @@ import { keptUploadsOf, readUserContent } from './attachments';
 import {
   buildAssistantParts, buildAssistantRichMessage, buildChat, buildChatId, buildCompactionNote, buildDraftChat,
   buildDraftUser, buildMe, buildMessage, buildReadState, buildRows, buildSummaryMessage, buildThreadInfo, buildTitle,
-  buildUser, compactionNotes, DRAFT_CHAT_ID, entryIdOf, lastRowIdOf, ME_ID, messageIdOf, runSpeedOf,
+  buildUser, colorMembers, compactionNotes, DRAFT_CHAT_ID, entryIdOf, lastRowIdOf, ME_ID, messageIdOf, runSpeedOf,
 } from './builders';
 import { buildParagraph } from './markdown';
 import { compactionError, modelErrorReason } from './modelErrors';
@@ -583,6 +585,39 @@ function applyDialog(dialog: Dialog) {
  * is the chat's last message until it opens, not a message in its history (`newMessage` would make the history Web A
  * has of it look whole, with the entries between missing).
  */
+/**
+ * The Channels folder (docs/channels.md): a tab of every channel, by Web A's own Groups type, as a channel is a group to
+ * it; there once the first channel is
+ */
+export const CHANNELS_FOLDER: ApiChatFolder = {
+  id: 2,
+  title: { text: STRINGS.ChannelsFolder },
+  groups: true,
+  excludeArchived: true,
+  includedChatIds: [],
+  excludedChatIds: [],
+};
+let hasChannelsFolder = false;
+
+/** The Channels folder is in Web A's list (`fetchChatFolders` gave it) */
+export function noteChannelsFolder() {
+  hasChannelsFolder = true;
+}
+
+function showChannelsFolder() {
+  if (hasChannelsFolder) return;
+  hasChannelsFolder = true;
+  send({ '@type': 'updateChatFolder', id: CHANNELS_FOLDER.id, folder: CHANNELS_FOLDER });
+}
+
+/** Colors a channel's members (`colorMembers`), and sends those colored now again, so their avatars and names take it */
+function colorChannelMembers(dialog: Dialog) {
+  for (const id of colorMembers(dialog)) {
+    const member = dialogs.dialogs.get(id);
+    if (member) send({ '@type': 'updateUser', id: buildChatId(id), user: buildUser(member) });
+  }
+}
+
 function sendDialog(given: Dialog) {
   const id = given.conversation.id;
   // A rename shows at once and stands until the server's Dialog has it
@@ -596,6 +631,10 @@ function sendDialog(given: Dialog) {
   const isMoved = known !== undefined && ((known.folderId === ARCHIVED_FOLDER_ID) !== Boolean(dialog.archived)
     || !isInWebAList(chatId));
   send({ '@type': 'updateUser', id: chatId, user: buildUser(dialog) });
+  if (dialog.channel !== undefined) {
+    colorChannelMembers(dialog);
+    showChannelsFolder();
+  }
   send({ '@type': 'updateThreadInfo', threadInfo: buildThreadInfo(dialog) });
   send({
     '@type': 'updateChat', id: chatId, chat: buildChat(dialog), readState: readStateOf(dialog),
@@ -1161,6 +1200,7 @@ function contextOf(each: Opened): MessageContext {
       return toolCall?.arguments?.message ?? toolCall?.arguments?.task ?? dialogs.dialogs.get(conversationId)?.title;
     },
     isBusy: (conversationId) => Boolean(dialogs.dialogs.get(conversationId)?.busy),
+    chatTitle: (conversationId) => dialogs.dialogs.get(conversationId)?.title,
     errorState: (entryId) => errorStateOf(each, entryId),
     compactionNote: (entryId) => compactionNotes(
       (each.replica.docs['tau.compactions'] as { items?: any[] } | undefined)?.items,
@@ -2212,6 +2252,26 @@ export function chatLink(chatId: string, entryId?: number) {
 }
 
 /** The server a chat is on: a draft's, or its conversation's */
+/**
+ * A channel's members as Web A's group members, for its `@` suggestions (docs/channels.md); each a user Web A has, also
+ * a chat the list does not show
+ */
+export function channelMembersOf(chatId: string): ApiChatMember[] | undefined {
+  const dialog = isDraftChat(chatId) ? undefined : dialogs.dialogs.get(Number(chatId));
+  if (dialog?.channel === undefined) return undefined;
+  return (dialog.members ?? []).flatMap((id) => {
+    const member = dialogs.dialogs.get(id);
+    if (!member || member.hidden) return [];
+    if (!isListed(member)) send({ '@type': 'updateUser', id: buildChatId(id), user: buildUser(member) });
+    return [{ userId: buildChatId(id) }];
+  });
+}
+
+/** The channel a chat is, by name (docs/channels.md): it runs no model */
+export function channelOfChat(chatId: string) {
+  return isDraftChat(chatId) ? undefined : dialogs.dialogs.get(Number(chatId))?.channel;
+}
+
 export function slotOfChat(chatId: string) {
   if (isDraftChat(chatId)) return (chatId === DRAFT_CHAT_ID ? newChatDraft() : draftChats.get(chatId))?.slot ?? 0;
   return slotOf(Number(chatId));

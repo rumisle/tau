@@ -150,7 +150,7 @@ import stopEvent from '../../util/stopEvent';
 import { getUtf8Length } from '../../util/textFormat';
 import { EMPTY_RICH_MEDIA_CAPTION } from '../../util/tiptap/richMedia';
 import windowSize from '../../util/windowSize';
-import { sendNextAs } from '../../tau/api/session'; // tau: Send's menu
+import { channelMembersOf, sendNextAs } from '../../tau/api/session'; // tau: Send's menu; a channel's members to @
 import { useComposerPlaceholder } from '../../tau/components/composerPlaceholder'; // tau: the model in the placeholder
 import { IS_TAU } from '../../tau/config'; // tau: Telegram-only UI left out
 import { selectTauStoppableRun } from '../../tau/selectors'; // tau: Stop for the run
@@ -2078,7 +2078,7 @@ const Composer = ({
     threadId,
     currentUserId,
     currentUser,
-    groupChatMembers,
+    groupChatMembers: (IS_TAU && channelMembersOf(chatId)) || groupChatMembers, // tau: a channel's members to @
     topInlineBotIds: canUseInlineBots ? topInlineBotIds : undefined,
     topGuestBotIds,
     recentEmojiIds: recentEmojis,

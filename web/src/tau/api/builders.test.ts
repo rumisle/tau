@@ -15,6 +15,7 @@ const context = (
   runStartAt: () => at,
   subagentTask: () => 'count to three',
   isBusy: () => busy,
+  chatTitle: () => undefined,
   errorState: () => errorState,
   retriesBefore: () => retries,
   runSpeed: () => ({}),

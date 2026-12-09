@@ -17,6 +17,8 @@ private enum ChatHistoryNeighbor: Equatable {
     case assistant
     case tool
     case service
+    /// A channel member's message (docs/channels.md): bubbles of one member in a row merge, as a group's.
+    case member(Int)
 }
 
 final class ChatMessageItemInteraction {
@@ -111,6 +113,9 @@ final class ChatMessageItem: ListViewItem {
     }
 
     var neighborDescriptor: AnyEquatable {
+        if let member = self.message.member {
+            return AnyEquatable(ChatHistoryNeighbor.member(member.conversationId))
+        }
         switch self.message.role {
         case .user:
             return AnyEquatable(ChatHistoryNeighbor.user)
@@ -265,6 +270,14 @@ private let defaultSpacing: CGFloat = 4.0
 private let mergedSpacing: CGFloat = 1.0
 /// Margins of bubble-less assistant text.
 private let freeTextInset: CGFloat = 16.0
+/// A channel member's avatar by its bubbles, as Telegram's in a group (ChatMessageItemLayoutConstants.compact).
+private let memberAvatarDiameter: CGFloat = 37.0
+private let memberAvatarLeft: CGFloat = 6.0
+private let memberAvatarSpacing: CGFloat = 3.0
+private let memberAvatarInset = memberAvatarLeft + memberAvatarDiameter + memberAvatarSpacing
+/// A member's name in a group, in Telegram's name colors for the avatar palette's order (LetterAvatar.palette): red,
+/// orange, violet, green, cyan, blue, pink; on a dark theme, the palette's lighter colors.
+private let memberNameColors: [UInt32] = [0xcc5049, 0xd67722, 0x955cdb, 0x40a920, 0x309eba, 0x368ad1, 0xc7508b]
 /// How far content moves right to make room for selection checks.
 private let selectionInset: CGFloat = 42.0
 /// One laid-out block of assistant content, kept so streaming ticks can tell when the row's height changes; `spacing`
@@ -360,6 +373,9 @@ final class ChatMessageItemNode: ListViewItemNode {
     private let subagentMetaNode = TextNode()
     private let subagentArrowNode = ASImageNode()
     private var subagentAnswerNode: InteractiveTextNode?
+    /// A channel member's message (docs/channels.md): its name over the text, its avatar by the last of its bubbles.
+    private let memberNameNode = TextNode()
+    private let memberAvatarNode = ASImageNode()
     /// A time that ticks (a tool running, a subagent working, a compaction) or stays (how long one took).
     private let timerNode = ImmediateTextNode()
     private var liveTimer: SwiftSignalKit.Timer?
@@ -432,7 +448,9 @@ final class ChatMessageItemNode: ListViewItemNode {
         self.subagentArrowNode.isLayerBacked = true
         self.subagentArrowNode.displaysAsynchronously = false
         self.accountsDividerNode.isLayerBacked = true
-        for node in [self.subagentQuoteNode, self.subagentTaskNode, self.subagentMetaNode, self.subagentArrowNode, self.timerNode, self.accountsButtonNode, self.accountsDividerNode] {
+        self.memberAvatarNode.isLayerBacked = true
+        self.memberAvatarNode.displaysAsynchronously = false
+        for node in [self.subagentQuoteNode, self.subagentTaskNode, self.subagentMetaNode, self.subagentArrowNode, self.timerNode, self.accountsButtonNode, self.accountsDividerNode, self.memberNameNode, self.memberAvatarNode] {
             node.isHidden = true
             self.contentNode.addSubnode(node)
         }
@@ -1216,13 +1234,14 @@ final class ChatMessageItemNode: ListViewItemNode {
         let makeSubagentMetaLayout = TextNode.asyncLayout(self.subagentMetaNode)
         let makeAccountsButtonLayout = TextNode.asyncLayout(self.accountsButtonNode)
         let makeSubagentAnswerLayout = InteractiveTextNode.asyncLayout(self.subagentAnswerNode)
+        let makeMemberNameLayout = TextNode.asyncLayout(self.memberNameNode)
         let existingTextNodes = self.textNodes
         let existingTableNodes = self.tableNodes
         // Taken here, on the main thread, with the cells each has now.
         let existingTableLayouts = existingTableNodes.map { ChatTableNode.asyncLayout($0) }
         let currentRevealCount = self.revealController.map { Int($0.revealedCount) }
 
-        let layoutImpl: (ChatMessageItem, ListViewItemLayoutParams, ListViewItemNeighbors) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation) -> Void) = { [weak self] item, params, neighbors in
+        let layoutRows: (ChatMessageItem, ListViewItemLayoutParams, ListViewItemNeighbors) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation) -> Void) = { [weak self] item, params, neighbors in
             let theme = item.theme.chat
             let message = item.message
             let isSelecting = item.selection != nil
@@ -1232,6 +1251,116 @@ final class ChatMessageItemNode: ListViewItemNode {
             // In the inverted list `previous` is the newer row below, `next` the older row above.
             let above = neighbors.next?.base(ChatHistoryNeighbor.self)
             let below = neighbors.previous?.base(ChatHistoryNeighbor.self)
+
+            if let member = message.member {
+                // A channel member's message (docs/channels.md): Telegram's incoming bubble in a group, its name over the
+                // text in the first of a member's bubbles in a row, its avatar by the last.
+                let mergedTop = above == .member(member.conversationId)
+                let mergedBottom = below == .member(member.conversationId)
+                let bubbleNeighbors: MessageBubbleImageNeighbors
+                switch (mergedTop, mergedBottom) {
+                case (true, true):
+                    bubbleNeighbors = .both
+                case (true, false):
+                    bubbleNeighbors = .bottom
+                case (false, true):
+                    bubbleNeighbors = .top(side: false)
+                case (false, false):
+                    bubbleNeighbors = .none
+                }
+                let fillWidth = (contentWidth <= 500.0 ? contentWidth - 36.0 : floor(contentWidth * 0.85)) - memberAvatarInset
+                let maxTextWidth = fillWidth - bubbleEdgeInset * 2.0 - bubbleTailInset - textInsets.left - textInsets.right
+                let incoming = theme.incoming
+                var style = MarkdownStyle(fontSize: item.theme.fontSize, textColor: incoming.primaryTextColor, linkColor: incoming.linkTextColor, accentColor: incoming.accentTextColor)
+                style.maxWidth = maxTextWidth
+                let (textLayout, textApply) = InteractiveTextNode.asyncLayout(existingTextNodes.first)(InteractiveTextNodeLayoutArguments(attributedString: MarkdownText.render(message.text, style: style, references: item.references), maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: maxTextWidth, height: .greatestFiniteMagnitude)))
+                let colorIndex = abs(member.conversationId) % memberNameColors.count
+                let nameColor = UIColor(rgb: item.theme.presentationTheme.overallDarkAppearance ? LetterAvatar.palette[colorIndex].0 : memberNameColors[colorIndex])
+                let showsName = !mergedTop
+                let (nameLayout, nameApply) = makeMemberNameLayout(TextNodeLayoutArguments(attributedString: showsName ? NSAttributedString(string: member.title, font: Font.semibold(floor(item.theme.fontSize * 14.0 / 17.0)), textColor: nameColor) : nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: maxTextWidth, height: .greatestFiniteMagnitude)))
+                let nameHeight: CGFloat = showsName ? nameLayout.size.height + 1.0 : 0.0
+                let (dateLayout, dateApply) = makeDateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.showsDetails ? messageDateString(message.date) : messageTimeString(message.date), font: dateFont(item.theme), textColor: incoming.secondaryTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: 200.0, height: 40.0)))
+
+                // The time shares the last line when it fits, as for the user's bubble; an incoming one has no status.
+                let dateSpacing: CGFloat = 6.0
+                var textAreaSize = textLayout.size
+                if textLayout.trailingLineWidth + dateSpacing + dateLayout.size.width <= maxTextWidth {
+                    textAreaSize.width = max(textAreaSize.width, textLayout.trailingLineWidth + dateSpacing + dateLayout.size.width)
+                } else {
+                    textAreaSize.width = max(textAreaSize.width, dateLayout.size.width)
+                    textAreaSize.height += dateLayout.size.height
+                }
+                textAreaSize.width = max(textAreaSize.width, showsName ? nameLayout.size.width : 0.0)
+                let bubbleSize = CGSize(
+                    width: max(bubbleMinimumSize.width, textAreaSize.width + textInsets.left + textInsets.right) + bubbleTailInset,
+                    height: max(bubbleMinimumSize.height, textInsets.top + nameHeight + textAreaSize.height + textInsets.bottom)
+                )
+                let insets = UIEdgeInsets(top: mergedTop ? mergedSpacing : defaultSpacing, left: 0.0, bottom: mergedBottom ? mergedSpacing : defaultSpacing, right: 0.0)
+                let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: bubbleSize.height), insets: insets)
+                let fillColors = incoming.fillColors
+                let isSolid = fillColors.allSatisfy { $0.argb == fillColors[0].argb }
+                let mask = BubbleImageCache.shared.image(incoming: true, neighbors: bubbleNeighbors, color: .black)
+                let solidImage = isSolid ? BubbleImageCache.shared.image(incoming: true, neighbors: bubbleNeighbors, color: fillColors[0]) : nil
+                let avatarImage = mergedBottom ? nil : Avatar.image(letters: Avatar.letters(member.title), colorIndex: member.conversationId, diameter: memberAvatarDiameter)
+
+                return (layout, { animation in
+                    guard let self else {
+                        return
+                    }
+                    if let previous = self.item, previous.message.id == item.message.id, previous.showsDetails != item.showsDetails {
+                        self.crossfade(self.dateNode)
+                    }
+                    self.item = item
+                    self.stopReveal()
+                    self.laidOutBlocks = []
+                    self.setToolVisible(false)
+                    self.hideStatus()
+                    self.dateNode.isHidden = false
+                    self.bubbleNode.isHidden = false
+                    for node in self.imageNodes {
+                        node.isHidden = true
+                    }
+                    for node in self.fileNodes {
+                        node.isHidden = true
+                    }
+                    self.imageAttachmentIds = []
+
+                    let avatarX = params.leftInset + leftShift + memberAvatarLeft
+                    let backgroundFrame = CGRect(origin: CGPoint(x: avatarX + memberAvatarDiameter + memberAvatarSpacing, y: 0.0), size: bubbleSize)
+                    self.contentFrame = backgroundFrame
+                    if let solidImage {
+                        self.bubbleNode.update(solid: solidImage)
+                    } else {
+                        self.bubbleNode.update(mask: mask, colors: fillColors)
+                    }
+                    animation.animator.updateFrame(layer: self.bubbleNode.layer, frame: backgroundFrame.insetBy(dx: -1.0, dy: -1.0), completion: nil)
+
+                    let textX = backgroundFrame.minX + bubbleTailInset + textInsets.left
+                    let _ = nameApply()
+                    self.memberNameNode.isHidden = !showsName
+                    self.memberNameNode.frame = CGRect(origin: CGPoint(x: textX, y: textInsets.top), size: nameLayout.size)
+                    let node = textApply(InteractiveTextNode.ApplyArguments(animation: animation, spoilerTextColor: incoming.primaryTextColor, spoilerEffectColor: incoming.primaryTextColor, areContentAnimationsEnabled: true, spoilerExpandRect: nil))
+                    self.setTextNodes([node])
+                    node.isHidden = false
+                    animation.animator.updateFrame(layer: node.layer, frame: CGRect(origin: CGPoint(x: textX, y: textInsets.top + nameHeight), size: textLayout.size), completion: nil)
+                    self.setTableNodes([])
+
+                    self.memberAvatarNode.isHidden = avatarImage == nil
+                    self.memberAvatarNode.image = avatarImage
+                    self.memberAvatarNode.frame = CGRect(x: avatarX, y: bubbleSize.height - memberAvatarDiameter, width: memberAvatarDiameter, height: memberAvatarDiameter)
+
+                    let _ = dateApply()
+                    let dateFrame = CGRect(origin: CGPoint(x: backgroundFrame.maxX - textInsets.right - dateLayout.size.width, y: backgroundFrame.maxY - textInsets.bottom - dateLayout.size.height + 1.0), size: dateLayout.size)
+                    animation.animator.updateFrame(layer: self.dateNode.layer, frame: dateFrame, completion: nil)
+
+                    // Read as a group's message: who, then what.
+                    self.isAccessibilityElement = true
+                    self.accessibilityIdentifier = "memberMessage"
+                    self.accessibilityLabel = "\(member.title): \(message.text)"
+                    self.layoutContainers(size: layout.contentSize, animation: animation)
+                    self.updateSelection(item: item, size: layout.contentSize, animation: animation)
+                })
+            }
 
             switch message.role {
             case .user:
@@ -2097,6 +2226,131 @@ final class ChatMessageItemNode: ListViewItemNode {
                         self.updateSelection(item: item, size: layout.contentSize, animation: animation)
                     })
                 }
+                if let card = message.tool?.channel {
+                    // A channel's message (docs/channels.md), drawn by who it is from: this chat's call as its other
+                    // calls, a card that starts with what it did ("Said in #tau"); a message it got in a quote, as a
+                    // subagent's report, that starts with who said it ("Fix the build in #tau"). What came of it is on
+                    // the right; what was said follows whole.
+                    let tool = message.tool!
+                    let accent = item.theme.accentColor
+                    let isQuoted = card.kind == .received
+                    let working = tool.status == .preparing || tool.status == .pending || tool.status == .running
+                    let cardWidth = contentWidth - freeTextInset * 2.0 + 8.0 - leftShift
+                    let quoteInset: CGFloat = isQuoted ? 6.0 : 0.0
+                    let headerInsets = isQuoted ? UIEdgeInsets(top: 6.0, left: 11.0, bottom: 7.0, right: 11.0) : UIEdgeInsets(top: 9.0, left: 12.0, bottom: 0.0, right: 12.0)
+                    let headerWidth = cardWidth - quoteInset * 2.0 - headerInsets.left - headerInsets.right - (working ? 22.0 : 0.0)
+
+                    let stateText = card.state ?? (working && card.kind == .said ? "sending" : nil)
+                    let stateColor = tool.status == .failed ? item.theme.list.itemDestructiveColor : card.isMention ? accent : theme.toolCardTextColor
+                    let (stateLayout, stateApply) = makeSubagentMetaLayout(TextNodeLayoutArguments(attributedString: stateText.map { NSAttributedString(string: $0, font: card.isMention ? Font.medium(14.0) : Font.regular(14.0), textColor: stateColor) }, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: headerWidth * 0.6, height: .greatestFiniteMagnitude)))
+                    let stateWidth = stateText == nil ? 0.0 : stateLayout.size.width + 8.0
+
+                    let header = NSMutableAttributedString()
+                    if isQuoted {
+                        header.append(NSAttributedString(string: card.sender ?? "", font: Font.semibold(14.0), textColor: accent))
+                        header.append(NSAttributedString(string: "  in ", font: Font.regular(14.0), textColor: theme.toolCardTextColor))
+                        header.append(NSAttributedString(string: "#" + card.channel, font: Font.regular(14.0), textColor: accent))
+                    } else {
+                        let verb: String
+                        switch card.kind {
+                        case .joined:
+                            verb = "Joined"
+                        case .left:
+                            verb = "Left"
+                        default:
+                            verb = "Said in"
+                        }
+                        header.append(NSAttributedString(string: verb, font: toolTitleFont, textColor: tool.status == .failed ? item.theme.list.itemDestructiveColor : theme.toolCardTitleColor))
+                        header.append(NSAttributedString(string: "  #" + card.channel, font: Font.medium(13.0), textColor: accent))
+                    }
+                    let (headerLayout, headerApply) = makeToolTitleLayout(TextNodeLayoutArguments(attributedString: header, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(40.0, headerWidth - stateWidth), height: .greatestFiniteMagnitude)))
+
+                    let bodyInsets = UIEdgeInsets(top: isQuoted ? 7.0 : 5.0, left: 12.0, bottom: 10.0, right: 12.0)
+                    let bodyWidth = cardWidth - bodyInsets.left - bodyInsets.right
+                    var bodyLayout: InteractiveTextNodeLayout?
+                    var bodyApply: ((InteractiveTextNode.ApplyArguments) -> InteractiveTextNode)?
+                    if !card.text.isEmpty {
+                        var style = MarkdownStyle(fontSize: 15.0, textColor: theme.toolCardTitleColor, linkColor: theme.linkTextColor, accentColor: accent)
+                        style.maxWidth = bodyWidth
+                        let (layout, apply) = makeSubagentAnswerLayout(InteractiveTextNodeLayoutArguments(attributedString: MarkdownText.render(card.text, style: style), maximumNumberOfLines: item.isExpanded ? 0 : 12, truncationType: .end, constrainedSize: CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)))
+                        bodyLayout = layout
+                        bodyApply = apply
+                    }
+                    let quoteHeight = headerInsets.top + headerLayout.size.height + headerInsets.bottom
+                    var cardHeight = isQuoted ? quoteInset + quoteHeight + quoteInset : quoteHeight
+                    if let bodyLayout {
+                        cardHeight += bodyInsets.top - quoteInset + bodyLayout.size.height + bodyInsets.bottom
+                    } else if !isQuoted {
+                        cardHeight += 9.0
+                    }
+                    let cardSize = CGSize(width: cardWidth, height: cardHeight)
+                    let mergedTop = above == .tool
+                    let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: cardSize.height), insets: UIEdgeInsets(top: mergedTop ? 3.0 : 6.0, left: 0.0, bottom: 3.0, right: 0.0))
+
+                    return (layout, { animation in
+                        guard let self else {
+                            return
+                        }
+                        self.item = item
+                        self.stopReveal()
+                        self.laidOutBlocks = []
+                        self.bubbleNode.isHidden = true
+                        self.dateNode.isHidden = true
+                        self.hideStatus()
+                        self.setTextNodes([])
+                        self.setTableNodes([])
+                        self.setToolVisible(true)
+                        self.toolTextNode.isHidden = true
+                        self.toolShowAllNode.isHidden = true
+                        self.toolShowAllFrame = nil
+                        self.setSubagentVisible(true)
+                        self.subagentTaskNode.isHidden = true
+                        self.subagentArrowNode.isHidden = true
+                        self.subagentQuoteNode.isHidden = !isQuoted
+                        self.setTimerTick(nil)
+                        self.showTimer(nil, color: accent, maxX: 0.0, midY: 0.0)
+                        self.isAccessibilityElement = true
+                        self.accessibilityIdentifier = isQuoted ? "channelMessage" : "channelCall"
+                        self.accessibilityLabel = [header.string, stateText ?? "", card.text].filter { !$0.isEmpty }.joined(separator: "\n")
+
+                        self.toolBackgroundNode.backgroundColor = theme.toolCardBackgroundColor
+                        let cardFrame = CGRect(origin: CGPoint(x: params.leftInset + freeTextInset - 4.0 + leftShift, y: 0.0), size: cardSize)
+                        self.contentFrame = cardFrame
+                        animation.animator.updateFrame(layer: self.toolBackgroundNode.layer, frame: cardFrame, completion: nil)
+
+                        let quoteFrame = CGRect(x: cardFrame.minX + quoteInset, y: cardFrame.minY + quoteInset, width: cardWidth - quoteInset * 2.0, height: quoteHeight)
+                        if isQuoted {
+                            self.subagentQuoteNode.backgroundColor = accent.withAlphaComponent(item.theme.presentationTheme.overallDarkAppearance ? 0.16 : 0.1)
+                            self.subagentBarNode.backgroundColor = accent
+                            animation.animator.updateFrame(layer: self.subagentQuoteNode.layer, frame: quoteFrame, completion: nil)
+                            self.subagentBarNode.frame = CGRect(x: 0.0, y: 0.0, width: 3.0, height: quoteHeight)
+                        }
+                        let _ = headerApply()
+                        let headerFrame = CGRect(origin: CGPoint(x: quoteFrame.minX + headerInsets.left, y: quoteFrame.minY + headerInsets.top), size: headerLayout.size)
+                        animation.animator.updateFrame(layer: self.toolTitleNode.layer, frame: headerFrame, completion: nil)
+                        let _ = stateApply()
+                        self.subagentMetaNode.isHidden = stateText == nil
+                        let stateMaxX = quoteFrame.maxX - headerInsets.right - (working ? 22.0 : 0.0)
+                        self.subagentMetaNode.frame = CGRect(origin: CGPoint(x: stateMaxX - stateLayout.size.width, y: headerFrame.midY - stateLayout.size.height / 2.0), size: stateLayout.size)
+                        self.updateToolActivity(isActive: working, color: theme.toolCardTextColor, frame: CGRect(x: quoteFrame.maxX - headerInsets.right - 14.0, y: headerFrame.midY - 7.0, width: 14.0, height: 14.0))
+
+                        if let bodyLayout, let bodyApply {
+                            let node = bodyApply(InteractiveTextNode.ApplyArguments(animation: animation, spoilerTextColor: theme.freeTextColor, spoilerEffectColor: theme.freeTextColor, areContentAnimationsEnabled: true, spoilerExpandRect: nil))
+                            node.isUserInteractionEnabled = false
+                            if node.supernode !== self.contentNode {
+                                self.contentNode.insertSubnode(node, belowSubnode: self.dateNode)
+                            }
+                            self.subagentAnswerNode = node
+                            node.isHidden = false
+                            let bodyY = isQuoted ? quoteFrame.maxY + bodyInsets.top : headerFrame.maxY + bodyInsets.top
+                            animation.animator.updateFrame(layer: node.layer, frame: CGRect(origin: CGPoint(x: cardFrame.minX + bodyInsets.left, y: bodyY), size: bodyLayout.size), completion: nil)
+                        } else {
+                            self.subagentAnswerNode?.isHidden = true
+                        }
+                        self.layoutContainers(size: layout.contentSize)
+                        self.updateSelection(item: item, size: layout.contentSize, animation: animation)
+                    })
+                }
                 if let call = message.tool?.subagent {
                     let tool = message.tool!
                     let status = tool.status
@@ -2434,6 +2688,17 @@ final class ChatMessageItemNode: ListViewItemNode {
                     self.updateSelection(item: item, size: layout.contentSize, animation: animation)
                 })
             }
+        }
+        // A channel member's name and avatar show only on its rows: every other row hides them before it applies.
+        let layoutImpl: (ChatMessageItem, ListViewItemLayoutParams, ListViewItemNeighbors) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation) -> Void) = { [weak self] item, params, neighbors in
+            let (layout, apply) = layoutRows(item, params, neighbors)
+            return (layout, { animation in
+                if item.message.member == nil {
+                    self?.memberNameNode.isHidden = true
+                    self?.memberAvatarNode.isHidden = true
+                }
+                apply(animation)
+            })
         }
         guard TauTiming.isEnabled else {
             return layoutImpl

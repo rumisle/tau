@@ -108,17 +108,23 @@ final class MultiStore: TauStore {
         var dialog = dialog
         dialog.id = MultiStore.global(slot, dialog.id)
         dialog.parentConversationId = dialog.parentConversationId.map { MultiStore.global(slot, $0) }
+        dialog.members = dialog.members.map { MultiStore.global(slot, $0) }
         dialog.serverSlot = slot
         dialog.serverName = self.configs.count > 1 ? self.stores[slot]?.name : nil
         return dialog
     }
 
     private func mapped(_ message: ChatMessage, _ slot: Int) -> ChatMessage {
-        guard slot != 0, let child = message.tool?.childConversationId else {
+        guard slot != 0, message.tool?.childConversationId != nil || message.member != nil else {
             return message
         }
         var message = message
-        message.tool?.childConversationId = MultiStore.global(slot, child)
+        if let child = message.tool?.childConversationId {
+            message.tool?.childConversationId = MultiStore.global(slot, child)
+        }
+        if let member = message.member {
+            message.member?.conversationId = MultiStore.global(slot, member.conversationId)
+        }
         return message
     }
 

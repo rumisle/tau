@@ -35,6 +35,10 @@ struct DialogModel: Equatable {
     var draft: InputDraft?
     /// Its background subagents working now, by name: the chat shows them as Telegram shows who is typing.
     var workingSubagents: [String] = []
+    /// A channel (docs/channels.md), by name: it runs no model; what is sent there goes to its members.
+    var channel: String?
+    /// A channel's members, by conversation, in the order they joined.
+    var members: [Int] = []
 
     /// "reader working", "2 subagents working".
     var subagentActivity: String? {
@@ -183,6 +187,8 @@ struct ToolCallInfo: Equatable {
     var sentFiles: [MessageAttachment] = []
     /// A code mode script's calls, in the order it made them (docs/codemode.md): lines of its card.
     var nested: [NestedToolCall] = []
+    /// A channel's message (docs/channels.md): a call of the channel tool, or one this chat got.
+    var channel: ChannelCard?
 }
 
 /// A call a code mode script made. Its result went to the script, not the transcript: the card keeps a line of it.
@@ -204,6 +210,13 @@ struct NestedToolCall: Equatable {
     var error: String?
     /// While it runs, the end of its output so far.
     var output: String?
+}
+
+/// A member's message in a channel's own chat (docs/channels.md): Telegram's incoming bubble under the member's name, by
+/// its avatar.
+struct ChannelMember: Equatable {
+    var conversationId: Int
+    var title: String
 }
 
 /// One step of a background subagent, as its card shows it: the subagent, as the quote Telegram puts over a reply, and
@@ -323,6 +336,8 @@ struct ChatMessage: Equatable {
     var service: ServiceContent?
     /// A user message with other versions (docs/edits-and-forks.md): "edited" by its time, Versions in its menu.
     var isEdited: Bool = false
+    /// In a channel's own chat, a member's message: who said it.
+    var member: ChannelMember?
 
     enum Delivery: Equatable {
         /// Not acknowledged by the server: the clock.
@@ -357,15 +372,19 @@ struct QueuedMessage: Equatable {
     /// In the server's inbox behind a run that failed: it goes with the next message (or Retry).
     var isHeld: Bool = false
 
-    /// A subagent's report the server queued (server/src/subagent.ts): kept through Stop, never the user's to edit.
+    /// A subagent's report or a channel's message the server queued (server/src/subagent.ts, channels.ts): kept through
+    /// Stop, never the user's to edit.
     var isReport: Bool {
-        return self.outgoingId == nil && SubagentReport(self.text) != nil
+        return self.outgoingId == nil && (SubagentReport(self.text) != nil || ChannelDelivery(self.text) != nil)
     }
 
-    /// The text to show: a report as its subagent's answer.
+    /// The text to show: a report as its subagent's answer, a channel's message as who said what there.
     var displayText: String {
         if self.outgoingId == nil, let report = SubagentReport(self.text) {
             return "\(report.name) \(report.status): \(report.text)"
+        }
+        if self.outgoingId == nil, let delivery = ChannelDelivery(self.text) {
+            return "#\(delivery.channel) \(delivery.sender): \(delivery.text)"
         }
         return self.text
     }

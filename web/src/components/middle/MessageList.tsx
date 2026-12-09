@@ -73,6 +73,7 @@ import resetScroll from '../../util/resetScroll';
 import { debounce, onTickEnd } from '../../util/schedulers';
 import { getServerTime } from '../../util/serverTime';
 import getOffsetToContainer from '../../util/visibility/getOffsetToContainer';
+import { channelOfChat } from '../../tau/api/session'; // tau: a channel reads as a group
 import { IS_TAU } from '../../tau/config'; // tau: no unread divider (docs/reading-position.md)
 import { tauOpeningScrollTop, useTauReadingPosition } from '../../tau/readingPosition'; // tau: reading position
 import { REM } from '../common/helpers/mediaDimensions';
@@ -390,7 +391,7 @@ const MessageList = ({
   ) : undefined), [isViewportNewest, previousRenderMessageIds, renderMessageIds, renderMessagesById]);
   const { addedMessageIds, areAddedMessagesOutgoing, previousLastCurrentMessageId } = addedMessageInfo || {};
 
-  const isPrivate = isUserId(chatId);
+  const isPrivate = isUserId(chatId) && !(IS_TAU && channelOfChat(chatId)); // tau: a channel reads as a group
   const withUsers = Boolean((!isPrivate && !isChannelChat)
     || isChatWithSelf || isSystemBotChat || isAnonymousForwards || isChannelWithAvatars);
 

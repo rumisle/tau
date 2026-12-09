@@ -5,6 +5,7 @@ import type { Entry, JsonObject } from 'tau-client/protocol';
 
 import { formatCost, formatTokens } from './numbers';
 import {
+  channelOfChat,
   clientOf, dialogs, docsOf, draftState, entriesOf, getOutbox, isDraftChat, onConversationChange, setDraftAgent,
   slotOfChat,
 } from './session';
@@ -110,6 +111,9 @@ export function thinkingTitle(level: string) {
  * unless that is off. A provider's prefix before ": " in a model's name is left out, as iOS's `modelDisplayName`
  */
 export function composerPlaceholder(chatId: string, isBusy?: boolean) {
+  // A channel runs no model: a message goes to its members (docs/channels.md)
+  const channel = channelOfChat(chatId);
+  if (channel) return `Message #${channel}`;
   const verb = isBusy ? 'Steer' : 'Message';
   const { model, thinkingLevel } = agentOf(chatId);
   if (!model) return verb;

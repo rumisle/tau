@@ -220,6 +220,8 @@ type Dialog = {
   conversation: ConversationRecord;   // { id, parent?: { conversationId, at }, owner?: { conversationId, taskId } }
   title?: string;
   createdAt?: number;                 // epoch ms
+  channel?: string;                   // a channel, by name: runs no model; a message sent there goes to its members (docs/channels.md)
+  members?: number[];                 // a channel's: its members' conversation IDs, in the order they joined
   last?: EntrySummary;                // newest entry; dialogs sort by last.id descending
   agent: { model?: ModelRef }; // effective model
   busy: boolean;                      // a run is going

@@ -73,6 +73,24 @@ export type ApiTauPart =
     meta?: string;
     answer?: ApiPageBlock[];
   }
+  // A channel's message (server/src/channels.ts): one this chat said, one it got, or one in the channel's own chat
+  | {
+    type: 'channel';
+    // This chat's own call: what it did, drawn as its other calls are; absent for a message it got
+    action?: 'say' | 'join' | 'leave';
+    // The channel's name and conversation, which a click on the name opens
+    channel: string;
+    channelId?: number;
+    // Who said it, when not this chat: a chat by its title, which a click opens, or the user
+    sender?: { title: string; conversationId?: number };
+    // What came of it, on the right: "to 3 members, woke 1", "4 members", "mentioned you"
+    state?: string;
+    isWorking?: boolean;
+    isFailed?: boolean;
+    // It names this chat, so it woke it
+    isMention?: boolean;
+    text?: ApiPageBlock[];
+  }
   // Where the answer will be, while the agent works and has written nothing yet
   | {
     type: 'waiting';

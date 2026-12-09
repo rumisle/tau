@@ -25,6 +25,22 @@ export type QueuedMessage = {
 export const SUBAGENT_REPORT
   = /^<subagent name="([^"]*)" conversation="(\d+)" status="(\w+)"[^>]*>([\s\S]*)<\/subagent>$/;
 
+const CHANNEL_DELIVERY
+  = /^<tau:channel name="#([^"]*)" from="([^"]*)"(?: title="([^"]*)")?[^>]*>\n?([\s\S]*?)\n?<\/tau:channel>$/;
+
+/**
+ * A channel's message as the server delivers it to a member (server/src/channels.ts, `deliveryText`), as the panel says
+ * it: who said what where, `#tau Fix the build: …`; undefined for any other text
+ */
+export function channelDeliveryText(text: string) {
+  const match = CHANNEL_DELIVERY.exec(text);
+  if (!match) return undefined;
+  const [, channel, from, title, body] = match;
+  const unescape = (value: string) => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+  const sender = from === 'user' ? 'You' : unescape(title ?? from);
+  return `#${unescape(channel)} ${sender}: ${body.replace(/&lt;(\/?)tau:channel/g, '<$1tau:channel')}`;
+}
+
 /** Whether a message on its way shows in the panel rather than as a bubble */
 export function isInQueue(item: OutgoingMessage) {
   return item.showsInQueue && (item.state.type === 'pending' || item.state.type === 'queued');
@@ -66,9 +82,16 @@ export function buildQueue(inbox: JsonObject[], items: OutgoingMessage[], isSync
       if (item.state.type !== 'withdrawing') result.push(fromItem(item, false, submissionId));
     } else {
       const { text, photos, documents } = readUserContent(raw.content, 0, 0, 0);
+      // A channel's message the server queued for this chat: who said what, kept through Stop as a report
+      const delivered = channelDeliveryText(text);
       result.push({
-        id: `s${submissionId}`, mode, text, fileCount: photos.length + documents.length, isSending: false, submissionId,
-        ...(SUBAGENT_REPORT.test(text) ? { isReport: true } : {}),
+        id: `s${submissionId}`,
+        mode,
+        text: delivered ?? text,
+        fileCount: photos.length + documents.length,
+        isSending: false,
+        submissionId,
+        ...(SUBAGENT_REPORT.test(text) || delivered ? { isReport: true } : {}),
       });
     }
   }

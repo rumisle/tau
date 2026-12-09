@@ -252,6 +252,7 @@ final class ChatListController: ViewController {
             self.latestDialogs = dialogs
             if self.mode == .main {
                 ChatFolderStore.shared.seedIfNeeded(store: self.context.store, dialogs: dialogs)
+                ChatFolderStore.shared.addChannelsIfNeeded(store: self.context.store, dialogs: dialogs)
             }
             self.controllerNode.update(dialogs: dialogs)
             self.updateTabs(transition: .immediate)

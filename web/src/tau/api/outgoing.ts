@@ -29,9 +29,23 @@ const MARKS: Partial<Record<ApiMessageEntityTypes, (entity: ApiMessageEntity) =>
 
 /** A formatted text as Markdown: each entity Markdown has becomes its marks again (a quote its lines' `> `), the others their text */
 export function toMarkdown(text: string, entities: ApiMessageEntity[] = []) {
-  type Mark = { at: number; isClose: boolean; length: number; index: number; mark: string };
+  // `replaces`: how much of the text the mark stands in for
+  type Mark = { at: number; isClose: boolean; length: number; index: number; mark: string; replaces?: number };
   const marks: Mark[] = [];
   entities.forEach((entity, index) => {
+    // A chat picked from a channel's members, shown by its title: the server reads `@<conversation>`
+    // (docs/channels.md)
+    if (entity.type === ApiMessageEntityTypes.MentionName) {
+      marks.push({
+        at: entity.offset,
+        isClose: false,
+        length: entity.length,
+        index,
+        mark: `@${entity.userId}`,
+        replaces: entity.length,
+      });
+      return;
+    }
     // A quote: `> ` before each of its lines
     if (entity.type === ApiMessageEntityTypes.Blockquote) {
       for (let at = entity.offset; at < entity.offset + entity.length; at = text.indexOf('\n', at) + 1 || Infinity) {
@@ -58,7 +72,7 @@ export function toMarkdown(text: string, entities: ApiMessageEntity[] = []) {
   let at = 0;
   for (const mark of marks) {
     result += text.slice(at, mark.at) + mark.mark;
-    at = mark.at;
+    at = Math.max(at, mark.at + (mark.replaces ?? 0));
   }
   return result + text.slice(at);
 }

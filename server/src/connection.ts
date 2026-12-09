@@ -35,6 +35,7 @@ import { CompactionsDoc } from "./compactions.ts";
 import { AccountError } from "./accounts.ts";
 import type { KindName } from "./search/index.ts";
 import type { Search } from "./search/service.ts";
+import { channelOf, postAsUser } from "./channels.ts";
 import { CreatesDoc, type Host, MetaDoc } from "./host.ts";
 import type { ActivityRow } from "./devices.ts";
 import type { Notifier } from "./notifier.ts";
@@ -851,6 +852,16 @@ export class Connection {
 			throw new ProtocolError("bad_request", "whenBusy must be steer, followUp, or reject");
 		}
 		const { harness } = this.#host;
+		// A channel runs no model: the user's message goes to its members (src/channels.ts).
+		if ((await channelOf(harness, conversation.id, this.#context)) !== undefined) {
+			if (attachmentIds.length > 0) throw new ProtocolError("bad_request", "A channel takes text only");
+			const text = (typeof own === "string" ? own : own.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")).trim();
+			if (text === "") throw new ProtocolError("bad_request", "A message needs text");
+			this.#checkContent(own);
+			const id = await postAsUser(harness, conversation.id, text, requestId, this.#context);
+			const submission = await harness.submission(id, this.#context);
+			return { submission: await submission!.status(this.#context) };
+		}
 		const meta = await harness.snapshot(MetaDoc, conversation.id, this.#context);
 		if (meta?.withdrawn?.includes(requestId)) {
 			throw new ProtocolError("withdrawn", `Request ${requestId} was withdrawn`);

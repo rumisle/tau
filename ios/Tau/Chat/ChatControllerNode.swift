@@ -46,6 +46,9 @@ final class ChatControllerNode: ASDisplayNode {
     private var theme: TauTheme
     let historyNode: ListViewImpl
     let inputPanelNode: ChatInputPanelNode
+    /// The channel members matching an @ in the field, over it (docs/channels.md).
+    private let mentionsView = MentionSuggestionsView()
+    private var mentions: [MentionCandidate] = []
     private let selectionPanel = SelectionPanelView()
     /// In place of the input panel while the chat is searched: where in the results, and Up and Down to step.
     private let searchPanel = ChatSearchPanelView()
@@ -243,6 +246,14 @@ final class ChatControllerNode: ASDisplayNode {
         self.inputPanelNode.requestLayout = { [weak self] transition in
             self?.relayout(transition)
         }
+        // A channel's members to name, over the field while an @ is being typed (docs/channels.md).
+        self.inputPanelNode.mentionsChanged = { [weak self] candidates in
+            self?.mentions = candidates
+            self?.relayout(.animated(duration: 0.2, curve: .easeInOut))
+        }
+        self.mentionsView.selected = { [weak self] candidate in
+            self?.inputPanelNode.insertMention(candidate)
+        }
     }
 
     override func didLoad() {
@@ -258,6 +269,8 @@ final class ChatControllerNode: ASDisplayNode {
         self.view.addGestureRecognizer(selectionTap)
         self.bottomEdgeEffectView.isUserInteractionEnabled = false
         self.view.insertSubview(self.bottomEdgeEffectView, belowSubview: self.inputPanelNode.view)
+        self.mentionsView.isHidden = true
+        self.view.addSubview(self.mentionsView)
         self.selectionPanel.alpha = 0.0
         self.searchPanel.alpha = 0.0
         self.searchPanel.isUserInteractionEnabled = false
@@ -1304,6 +1317,13 @@ final class ChatControllerNode: ASDisplayNode {
                 }
             }
             self.inputPanelNode.isUserInteractionEnabled = !isSelecting && !isSearchingChat
+            let mentionsHeight = MentionSuggestionsView.height(count: self.mentions.count)
+            self.mentionsView.isHidden = self.mentions.isEmpty || isSelecting || isSearchingChat
+            if !self.mentions.isEmpty {
+                let mentionsFrame = CGRect(x: panelFrame.minX, y: panelFrame.minY - 8.0 - mentionsHeight, width: panelWidth, height: mentionsHeight)
+                transition.updateFrame(view: self.mentionsView, frame: mentionsFrame)
+                self.mentionsView.update(candidates: self.mentions, theme: self.theme, size: mentionsFrame.size, transition: transition)
+            }
 
             let searchFrame = CGRect(x: panelFrame.minX, y: size.height - bottomInset - (keyboardHeight > 0.0 ? 8.0 : max(0.0, 8.0 - layout.intrinsicInsets.bottom)) - 48.0, width: panelWidth, height: 48.0)
             transition.updateFrame(view: self.searchPanel, frame: searchFrame)

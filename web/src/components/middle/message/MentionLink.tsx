@@ -5,6 +5,8 @@ import type { ApiPeer } from '../../../api/types';
 import { ApiMessageEntityTypes } from '../../../api/types';
 
 import { selectUser } from '../../../global/selectors';
+import { openConversation } from '../../../tau/api/session'; // tau: mentions open conversations
+import { IS_TAU } from '../../../tau/config'; // tau: mentions open conversations
 
 import useAppLayout from '../../../hooks/useAppLayout';
 
@@ -34,6 +36,11 @@ const MentionLink = ({
   const { isMobile } = useAppLayout();
 
   const handleClick = () => {
+    // tau: a mention names a conversation, also one the chat list does not show (a channel's, docs/channels.md)
+    if (IS_TAU && userId) {
+      openConversation(Number(userId));
+      return;
+    }
     if (isMobile) {
       setShouldCloseRightColumn({
         value: true,

@@ -314,9 +314,94 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.updateAccessoryContent(animated: false)
     }
 
-    /// The message the field's text makes: its quotes in their tags.
+    /// The message the field's text makes: its quotes in their tags, a member it names as the server reads it.
     var text: String {
-        return InputQuotes.text(of: self.textView.textStorage)
+        let storage = NSMutableAttributedString(attributedString: self.textView.textStorage)
+        var mentions: [(NSRange, Int)] = []
+        storage.enumerateAttribute(ChatInputPanelNode.mentionKey, in: NSRange(location: 0, length: storage.length), options: []) { value, range, _ in
+            if let id = value as? Int {
+                mentions.append((range, id))
+            }
+        }
+        for (range, id) in mentions.reversed() {
+            var attributes = storage.attributes(at: range.location, effectiveRange: nil)
+            attributes[ChatInputPanelNode.mentionKey] = nil
+            storage.replaceCharacters(in: range, with: NSAttributedString(string: "@\(id)", attributes: attributes))
+        }
+        return InputQuotes.text(of: storage)
+    }
+
+    // MARK: - Mentions (docs/channels.md)
+
+    /// Marks a member named in the field, shown by its title: its conversation, which the message says `@<id>`.
+    static let mentionKey = NSAttributedString.Key("TauMention")
+
+    /// In a channel, its members, to name with @; none elsewhere.
+    var mentionCandidates: [MentionCandidate] = [] {
+        didSet {
+            if self.mentionCandidates != oldValue {
+                self.updateMentions()
+            }
+        }
+    }
+    /// The members matching what follows the @ before the cursor; empty when there is none.
+    var mentionsChanged: (([MentionCandidate]) -> Void)?
+    private var shownMentions: [MentionCandidate] = []
+
+    /// The @ and what follows it, up to the cursor, when it is not a member named already.
+    private func mentionQuery() -> (range: NSRange, query: String)? {
+        guard !self.mentionCandidates.isEmpty, self.textView.markedTextRange == nil, self.textView.selectedRange.length == 0 else {
+            return nil
+        }
+        let string = self.textView.textStorage.string as NSString
+        let caret = self.textView.selectedRange.location
+        guard caret <= string.length else {
+            return nil
+        }
+        let before = string.substring(to: caret) as NSString
+        let at = before.range(of: "@", options: .backwards)
+        guard at.location != NSNotFound else {
+            return nil
+        }
+        let query = before.substring(from: at.upperBound)
+        if query.contains(where: { $0.isWhitespace || $0 == "@" }) {
+            return nil
+        }
+        if at.location > 0, let previous = before.substring(with: NSRange(location: at.location - 1, length: 1)).first, !previous.isWhitespace {
+            return nil
+        }
+        if self.textView.textStorage.attribute(ChatInputPanelNode.mentionKey, at: at.location, effectiveRange: nil) != nil {
+            return nil
+        }
+        return (NSRange(location: at.location, length: caret - at.location), query)
+    }
+
+    private func updateMentions() {
+        var found: [MentionCandidate] = []
+        if let (_, query) = self.mentionQuery() {
+            found = self.mentionCandidates.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || "\($0.id)".hasPrefix(query) }
+        }
+        found = Array(found.prefix(5))
+        if found != self.shownMentions {
+            self.shownMentions = found
+            self.mentionsChanged?(found)
+        }
+    }
+
+    /// Names a member where the @ is: its title, marked with its conversation, and a space after it.
+    func insertMention(_ candidate: MentionCandidate) {
+        guard let (range, _) = self.mentionQuery() else {
+            return
+        }
+        var attributes = self.quotes.baseAttributes
+        attributes[.foregroundColor] = self.theme.accentColor
+        attributes[ChatInputPanelNode.mentionKey] = candidate.id
+        let mention = NSMutableAttributedString(string: "@" + candidate.title, attributes: attributes)
+        mention.append(NSAttributedString(string: " ", attributes: self.quotes.baseAttributes))
+        self.textView.textStorage.replaceCharacters(in: range, with: mention)
+        self.textView.selectedRange = NSRange(location: range.location + mention.length, length: 0)
+        self.textView.typingAttributes = self.quotes.baseAttributes
+        self.textViewDidChange(self.textView)
     }
 
     func activateInput() {
@@ -698,6 +783,16 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     }
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // A backspace into a named member takes it whole, as Telegram's field takes a mention.
+        if text.isEmpty, range.length > 0, range.upperBound <= textView.textStorage.length {
+            var mentionRange = NSRange(location: NSNotFound, length: 0)
+            if textView.textStorage.attribute(ChatInputPanelNode.mentionKey, at: range.upperBound - 1, longestEffectiveRange: &mentionRange, in: NSRange(location: 0, length: textView.textStorage.length)) != nil, mentionRange.length > range.length {
+                textView.textStorage.deleteCharacters(in: NSUnionRange(mentionRange, range))
+                textView.selectedRange = NSRange(location: min(mentionRange.location, range.location), length: 0)
+                self.textViewDidChange(textView)
+                return false
+            }
+        }
         // A backspace takes a quote whole from just after it.
         if let whole = self.quotes.deletion(for: range, replacement: text) {
             textView.textStorage.deleteCharacters(in: whole)
@@ -713,6 +808,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             return
         }
         textView.typingAttributes = self.quotes.typingAttributes(at: textView.selectedRange.location)
+        self.updateMentions()
     }
 
     func textViewDidChange(_ textView: UITextView) {
@@ -723,6 +819,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.quotes.updateDecorations()
         self.placeholderLabel.isHidden = !textView.text.isEmpty
         self.textChanged?(self.text)
+        self.updateMentions()
         guard let width = self.validWidth else {
             return
         }

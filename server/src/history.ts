@@ -1,6 +1,7 @@
 // history_read and history_search (docs/history.md): an agent reads and searches the server's conversations, its own
 // past its compaction, its subagents', its owner's, and any the user links to. Both name everything by tau's links
 // (docs/links.md) and return the same JSON to the model and to a code mode script.
+import { ChannelMessageEntry, channelLine } from "./channels.ts";
 import type { Context } from "@earendil-works/chord/context";
 import { arr, bool, int, lit, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { type AssistantMessage, type Message } from "@earendil-works/pi-ai";
@@ -391,6 +392,7 @@ function toolCalls(entry: EntryRecord): Call[] {
 
 /** The kinds of part an entry may have, without its calls' results. */
 export function possibleKinds(entry: EntryRecord): HistoryKind[] {
+	if (ChannelMessageEntry.is(entry)) return [entry.data.from === "user" ? "user" : "assistant"];
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return [];
 	if (entry.kind === "pi.user" && message.role === "user") return [isReport(message) ? "assistant" : "user"];
@@ -415,6 +417,7 @@ function isReport(message: Extract<Message, { role: "user" }>): boolean {
 
 /** An entry's parts in order, each call followed by its result. */
 export function entryParts(entry: EntryRecord, results: ReadonlyMap<string, EntryRecord>): Part[] {
+	if (ChannelMessageEntry.is(entry)) return [{ kind: entry.data.from === "user" ? "user" : "assistant", text: channelLine(entry.data) }];
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return [];
 	if (entry.kind === "pi.user" && message.role === "user") {

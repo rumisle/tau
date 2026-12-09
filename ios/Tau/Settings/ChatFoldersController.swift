@@ -8,12 +8,14 @@ private let colorBlue = UIColor(rgb: 0x0079ff)
 private let colorViolet = UIColor(rgb: 0xAF52DE)
 private let colorOrange = UIColor(rgb: 0xFF9F0A)
 private let colorLightBlue = UIColor(rgb: 0x32ADE6)
+private let colorGreen = UIColor(rgb: 0x34C759)
 
 /// The icons of a folder's parts, as ChatListFilterPresetController draws its chat types: Telegram's filter glyphs on
 /// colored squares; a server and a project as Settings shows them; a chat its avatar.
 enum ChatFolderIcons {
     static let working = renderSettingsIcon(name: "Chat List/Filters/Bot", backgroundColors: [colorViolet])
     static let unread = renderSettingsIcon(name: "Chat List/Filters/NewChats", backgroundColors: [colorBlue])
+    static let channels = renderSettingsIcon(name: "Components/Search Bar/Hashtag", backgroundColors: [colorGreen])
     static let read = renderSettingsIcon(name: "Chat List/Filters/Read", backgroundColors: [colorLightBlue])
     static let archived = renderSettingsIcon(name: "Chat List/Filters/Archive", backgroundColors: [colorOrange])
     static let folder = renderSettingsIcon(name: "Item List/Icons/Folder", backgroundColors: [colorLightBlue])
@@ -30,6 +32,8 @@ extension ChatFolder {
     func summary(store: TauStore) -> String {
         if self.working {
             return "Chats an agent is working in"
+        } else if self.channels {
+            return "Channels agents talk in"
         } else if self.unread {
             return "Chats with answers you have not seen"
         } else if let slot = self.servers.first, self.servers.count == 1 {
@@ -161,11 +165,14 @@ final class ChatFolderEditController: SettingsListController {
         if folder.servers.count == 1 && folder.chats.isEmpty, let server = store.server(folder.servers[0]) {
             return server.name
         }
-        if folder.working && folder.servers.isEmpty && folder.chats.isEmpty && !folder.unread {
+        if folder.working && folder.servers.isEmpty && folder.chats.isEmpty && !folder.unread && !folder.channels {
             return "Working"
         }
-        if folder.unread && folder.servers.isEmpty && folder.chats.isEmpty && !folder.working {
+        if folder.unread && folder.servers.isEmpty && folder.chats.isEmpty && !folder.working && !folder.channels {
             return "Unread"
+        }
+        if folder.channels && folder.servers.isEmpty && folder.chats.isEmpty && !folder.working && !folder.unread {
+            return "Channels"
         }
         return folder.title
     }
@@ -220,6 +227,9 @@ final class ChatFolderEditController: SettingsListController {
         }
         if self.folder.unread {
             included.append((ChatFolderIcons.unread, "Unread", nil))
+        }
+        if self.folder.channels {
+            included.append((ChatFolderIcons.channels, "Channels", nil))
         }
         for slot in self.folder.servers {
             included.append((SettingsIcon.server, store.server(slot)?.name ?? "Server", "Server"))
@@ -331,6 +341,7 @@ final class ChatFolderPickerController: SettingsListController {
             section("Chat Types", [
                 (ChatFolderIcons.working, "Working", "Chats an agent is working in", self.folder.working, { [weak self] in self?.folder.working.toggle() }),
                 (ChatFolderIcons.unread, "Unread", "Chats with answers you have not seen", self.folder.unread, { [weak self] in self?.folder.unread.toggle() }),
+                (ChatFolderIcons.channels, "Channels", "Channels agents talk in", self.folder.channels, { [weak self] in self?.folder.channels.toggle() }),
             ])
             if store.servers.count > 1 {
                 section("Servers", store.servers.map { server in

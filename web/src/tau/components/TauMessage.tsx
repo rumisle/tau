@@ -26,6 +26,7 @@ import useLang from '../../hooks/useLang';
 import useShowTransition from '../../hooks/useShowTransition';
 
 import RichContent from '../../components/iv/RichContent';
+import ChannelCard from './ChannelCard';
 import CompactionCard from './CompactionCard';
 import ErrorCard from './ErrorCard';
 import MessageMenu from './MessageMenu';
@@ -98,6 +99,8 @@ const TauMessage = ({
         return <ToolCard key={part.id} part={part} />;
       case 'subagent':
         return <SubagentCard key={index} part={part} theme={theme} message={message} />;
+      case 'channel':
+        return <ChannelCard key={index} part={part} theme={theme} message={message} />;
       case 'waiting':
         return <WaitingTau key="waiting" retry={part.retry} />;
       case 'error':

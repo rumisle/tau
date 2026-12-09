@@ -33,6 +33,10 @@ export type Dialog = {
 	conversation: ConversationRecord;
 	title?: string;
 	createdAt?: number;
+	/** A channel (docs/channels.md), by name: it runs no model. */
+	channel?: string;
+	/** A channel's members, by conversation ID, in the order they joined. */
+	members?: number[];
 	last?: EntrySummary;
 	agent: { model?: { provider: string; modelId: string } };
 	busy: boolean;

@@ -1,0 +1,132 @@
+import Foundation
+
+/// A channel's message in an agent's chat (docs/channels.md), drawn by who it is from: this chat's own call as its other
+/// calls, a card that starts with what it did ("Said in #tau"); a message it got in a quote, as a subagent's report,
+/// that starts with who said it ("Fix the build in #tau").
+struct ChannelCard: Equatable {
+    enum Kind: Equatable {
+        case said
+        case joined
+        case left
+        case received
+    }
+
+    var kind: Kind
+    /// The channel's name, without its #.
+    var channel: String
+    /// Who said a message it got: a chat's title, or "You" for the user's.
+    var sender: String?
+    /// What was said, its mentions as the chats' titles.
+    var text: String
+    /// What came of it, on the right: "to 3 members, woke 1", "4 members", "mentioned you".
+    var state: String?
+    /// It names this chat, so it woke it.
+    var isMention = false
+}
+
+/// Channels' text (server/src/channels.ts, docs/channels.md): mentions, a call's card, a message as the server delivers it.
+enum ChannelText {
+    /// `@812`, a chat named by its conversation; not inside a word, as in me@5.dev.
+    private static let mention = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_.-])@(\\d+)(?![A-Za-z0-9_])")
+
+    /// The conversations `text` names.
+    static func mentioned(_ text: String) -> [Int] {
+        let range = NSRange(text.startIndex..., in: text)
+        return self.mention.matches(in: text, range: range).compactMap { match in
+            Range(match.range(at: 1), in: text).flatMap { Int(text[$0]) }
+        }
+    }
+
+    /// Each `@812` as the chat's title when the message named it (its `named`), `@Fix the build`.
+    static func withTitles(_ text: String, named: [JSONObject]) -> String {
+        var titles: [Int: String] = [:]
+        for each in named {
+            if let id = each.int("conversationId"), let title = each.string("title") {
+                titles[id] = title
+            }
+        }
+        guard !titles.isEmpty else {
+            return text
+        }
+        var result = text
+        let matches = self.mention.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        for match in matches.reversed() {
+            guard let whole = Range(match.range, in: result), let idRange = Range(match.range(at: 1), in: result), let id = Int(result[idRange]), let title = titles[id] else {
+                continue
+            }
+            result.replaceSubrange(whole, with: "@" + title)
+        }
+        return result
+    }
+
+    /// A call of the channel tool, from its arguments, until its result says what came of it.
+    static func call(_ arguments: JSONObject) -> ChannelCard {
+        let kind: ChannelCard.Kind
+        switch arguments.string("action") {
+        case "join":
+            kind = .joined
+        case "leave":
+            kind = .left
+        default:
+            kind = .said
+        }
+        var channel = arguments.string("channel") ?? ""
+        if channel.hasPrefix("#") {
+            channel.removeFirst()
+        }
+        return ChannelCard(kind: kind, channel: channel, text: kind == .said ? (arguments.string("text") ?? "") : "")
+    }
+
+    /// What came of a call, from its result's details: "to 3 members, woke 1", "4 members".
+    static func state(_ details: JSONObject) -> String? {
+        switch details.string("action") {
+        case "leave":
+            return nil
+        case "join":
+            let count = details.array("members")?.count ?? 1
+            return count <= 1 ? "the first here" : "\(count) members"
+        default:
+            let recipients = details.int("recipients") ?? 0
+            let to = recipients == 0 ? "no one else here yet" : recipients == 1 ? "to 1 member" : "to \(recipients) members"
+            let woken = details.array("woken")?.count ?? 0
+            return woken > 0 ? "\(to), woke \(woken)" : to
+        }
+    }
+}
+
+/// A channel's message as the server delivers it to a member (server/src/channels.ts, `deliveryText`):
+/// `<tau:channel name="#tau" from="812" title="Fix the build" link="…">text</tau:channel>`.
+struct ChannelDelivery {
+    let channel: String
+    let sender: String
+    let text: String
+
+    init?(_ message: String) {
+        guard message.hasPrefix("<tau:channel "), let headerEnd = message.firstIndex(of: ">") else {
+            return nil
+        }
+        let header = String(message[message.startIndex ..< headerEnd])
+        func attribute(_ key: String) -> String? {
+            guard let range = header.range(of: " \(key)=\"") else {
+                return nil
+            }
+            let rest = header[range.upperBound...]
+            guard let end = rest.firstIndex(of: "\"") else {
+                return nil
+            }
+            return String(rest[..<end]).replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&amp;", with: "&")
+        }
+        var channel = attribute("name") ?? ""
+        if channel.hasPrefix("#") {
+            channel.removeFirst()
+        }
+        self.channel = channel
+        let from = attribute("from") ?? ""
+        self.sender = from == "user" ? "You" : (attribute("title") ?? from)
+        var body = String(message[message.index(after: headerEnd)...])
+        if body.hasSuffix("</tau:channel>") {
+            body = String(body.dropLast("</tau:channel>".count))
+        }
+        self.text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

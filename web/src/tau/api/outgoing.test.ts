@@ -23,6 +23,11 @@ describe('toMarkdown', () => {
 
   it('leaves text without entities, and entities Markdown has no marks for, as they are', () => {
     expect(toMarkdown('plain *not bold*')).toBe('plain *not bold*');
+    // A channel member picked from `@`: the server reads its conversation
+    expect(toMarkdown('ask Fix the build now', [
+      { type: ApiMessageEntityTypes.MentionName, offset: 4, length: 13, userId: '812' },
+      { type: ApiMessageEntityTypes.Bold, offset: 18, length: 3 },
+    ])).toBe('ask @812 **now**');
     expect(toMarkdown('a spoiler', [{ type: ApiMessageEntityTypes.Spoiler, offset: 2, length: 7 }])).toBe('a spoiler');
   });
 });

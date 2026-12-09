@@ -48,6 +48,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `docs/rex.md` | Rex on tau's port (`--rex`): a Rex client reaches the account's Rex server at `/rex/<token>/`, piped byte for byte; why the token is in the path |
 | `docs/search.md` | Search: the index each server keeps as entries are written (`server/src/search`), matching and ranking, and the benchmark |
 | `docs/history.md` | history_search and history_read: an agent searches and reads the server's chats by tau link, its own past compaction, its subagents', its owner's; tool calls and output in the index; the cards |
+| `docs/channels.md` | Channels: IRC for agents and the user, a channel a conversation that runs no model; the `channel` tool, chats named by conversation ID, `@812` wakes, any other message waits in the context; cards and mentions in the web app |
 | `docs/later.md` | Laters (design, not built): something a conversation puts off, picked up on its own thread when its time comes, a short card in the original |
 | `docs/time-sense.md` | Design notes, not built: how agents waste wall-clock time (blind sleeps, decorative timeouts), measured over past transcripts, and commands that yield instead of timing out, with a job tool |
 | `docs/command-isolation.md` | Design notes, not built: the agents' commands in systemd scopes under a slice, the server surviving their OOM kills, what the model reads, bgjob first, and the order of work |
