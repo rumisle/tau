@@ -214,7 +214,7 @@ export class History {
 		}
 		const card = await this.card(id, context);
 		if (anchor === undefined) {
-			const live = card.status === "working" ? await this.live(id, kinds, whole, context) : undefined;
+			const live = card.status === "working" ? await this.live(id, args, kinds, whole, context) : undefined;
 			return { chat: card, entries: [], older: null, newer: null, ...(live === undefined ? {} : { live }) };
 		}
 
@@ -261,12 +261,15 @@ export class History {
 		const olderNext = before.length > older ? { link: this.link(id, before[older]!.id), older: page(older), newer: 0, ...(args.kinds === undefined ? {} : { kinds: args.kinds }) } : null;
 		const newerNext = after.length > newer ? { link: this.link(id, after[newer]!.id), older: 0, newer: page(newer), ...(args.kinds === undefined ? {} : { kinds: args.kinds }) } : null;
 		// At the newest end of a working chat: what it is writing or running now. Not with one entry read whole.
-		const live = card.status === "working" && newerNext === null && !alone ? await this.live(id, kinds, whole, context) : undefined;
+		const live = card.status === "working" && newerNext === null && !alone ? await this.live(id, args, kinds, whole, context) : undefined;
 		return { chat: card, entries, older: olderNext, newer: newerNext, ...(live === undefined ? {} : { live }) };
 	}
 
-	/** A working chat's answer in progress and its running calls' output, as parts; undefined when it has none. */
-	async live(id: ConversationId, kinds: ReadonlySet<HistoryKind>, whole: boolean, context: Context): Promise<LiveRead | undefined> {
+	/**
+	 * A working chat's answer in progress and its running calls' output, as parts; undefined when it has none. A cut
+	 * part's `next` reads it whole: it is no entry to page through, and it changes as it streams.
+	 */
+	async live(id: ConversationId, args: ReadArgs, kinds: ReadonlySet<HistoryKind>, whole: boolean, context: Context): Promise<LiveRead | undefined> {
 		const state = await this.#host.harness.snapshot(LiveDoc, id, context);
 		const message = state?.generation?.message as AssistantMessage | undefined;
 		const parts = message === undefined ? [] : assistantParts(message, new Map());
@@ -279,7 +282,9 @@ export class History {
 			.map((part) => {
 				if (whole) return part;
 				const piece = cut(part.text, { maxLines: PART_LINES, maxBytes: PART_BYTES, tail: true });
-				return piece.truncated === undefined ? part : { ...part, text: piece.text, truncated: piece.truncated };
+				if (piece.truncated === undefined) return part;
+				const next: ReadArgs = { link: this.link(id), older: 0, truncate: false, ...(args.kinds === undefined ? {} : { kinds: args.kinds }) };
+				return { ...part, text: piece.text, truncated: piece.truncated, next };
 			});
 		return shown.length === 0 ? undefined : { parts: shown };
 	}
@@ -511,7 +516,7 @@ const READ_DESCRIPTION =
 	"chat (link, title, status, owner, forkOf, subagents), entries (id; an entry's link is chat.link + /id; parts by " +
 	"kind: user, assistant, reasoning, tool_call, tool_output), and older/newer: the arguments to call again for the " +
 	"entries before or after. A cut part has next: the arguments to read the rest. kinds narrows the parts shown. " +
-	"live, at the newest end of a working chat: what it is writing or running now, not an entry yet (the newest of a long part).";
+	"live, at the newest end of a working chat: what it is writing or running now, not an entry yet; a long part shows its end, and its next reads it whole.";
 
 const SEARCH_DESCRIPTION =
 	"Search the chats of this server, yours included past its compaction, for messages: what the user wrote, answers, " +

@@ -278,7 +278,7 @@ part (the system prompt, display entries) are not shown.
   running now, as `{ parts }`. Its answer streaming in, `LiveDoc.generation.message` (durable's partial, committed as
   it streams and stored within a second), and the output of its running tool calls (`LiveDoc.tools`). None of it is an
   entry yet, so it has no ID or link; once the answer or call ends, its entry takes its place in the window. Each part
-  is cut from the end (40 lines, 2 KB, as a window's parts), the newest being what says where it is; `kinds` narrows them as it does
+  is cut from the end (40 lines, 2 KB, as a window's parts) with a `next` that reads it whole (`truncate: false`), the newest being what says where it is; `kinds` narrows them as it does
   entries'. Entries are immutable, so an answer in progress cannot be one: a model that works long in one request (an
   agent behind ACP, a long answer, long thinking) would otherwise show nothing until it ends. `subagent status` says
   the same in a line: `working (writing its next message, now at: <its last line>)`.

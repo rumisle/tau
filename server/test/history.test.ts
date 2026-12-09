@@ -379,8 +379,8 @@ describe("history index from before tool calls", () => {
 
 describe("history_read of a working chat", () => {
 	test("live: the answer streaming in after the newest entry, gone once it is an entry; status says where it is", async () => {
-		// A slow dev model: `!doc` streams a long answer at 40 tokens a second, to read while it streams.
-		const host = await openHost({ devTokensPerSecond: 40, cwd: tmpdir() });
+		// A slow dev model: `!doc` streams a long answer at 300 tokens a second, to read while it streams.
+		const host = await openHost({ devTokensPerSecond: 300, cwd: tmpdir() });
 		const server = await serve(host);
 		const client = await TauClient.connect(server.url);
 		try {
@@ -390,7 +390,7 @@ describe("history_read of a working chat", () => {
 			const caller = (await client.request("conversation.create", {})).dialog.conversation.id as ConversationId;
 			const read = (args: ReadArgs) => host.history.read(caller, args, BACKGROUND_CONTEXT);
 			const live = () => (replica.docs["pi.live"] as { generation?: { message?: { content: { type: string; text?: string }[] } } } | undefined)?.generation?.message;
-			await client.request("conversation.submit", { conversationId: replica.id, requestId: "live-1", content: "!doc 2" });
+			await client.request("conversation.submit", { conversationId: replica.id, requestId: "live-1", content: "!doc 12" });
 			await until(replica, () => (live()?.content.find((part) => part.type === "text")?.text?.length ?? 0) > 40);
 
 			const chatLink = (await read({ link: "this" })).chat.link.replace(/\/\d+$/, `/${replica.id}`);
@@ -400,6 +400,14 @@ describe("history_read of a working chat", () => {
 			const streamed = during.live.parts.find((part) => part.kind === "assistant");
 			assert.ok(streamed !== undefined && streamed.text.length > 0, JSON.stringify(during.live));
 			assert.equal(during.entries.at(-1)?.parts[0]?.kind, "user", "the answer is not an entry yet");
+			// A long part shows its end; its next reads it whole.
+			await until(replica, () => (live()?.content.find((part) => part.type === "text")?.text?.length ?? 0) > 2_500, 30_000);
+			const long = (await read({ link: chatLink })).live!.parts.find((part) => part.kind === "assistant")!;
+			assert.ok(long.truncated !== undefined && long.next !== undefined, JSON.stringify(long).slice(0, 300));
+			assert.deepEqual(long.next, { link: chatLink, older: 0, truncate: false });
+			const whole = (await read(long.next)).live!.parts.find((part) => part.kind === "assistant")!;
+			assert.equal(whole.truncated, undefined);
+			assert.ok(whole.text.length > long.text.length);
 			// kinds narrows live parts as it does entries'.
 			assert.equal((await read({ link: chatLink, kinds: ["user"] })).live, undefined);
 			// An entry linked in the middle of the chat is not its newest end: no live.
