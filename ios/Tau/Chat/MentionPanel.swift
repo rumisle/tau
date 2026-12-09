@@ -199,6 +199,10 @@ final class MentionPanelNode: ASDisplayNode {
 
 /// A member's row: Telegram's MentionChatInputPanelItem, its avatar and its title.
 private final class MentionPanelItem: ListViewItem {
+    var neighborDescriptor: AnyEquatable {
+        return AnyEquatable.noNeighborInfluence
+    }
+
     let theme: TauTheme
     let candidate: MentionCandidate
     private let onSelected: (MentionCandidate) -> Void
