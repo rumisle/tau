@@ -773,6 +773,12 @@ final class ServerStore: ConversationStore, TauServer {
                 self.publishDialogs()
                 // An open chat's title follows, as when the server names it after its first answer.
                 self.publish(dialog.id)
+                // And the channels' messages that show it by its title (showChannelTitles).
+                if let previous, previous.title != dialog.title {
+                    for (id, count) in self.watchers where count > 0 && id != dialog.id && id != dialog.parentConversationId {
+                        self.publish(id)
+                    }
+                }
                 // A subagent's cards and its parent's activity follow it.
                 if let parent = dialog.parentConversationId {
                     self.publish(parent)
@@ -1172,7 +1178,51 @@ final class ServerStore: ConversationStore, TauServer {
                 }
             }
         }
+        self.showChannelTitles(&state, isChannel: self.dialogs[realId]?.channel != nil)
         return state
+    }
+
+    /// Channels' messages by the chats' titles now (docs/channels.md): a member's name and avatar, a card's sender, and
+    /// each mention, a link that opens the chat. The titles go into the stable prefix's token, so a chat renamed lays
+    /// the rows out again.
+    private func showChannelTitles(_ state: inout ConversationState, isChannel: Bool) {
+        var used: [Int: String] = [:]
+        let title = { (id: Int, kept: [Int: String]) -> String? in
+            let found = self.dialogs[id].map(\.title).flatMap { $0.isEmpty ? nil : $0 } ?? kept[id]
+            if let found {
+                used[id] = found
+            }
+            return found
+        }
+        let server = String((self.connection.hello?.serverId ?? "").prefix(8)).lowercased()
+        let link = { (id: Int) in "tau://\(server)/\(id)?mention=1" }
+        for index in state.messages.indices {
+            var message = state.messages[index]
+            if var member = message.member, let found = title(member.conversationId, [:]) {
+                member.title = found
+                message.member = member
+            }
+            if isChannel, message.member != nil || message.role == .user {
+                message.text = ChannelText.linked(message.text, title: { title($0, message.mentionTitles) }, link: link)
+            }
+            if var card = message.tool?.channel {
+                if let sender = card.senderId, let found = title(sender, [:]) {
+                    card.sender = found
+                }
+                card.text = ChannelText.linked(card.text, title: { title($0, card.mentionTitles) }, link: link)
+                message.tool?.channel = card
+            }
+            state.messages[index] = message
+        }
+        if !used.isEmpty, let prefix = state.stablePrefix {
+            var hasher = Hasher()
+            hasher.combine(prefix.token)
+            for id in used.keys.sorted() {
+                hasher.combine(id)
+                hasher.combine(used[id])
+            }
+            state.stablePrefix?.token = hasher.finalize()
+        }
     }
 
     private func replica(_ id: Int) -> ConversationReplica {

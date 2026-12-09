@@ -61,6 +61,10 @@ final class LinkReferenceResolver {
         var seen = Set<String>()
         return self.pattern.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).compactMap { match in
             let link = (text as NSString).substring(with: match.range)
+            // A channel's mention (ChannelText.linked) reads as the chat's title, with no card.
+            if link.contains("mention=1") {
+                return nil
+            }
             return seen.insert(link).inserted ? link : nil
         }
     }

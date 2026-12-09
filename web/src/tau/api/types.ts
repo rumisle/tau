@@ -81,6 +81,8 @@ export type ApiTauPart =
     // The channel's name and conversation, which a click on the name opens
     channel: string;
     channelId?: number;
+    // The message there, which a click on the card opens the channel at
+    entryId?: number;
     // Who said it, when not this chat: a chat by its title, which a click opens, or the user
     sender?: { title: string; conversationId?: number };
     // What came of it, on the right: "to 3 members, woke 1", "4 members", "mentioned you"

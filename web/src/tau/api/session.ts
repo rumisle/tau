@@ -1379,12 +1379,16 @@ export function subagentsOf(chatId: string): SubagentRow[] {
  * Opens a conversation the chat list does not list, a subagent's, as Web A opens a chat it has: the chat is sent to
  * Web A first, not listed, and its title, read state and work follow it as a listed chat's do
  */
-export function openConversation(conversationId: number) {
+/** Opens a chat; at one of its messages, marked, as a search result opens (a channel's card, docs/channels.md) */
+export function openConversation(conversationId: number, entryId?: number) {
   const dialog = dialogs.dialogs.get(conversationId);
   if (!dialog) return;
   const chatId = buildChatId(conversationId);
   if (!isListed(dialog)) sendUnlisted(dialog);
-  window.setTimeout(() => getActions().openChat({ id: chatId }));
+  window.setTimeout(() => {
+    if (entryId === undefined) getActions().openChat({ id: chatId });
+    else getActions().focusMessage({ chatId, messageId: messageIdOf(entryId) });
+  });
 }
 
 function sendUnlisted(dialog: Dialog) {

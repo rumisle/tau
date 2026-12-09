@@ -37,6 +37,8 @@ final class ChatMessageItemInteraction {
     var copied: (String) -> Void = { _ in }
     /// A tap on a link (Telegram's `.url` tap action).
     var openURL: (String) -> Void = { _ in }
+    /// A tap on a channel member's name or avatar: its chat (docs/channels.md).
+    var openChat: (Int) -> Void = { _ in }
     /// A long press on a link: Telegram's link menu over the message, which the press goes on driving.
     var openLinkMenu: (String, Int, TapLongTapOrDoubleTapGestureRecognizer) -> Void = { _, _, _ in }
     /// A tool card's Show All: its whole text, in a viewer.
@@ -537,7 +539,9 @@ final class ChatMessageItemNode: ListViewItemNode {
         guard let item = self.item, item.selection == nil else {
             return nil
         }
-        for textNode in self.textNodes where textNode.supernode != nil && !textNode.isHidden {
+        // A channel card's text has links too: its mentions (docs/channels.md).
+        let card = item.message.tool?.channel == nil ? [] : [self.subagentAnswerNode].compactMap { $0 }
+        for textNode in self.textNodes + card where textNode.supernode != nil && !textNode.isHidden {
             let local = self.view.convert(point, to: textNode.view)
             guard textNode.bounds.contains(local), let (index, attributes) = textNode.attributesAtPoint(local, orNearest: false), let url = attributes[MarkdownText.urlKey] as? String else {
                 continue
@@ -635,6 +639,16 @@ final class ChatMessageItemNode: ListViewItemNode {
             // As ChatMessageDeliveryFailedNode's tap: the message's menu, with Resend.
             item.interaction.openContextMenu(item.message.id, self, nil)
             return
+        }
+        // A channel member's name or avatar opens its chat, as a group's in Telegram opens its member's profile.
+        if let member = item.message.member {
+            for node in [self.memberNameNode, self.memberAvatarNode] where node.supernode != nil && !node.isHidden {
+                let local = self.layer.convert(location, to: node.layer)
+                if node.bounds.insetBy(dx: -4.0, dy: -4.0).contains(local) {
+                    item.interaction.openChat(member.conversationId)
+                    return
+                }
+            }
         }
         let point = self.view.convert(location, to: self.contentNode.view)
         if let frame = self.toolShowAllFrame, frame.contains(point) {

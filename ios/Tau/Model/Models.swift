@@ -171,6 +171,8 @@ struct ToolCallInfo: Equatable {
     var output: String?
     /// A subagent's conversation, which the card opens.
     var childConversationId: Int?
+    /// The message there the card opens at, marked: a channel's message (docs/channels.md).
+    var childEntryId: Int?
     /// Whether that subagent is working now: a background subagent works on after its call has returned.
     var childBusy: Bool = false
     /// What the card shows for the coding tools.
@@ -338,6 +340,9 @@ struct ChatMessage: Equatable {
     var isEdited: Bool = false
     /// In a channel's own chat, a member's message: who said it.
     var member: ChannelMember?
+    /// In a channel's own chat, the titles of the chats a message names (`@812`) when it was said: what a mention reads
+    /// as when the chat is not in the list.
+    var mentionTitles: [Int: String] = [:]
 
     enum Delivery: Equatable {
         /// Not acknowledged by the server: the clock.

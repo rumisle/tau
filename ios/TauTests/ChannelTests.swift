@@ -12,6 +12,12 @@ final class ChannelTests: XCTestCase {
         XCTAssertEqual(ChannelText.withTitles("@12 alone", named: []), "@12 alone")
     }
 
+    func testMentionsLinkToTheChatsByTheirTitles() {
+        let titles = [12: "Fix [the] build", 7: "Docs"]
+        let linked = ChannelText.linked("@12 look, @7 too, @9 unknown, me@12.dev", title: { titles[$0] }, link: { "tau://abc/\($0)?mention=1" })
+        XCTAssertEqual(linked, "[@Fix \\[the\\] build](tau://abc/12?mention=1) look, [@Docs](tau://abc/7?mention=1) too, @9 unknown, me@12.dev")
+    }
+
     func testACallSaysWhatCameOfIt() {
         XCTAssertEqual(ChannelText.call(["action": "say", "channel": "#tau", "text": "hi"]), ChannelCard(kind: .said, channel: "tau", text: "hi"))
         XCTAssertEqual(ChannelText.call(["action": "join", "channel": "lab"]).kind, .joined)

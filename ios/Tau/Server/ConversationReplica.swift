@@ -623,6 +623,7 @@ enum TranscriptBuilder {
                             card.state = ChannelText.state(details)
                             card.channel = details.string("channel") ?? card.channel
                             tool.childConversationId = details.int("channelId")
+                            tool.childEntryId = details.int("entry")
                         } else {
                             card.state = tool.output
                         }
@@ -655,14 +656,17 @@ enum TranscriptBuilder {
                     // bubble, a member's as a group's message under its name.
                     let data = entry.object("data") ?? [:]
                     let at = data.double("at").map { Date(timeIntervalSince1970: $0 / 1000.0) } ?? rows.last?.date ?? Date()
-                    let text = ChannelText.withTitles(data.string("text") ?? "", named: data.objects("named"))
+                    // As written: the store links its mentions, by the chats' titles now (ServerStore.state(for:)).
+                    let text = data.string("text") ?? ""
+                    var row: ChatMessage
                     if let from = data.object("from"), let sender = from.int("conversationId") {
-                        var row = ChatMessage(id: self.rowId(base: id, block: 0), role: .assistant, text: text, date: at, entryId: id)
+                        row = ChatMessage(id: self.rowId(base: id, block: 0), role: .assistant, text: text, date: at, entryId: id)
                         row.member = ChannelMember(conversationId: sender, title: data.string("title") ?? "\(sender)")
-                        rows.append(row)
                     } else {
-                        rows.append(ChatMessage(id: rowIdForUserEntry[id] ?? self.rowId(base: id, block: 0), role: .user, text: text, date: at, entryId: id))
+                        row = ChatMessage(id: rowIdForUserEntry[id] ?? self.rowId(base: id, block: 0), role: .user, text: text, date: at, entryId: id)
                     }
+                    row.mentionTitles = ChannelText.titles(data.objects("named"))
+                    rows.append(row)
                 case "tau.channel":
                     // A channel's message this chat got: its card, which opens the channel; marked when it names this
                     // chat, and so woke it.
@@ -671,8 +675,11 @@ enum TranscriptBuilder {
                     let raw = data.string("text") ?? ""
                     let isMention = ChannelText.mentioned(raw).contains(replica.id)
                     let sender = data.string("from") == "user" ? "You" : (data.string("title") ?? data.int("from").map { "\($0)" } ?? "")
-                    let card = ChannelCard(kind: .received, channel: data.string("channel") ?? "", sender: sender, text: ChannelText.withTitles(raw, named: data.objects("named")), state: isMention ? "mentioned you" : nil, isMention: isMention)
+                    var card = ChannelCard(kind: .received, channel: data.string("channel") ?? "", sender: sender, senderId: data.int("from"), text: raw, state: isMention ? "mentioned you" : nil, isMention: isMention)
+                    card.mentionTitles = ChannelText.titles(data.objects("named"))
                     var tool = ToolCallInfo(callId: "channel-\(id)", name: "channel", summary: "", status: .done, output: nil, childConversationId: data.int("conversationId"))
+                    // The card opens the channel at the message.
+                    tool.childEntryId = data.int("entry")
                     tool.channel = card
                     rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .tool(name: "channel"), text: "", date: at, tool: tool, entryId: id))
                 case "tau.subagent":

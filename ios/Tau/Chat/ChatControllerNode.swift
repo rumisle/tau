@@ -704,6 +704,11 @@ final class ChatControllerNode: ASDisplayNode {
         self.interaction.openLinkMenu = menu
     }
 
+    /// Set by the controller: a channel member's name or avatar.
+    func setChatHandler(_ open: @escaping (Int) -> Void) {
+        self.interaction.openChat = open
+    }
+
     /// Set by the controller: a tool card's Show All.
     func setToolTextHandler(_ open: @escaping (ChatMessage) -> Void) {
         self.interaction.openToolText = open

@@ -32,7 +32,9 @@ const DRAG_PX = 4;
 
 const ChannelCard = ({ part, theme, message }: OwnProps) => {
   const downAtRef = useRef<{ x: number; y: number }>();
-  const { channelId, sender, action } = part;
+  const {
+    channelId, entryId, sender, action,
+  } = part;
 
   function handleMouseDown(e: React.MouseEvent) {
     downAtRef.current = { x: e.clientX, y: e.clientY };
@@ -46,7 +48,7 @@ const ChannelCard = ({ part, theme, message }: OwnProps) => {
   }
 
   function handleCardClick(e: React.MouseEvent) {
-    if (channelId !== undefined && shouldOpen(e)) openConversation(channelId);
+    if (channelId !== undefined && shouldOpen(e)) openConversation(channelId, entryId);
   }
 
   function handleSenderClick(e: React.MouseEvent) {

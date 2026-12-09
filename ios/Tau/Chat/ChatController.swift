@@ -25,6 +25,8 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
     private let titleView: ChatTitleView
     /// The tool card whose Show All was tapped last, and when: that tap also selects the card's row.
     private var toolTextOpened: (id: Int, at: Double)?
+    /// When a link in a row was last tapped: a tap on a mention in a channel card opens that chat, not the channel.
+    private var linkOpenedAt: CFTimeInterval?
     /// New Chat and ⋯, on the bar's right; none in a preview.
     private var headerButtons: ChatHeaderButtonsNode?
     private var modelsDisposable: Disposable?
@@ -430,7 +432,18 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                     self.retryAfterError(message)
                 }
             } else if let child = message.tool?.childConversationId {
-                // A subagent's own conversation, live, as any chat.
+                // A subagent's own conversation, live, as any chat; a channel at the message, marked.
+                if message.tool?.channel != nil {
+                    // After the tap's own handlers: one on a mention in the card opened that chat instead.
+                    DispatchQueue.main.async {
+                        if let opened = self.linkOpenedAt, CACurrentMediaTime() - opened < 0.5 {
+                            return
+                        }
+                        let focus = message.tool?.childEntryId.map { ChatFocus(entryId: $0, terms: []) }
+                        (self.navigationController as? NavigationController)?.pushViewController(ChatController(context: self.context, conversationId: child, focus: focus))
+                    }
+                    return
+                }
                 (self.navigationController as? NavigationController)?.pushViewController(ChatController(context: self.context, conversationId: child))
             } else {
                 // After the tap's own handlers: one on Show All opens the viewer, and leaves the card as it is.
@@ -448,6 +461,12 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             }
             // Over the chat, to come back to it once an account is switched or added.
             (self.navigationController as? NavigationController)?.pushViewController(AccountsController(context: self.context))
+        }
+        node.setChatHandler { [weak self] id in
+            guard let self else {
+                return
+            }
+            (self.navigationController as? NavigationController)?.pushViewController(ChatController(context: self.context, conversationId: id))
         }
         node.setToolTextHandler { [weak self] message in
             guard let self else {
@@ -470,6 +489,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             self.updateLinkPreview(self.controllerNode.inputPanelNode.text)
         }
         node.setLinkHandlers(open: { [weak self] url in
+            self?.linkOpenedAt = CACurrentMediaTime()
             self?.openLink(url)
         }, menu: { [weak self] url, messageId, recognizer in
             self?.openLinkMenu(url, messageId: messageId, recognizer: recognizer)

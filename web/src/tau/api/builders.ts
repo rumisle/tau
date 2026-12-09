@@ -481,6 +481,7 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
             type: 'channel',
             channel: data.channel,
             channelId: data.conversationId,
+            entryId: data.entry,
             sender,
             state: isMention ? STRINGS.ChannelMentionedYou : undefined,
             isMention,
@@ -671,6 +672,7 @@ function buildToolPart(
         action: args.action === 'join' || args.action === 'leave' ? args.action : 'say',
         channel: String(details?.channel ?? args.channel ?? '').replace(/^#/, ''),
         channelId: details?.channelId,
+        entryId: details?.entry,
         state: status === 'running' ? (isSay ? STRINGS.ChannelSending : undefined)
           : status === 'failed' || !details ? output : channelCallState(details),
         isWorking: status === 'running',
