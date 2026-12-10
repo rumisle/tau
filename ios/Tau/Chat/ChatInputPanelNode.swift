@@ -1003,11 +1003,13 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             self.textViewDidChange(self.textView)
             return
         }
-        self.sendMessage?(text)
+        // The field is empty before the text goes: sending lays the chat out at once (the store publishes the message
+        // on the spot), and a field still holding it would be measured at its height for those frames.
         self.textView.undoManager?.removeAllActions(withTarget: self)
         self.textView.attributedText = NSAttributedString()
         self.textView.typingAttributes = self.quotes.baseAttributes
         self.textViewDidChange(self.textView)
+        self.sendMessage?(text)
     }
 
     /// What the empty field says: "Message Claude Opus 5.5", and "Steer Claude Opus 5.5" while the agent works.
