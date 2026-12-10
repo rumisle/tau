@@ -60,6 +60,17 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     private(set) var isDictating = false
     /// Stopped, with the last words still on their way: they replace what was heard if it is still as it was.
     private var isAwaitingFinal = false
+    /// Send was pressed before the words came: they go as soon as they are in the field.
+    private var sendWhenHeard = false
+    /// Words being said, or on their way: the field counts as having text (Send shows), and is not edited meanwhile.
+    private var hasPendingVoice: Bool {
+        return self.isDictating || self.isAwaitingFinal
+    }
+    /// Where those words will go: a character of the field's own (`voiceTokenKey`), drawn over by the token's bars.
+    private let voiceToken = VoiceTokenView()
+    static let voiceTokenKey = NSAttributedString.Key("TauVoiceToken")
+    /// Around Send while it waits for the words to send them.
+    private let sendRing = CAShapeLayer()
 
     var sendMessage: ((String) -> Void)?
     /// A long press on Send, with the button to point a menu at.
@@ -196,6 +207,14 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             view.isUserInteractionEnabled = false
             self.actionView.addSubview(view)
         }
+        self.sendRing.fillColor = nil
+        self.sendRing.lineWidth = 2.0
+        self.sendRing.lineCap = .round
+        self.sendRing.strokeEnd = 0.3
+        self.sendRing.opacity = 0.0
+        self.actionView.layer.addSublayer(self.sendRing)
+        self.voiceToken.isHidden = true
+        self.textView.addSubview(self.voiceToken)
         self.actionView.alpha = 0.0
         self.actionView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.actionTapped)))
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(self.actionLongPress(_:)))
@@ -260,7 +279,33 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             }
         }
         self.applyTheme()
+        #if DEBUG
+        if let demo = UserDefaults.standard.string(forKey: "dictationDemo") {
+            self.runDictationDemo(demo)
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// For recording the composer's dictation (with `-mockDictation YES`): `send` speaks and presses Send while
+    /// listening; `stop` speaks, stops, waits for the words, then sends; `quote` puts a quote in while they come.
+    private func runDictationDemo(_ demo: String) {
+        let at = { (seconds: Double, action: @escaping () -> Void) in
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: action)
+        }
+        at(2.0) { self.startDictation(handsFree: true) }
+        switch demo {
+        case "send":
+            at(4.4) { self.sendPressed() }
+        case "quote":
+            at(4.4) { self.stopDictation() }
+            at(4.9) { self.insertQuote("the build still passes") }
+        default:
+            at(4.4) { self.stopDictation() }
+            at(7.6) { self.sendPressed() }
+        }
+    }
+    #endif
 
     func updateTheme(_ theme: TauTheme) {
         self.theme = theme
@@ -303,8 +348,11 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             })
         }
         self.blobView?.setColor(chat.actionControlFillColor)
+        self.voiceToken.update(accent: self.theme.accentColor, gray: chat.inputPlaceholderColor)
+        self.sendRing.strokeColor = chat.actionControlFillColor.cgColor
         self.textView.textColor = chat.inputTextColor
-        self.textView.tintColor = self.theme.accentColor
+        // No cursor while words are on their way: the token is where they go.
+        self.textView.tintColor = self.hasPendingVoice ? .clear : self.theme.accentColor
         self.quotes.font = self.font
         self.quotes.textColor = chat.inputTextColor
         self.quotes.accentColor = self.theme.accentColor
@@ -317,6 +365,16 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     /// The message the field's text makes: its quotes in their tags, a member it names as the server reads it.
     var text: String {
         let storage = NSMutableAttributedString(attributedString: self.textView.textStorage)
+        // The voice token is a place, not text.
+        var tokens: [NSRange] = []
+        storage.enumerateAttribute(ChatInputPanelNode.voiceTokenKey, in: NSRange(location: 0, length: storage.length), options: []) { value, range, _ in
+            if value != nil {
+                tokens.append(range)
+            }
+        }
+        for range in tokens.reversed() {
+            storage.deleteCharacters(in: range)
+        }
         var mentions: [(NSRange, Int)] = []
         storage.enumerateAttribute(ChatInputPanelNode.mentionKey, in: NSRange(location: 0, length: storage.length), options: []) { value, range, _ in
             if let id = value as? Int {
@@ -422,9 +480,12 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
 
     /// Quote on selected text (docs/quotes.md): it goes in where the cursor is, the keyboard up for the reply.
     func insertQuote(_ text: String) {
-        self.cancelDictation()
         if !self.textView.isFirstResponder {
             self.textView.becomeFirstResponder()
+        }
+        // Words on their way keep their place: the quote goes after them, as after words already typed.
+        if let pending = self.dictationRange, self.hasPendingVoice {
+            self.textView.selectedRange = NSRange(location: pending.upperBound, length: 0)
         }
         self.quotes.insert(text)
         self.textViewDidChange(self.textView)
@@ -531,6 +592,10 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     }
 
     @objc private func micTapped() {
+        // The words of the stretch just stopped are on their way: they come first.
+        if self.isAwaitingFinal && !self.isDictating {
+            return
+        }
         if self.isDictating {
             self.stopDictation()
         } else {
@@ -541,7 +606,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     @objc private func micHeld(_ recognizer: UILongPressGestureRecognizer) {
         switch recognizer.state {
         case .began:
-            if !self.isDictating {
+            if !self.isDictating && !self.isAwaitingFinal {
                 self.startDictation(handsFree: false)
             }
         case .ended, .cancelled, .failed:
@@ -567,6 +632,9 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.dictationEngine = engine
         self.isDictating = true
         self.micPressed?()
+        // The words go where the cursor is (at the end with the keyboard down): their place shows there at once.
+        let storage = self.textView.textStorage
+        self.insertVoiceToken(at: self.textView.isFirstResponder ? self.textView.selectedRange.location : storage.length)
         self.updateListening(animated: true)
         self.dictationDisposable.set((engine.start(handsFree: handsFree) |> deliverOnMainQueue).start(next: { [weak self] event in
             self?.apply(event)
@@ -584,6 +652,8 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.isDictating = false
         self.isAwaitingFinal = true
         self.dictationEngine?.stop()
+        self.voiceToken.update(level: 0.0)
+        self.voiceToken.setPhase(.transcribing, animated: true)
         self.updateListening(animated: true)
     }
 
@@ -598,16 +668,127 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
 
     private func dropDictation() {
         self.dictationDisposable.set(nil)
+        let hadPending = self.hasPendingVoice
         self.isDictating = false
         self.isAwaitingFinal = false
         self.dictationRange = nil
+        self.sendWhenHeard = false
+        self.updateSendRing(animated: true)
+        if self.removeVoiceToken() || hadPending {
+            self.textView.tintColor = self.theme.accentColor
+            self.textViewDidChange(self.textView)
+        }
     }
 
     private func dictationEnded() {
-        let wasDictating = self.isDictating
+        // Ended without words to send (none came, or it failed): Send waits no more; what is there stays.
+        let send = self.sendWhenHeard
         self.dropDictation()
-        if wasDictating {
-            self.updateListening(animated: true)
+        self.updateListening(animated: true)
+        if send {
+            self.sendNow()
+        }
+    }
+
+    /// The token's character at `location`, the cursor after it, and the token coming in over it.
+    private func insertVoiceToken(at location: Int) {
+        let storage = self.textView.textStorage
+        let location = min(location, storage.length)
+        let before = location > 0 ? (storage.string as NSString).substring(with: NSRange(location: location - 1, length: 1)) : ""
+        self.dictationLead = (before.isEmpty || before == " " || before == "\n") ? "" : " "
+        let attachment = NSTextAttachment()
+        attachment.image = UIGraphicsImageRenderer(size: CGSize(width: 1.0, height: 1.0)).image { _ in }
+        attachment.bounds = CGRect(x: 0.0, y: self.font.descender, width: VoiceTokenView.width + VoiceTokenView.gap * 2.0, height: self.font.lineHeight)
+        let token = NSMutableAttributedString(attachment: attachment)
+        token.addAttributes([.font: self.font, ChatInputPanelNode.voiceTokenKey: true], range: NSRange(location: 0, length: token.length))
+        storage.insert(token, at: location)
+        let range = NSRange(location: location, length: token.length)
+        self.dictationRange = range
+        self.dictationInserted = (storage.string as NSString).substring(with: range)
+        self.textView.selectedRange = NSRange(location: range.upperBound, length: 0)
+        self.textView.typingAttributes = self.quotes.typingAttributes(at: range.upperBound)
+        self.textView.tintColor = .clear
+        self.textViewDidChange(self.textView)
+        self.voiceToken.setPhase(.listening, animated: false)
+        self.layoutVoiceToken()
+        self.voiceToken.appear()
+    }
+
+    /// Takes the token's character out, if it is there; whether it was.
+    @discardableResult
+    private func removeVoiceToken() -> Bool {
+        guard let range = self.voiceTokenRange() else {
+            return false
+        }
+        self.textView.textStorage.deleteCharacters(in: range)
+        self.voiceToken.disappear(animated: true)
+        return true
+    }
+
+    private func voiceTokenRange() -> NSRange? {
+        let storage = self.textView.textStorage
+        var found: NSRange?
+        storage.enumerateAttribute(ChatInputPanelNode.voiceTokenKey, in: NSRange(location: 0, length: storage.length), options: []) { value, range, stop in
+            if value != nil {
+                found = range
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// The token over its character, its capsule in the middle of the line.
+    private func layoutVoiceToken() {
+        guard let range = self.voiceTokenRange() else {
+            return
+        }
+        let layoutManager = self.textView.layoutManager
+        let container = self.textView.textContainer
+        layoutManager.ensureLayout(for: container)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphs.length > 0 else {
+            return
+        }
+        let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+        let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let inset = self.textView.textContainerInset
+        let height = min(22.0, floor(self.font.lineHeight))
+        self.voiceToken.bounds = CGRect(origin: CGPoint(), size: CGSize(width: VoiceTokenView.width, height: height))
+        self.voiceToken.center = CGPoint(x: inset.left + rect.minX + VoiceTokenView.gap + VoiceTokenView.width / 2.0, y: inset.top + line.midY)
+    }
+
+    /// The ring around Send, turning, while Send waits for the words.
+    private func updateSendRing(animated: Bool) {
+        let shown = self.sendWhenHeard
+        if shown, self.sendRing.animation(forKey: "spin") == nil {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0.0
+            spin.toValue = CGFloat.pi * 2.0
+            spin.duration = 0.9
+            spin.repeatCount = .infinity
+            spin.isRemovedOnCompletion = false
+            self.sendRing.add(spin, forKey: "spin")
+        }
+        let target: Float = shown ? 1.0 : 0.0
+        guard self.sendRing.opacity != target else {
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = self.sendRing.presentation()?.opacity ?? self.sendRing.opacity
+        fade.toValue = target
+        fade.duration = animated ? 0.2 : 0.0
+        self.sendRing.opacity = target
+        self.sendRing.add(fade, forKey: "fade")
+        if shown {
+            // It grows out of the button's edge as it comes.
+            let grow = CABasicAnimation(keyPath: "strokeEnd")
+            grow.fromValue = 0.0
+            grow.toValue = 0.3
+            grow.duration = animated ? 0.35 : 0.0
+            grow.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.sendRing.add(grow, forKey: "grow")
+        } else {
+            self.sendRing.removeAnimation(forKey: "grow")
         }
     }
 
@@ -633,7 +814,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         let fade: ContainedViewLayoutTransition = animated && self.hasLaidOut ? .animated(duration: 0.15, curve: .easeInOut) : .immediate
         fade.updateAlpha(layer: self.listenView.layer, alpha: listening ? 1.0 : 0.0)
         transition.updateTransformScale(layer: self.listenView.layer, scale: listening ? 1.0 : 0.5)
-        fade.updateAlpha(layer: self.micIconView.layer, alpha: listening ? 0.0 : 1.0)
+        fade.updateAlpha(layer: self.micIconView.layer, alpha: listening ? 0.0 : (self.isAwaitingFinal ? 0.35 : 1.0))
         transition.updateTransformScale(layer: self.micIconView.layer, scale: listening ? 0.5 : 1.0)
         self.listenView.isUserInteractionEnabled = listening
         self.listenView.accessibilityElementsHidden = !listening
@@ -662,14 +843,18 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         case let .level(level):
             if self.isDictating {
                 self.blobView?.updateLevel(CGFloat(level) * 4.0)
+                self.voiceToken.update(level: CGFloat(level))
             }
             return
         case let .failed(message):
+            // Nothing will be sent; the field keeps what it has.
+            self.sendWhenHeard = false
+            self.updateSendRing(animated: true)
             self.dictationFailed?(message)
             return
         case let .partial(value):
-            // After Stop only the final text counts.
-            guard self.isDictating else {
+            // After Stop only the final text counts; no words yet keeps the token.
+            guard self.isDictating, !value.isEmpty else {
                 return
             }
             text = value
@@ -701,11 +886,25 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             self.dictationLead = (before.isEmpty || before == " " || before == "\n") ? "" : " "
         }
         let value = text.isEmpty ? "" : self.dictationLead + text
-        let attributes: [NSAttributedString.Key: Any] = [.font: self.font, .foregroundColor: self.theme.chat.inputTextColor]
+        // Words that may still change are lighter, until they are fixed.
+        let color = isFinal ? self.theme.chat.inputTextColor : self.theme.chat.inputTextColor.withAlphaComponent(0.5)
+        let attributes: [NSAttributedString.Key: Any] = [.font: self.font, .foregroundColor: color]
         let selection = self.textView.selectedRange
+        // The token, or words not yet fixed, turn into the words: a cross-fade, the token going as they come.
+        let hadToken = self.voiceTokenRange().map { NSIntersectionRange($0, range).length > 0 } ?? false
+        if hadToken || isFinal {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.25
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            self.textView.layer.add(fade, forKey: "dictationFade")
+        }
+        if hadToken {
+            self.voiceToken.disappear(animated: false)
+        }
         storage.replaceCharacters(in: range, with: NSAttributedString(string: value, attributes: attributes))
         let newRange = NSRange(location: range.location, length: (value as NSString).length)
-        self.textView.typingAttributes = attributes
+        self.textView.typingAttributes = self.quotes.typingAttributes(at: newRange.upperBound)
         if isFinal {
             self.dictationRange = nil
             self.dictationInserted = ""
@@ -721,13 +920,31 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             self.dictationRange = newRange
             self.dictationInserted = value
         }
-        if self.textView.isFirstResponder {
-            // The cursor follows the words while listening; after, it stays where the user put it.
-            if self.isDictating || selection.location >= range.location {
-                self.textView.selectedRange = NSRange(location: newRange.upperBound, length: 0)
-            }
+        // The cursor keeps its place in the text, as if the words had been typed there: after them when it was after
+        // their place, as it is from the start (or after what went in since, such as a quote). The field keeps a
+        // cursor with the keyboard down too, which the next thing put in uses.
+        var moved = selection
+        if selection.location >= range.upperBound {
+            moved.location += newRange.length - range.length
+        } else if selection.location > range.location {
+            moved = NSRange(location: newRange.upperBound, length: 0)
+        }
+        self.textView.selectedRange = NSRange(location: min(moved.location, storage.length), length: min(moved.length, storage.length - min(moved.location, storage.length)))
+        // A stretch fixed while still listening: the next words' place, after it.
+        if isFinal && self.isDictating {
+            self.insertVoiceToken(at: newRange.upperBound)
+        } else if isFinal {
+            self.textView.tintColor = self.theme.accentColor
         }
         self.textViewDidChange(self.textView)
+        // Send was pressed before the words came: they go now.
+        if isFinal && !self.isDictating && self.sendWhenHeard {
+            self.sendWhenHeard = false
+            self.updateSendRing(animated: true)
+            DispatchQueue.main.async { [weak self] in
+                self?.sendNow()
+            }
+        }
     }
 
     /// Undo of a dictation (and its Redo, which UndoManager collects as the undo runs): the text at `location` back to
@@ -760,7 +977,25 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     }
 
     private func sendPressed() {
-        // While dictating, what has been heard is sent; the rest is not waited for.
+        // Pressed again while it waits: it waits no more; the words still come into the field.
+        if self.sendWhenHeard {
+            self.sendWhenHeard = false
+            self.updateSendRing(animated: true)
+            return
+        }
+        // Words being said or on their way: Stop if listening, and send them as they come.
+        if self.hasPendingVoice {
+            self.sendWhenHeard = true
+            self.updateSendRing(animated: true)
+            if self.isDictating {
+                self.stopDictation()
+            }
+            return
+        }
+        self.sendNow()
+    }
+
+    private func sendNow() {
         self.cancelDictation()
         let text = self.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
@@ -783,6 +1018,10 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     }
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // Words on their way have a place in the text: it stays as it is until they are in.
+        if self.hasPendingVoice {
+            return false
+        }
         // A backspace into a named member takes it whole, as Telegram's field takes a mention.
         if text.isEmpty, range.length > 0, range.upperBound <= textView.textStorage.length {
             var mentionRange = NSRange(location: NSNotFound, length: 0)
@@ -820,6 +1059,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.placeholderLabel.isHidden = !textView.text.isEmpty
         self.textChanged?(self.text)
         self.updateMentions()
+        self.layoutVoiceToken()
         guard let width = self.validWidth else {
             return
         }
@@ -831,6 +1071,10 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     // MARK: - Layout
 
     private func currentAction() -> Action? {
+        // Words being said count as text: Send, to send them as they come.
+        if self.hasPendingVoice {
+            return .send
+        }
         if !self.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .send
         }
@@ -875,6 +1119,11 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             view.bounds = CGRect(origin: CGPoint(), size: box)
             view.center = center
         }
+        // The ring just outside the capsule, turning about its middle.
+        let radius = (ChatInputPanelNode.controlSize - ChatInputPanelNode.actionInset * 2.0) / 2.0 + 3.5
+        self.sendRing.bounds = CGRect(origin: CGPoint(), size: CGSize(width: radius * 2.0, height: radius * 2.0))
+        self.sendRing.position = center
+        self.sendRing.path = UIBezierPath(ovalIn: self.sendRing.bounds).cgPath
     }
 
     /// Lays the panel out in `width` and returns its height.
@@ -930,6 +1179,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.fieldBackgroundView.update(size: fieldFrame.size, cornerRadius: size / 2.0, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: componentTransition)
         componentTransition.setFrame(view: self.textView, frame: CGRect(origin: CGPoint(x: 0.0, y: accessoryHeight), size: CGSize(width: fieldFrame.width - self.fieldTrailing(action: action), height: textAreaHeight)))
         self.quotes.updateDecorations()
+        self.layoutVoiceToken()
         componentTransition.setFrame(view: self.placeholderLabel, frame: CGRect(origin: CGPoint(x: insets.left, y: accessoryHeight + insets.top), size: CGSize(width: fieldFrame.width - insets.left - self.fieldTrailing(action: action), height: ceil(self.font.lineHeight))))
 
         // The microphone at the field's end, moved aside by the action button as Telegram's accessory buttons are by

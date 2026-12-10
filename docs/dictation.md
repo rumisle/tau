@@ -22,13 +22,27 @@ The button comes in with Telegram's `updateActionButtons`: scaled up from 0.001 
 way back, showing what it was. Between Send and Stop the icons trade places with a scale. The microphone moves aside for
 the button as Telegram's accessory buttons move for Send, and the text keeps clear of both.
 
-The words go in at the cursor, or at the end when the field is not being edited, a space apart from what is before
-them; with Show Words While Speaking on they come as they are heard and replace themselves as they change, off
-(the default) they all come at Stop. **Stop is immediate**: the microphone turns off and the disc is the
-microphone again at once. The last words (about a second later) replace what was heard only if it is still there as
-it was; an edit meanwhile wins. Send while listening sends what has been heard. Dictation that cannot listen says why
-in a toast (no microphone access, no sign-in in the build, a connection that failed with nothing heard, no text in
-time after Stop).
+**Words being said are text on its way.** The field treats them as text already in it, only not there yet:
+
+- **Their place**: a token at the cursor (or at the end when the field is not being edited), in a character of its
+  own (an attachment, `voiceTokenKey`) so the text makes room for it and the cursor sits after it, as after typed
+  words. Anything put in meanwhile, such as a quote, goes after it, and the words land before it
+  (`VoiceTokenView`). The token springs in as Telegram's typing indicators do, a capsule of five bars that follow the
+  microphone's level in the accent color.
+- **Stop is immediate**: the microphone turns off and the disc is the microphone again at once, dimmed while the last
+  words are on their way (it starts no new stretch then). The same bars settle into a small gray wave: one set of bars
+  throughout, each easing toward its height every frame, so listening turns into waiting without a cut.
+- **The words** replace the token with a cross-fade (0.25 s), the token going as they come. With Show Words While
+  Speaking on they come as they are heard, lighter until fixed; a stretch fixed while still listening is followed by
+  the next words' token. Off (the default) they all come about a second after Stop.
+- **Send shows as soon as listening starts**, also while the agent works (it would be Stop on an empty field), as it
+  does once there is text. Pressed while listening or waiting, it stops listening and sends the words as soon as they
+  are in; meanwhile a ring turns around it. Pressed again, it waits no more, and the words come into the field.
+- **The field is not edited** while words are on their way: their place must stay where it is. It is not grayed out,
+  since it is busy, not off; the cursor hides, and the token says why.
+
+Dictation that cannot listen says why in a toast (no microphone access, no sign-in in the build, a connection that
+failed with nothing heard, no text in time after Stop); nothing is sent then, and the field keeps what it has.
 
 **Undo** (shake, three fingers, or ⌘Z) takes a dictation out in one step, the space before it too, and Redo puts it
 back, if the text is still where dictation left it. The words while listening are written past the field's undo

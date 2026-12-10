@@ -41,11 +41,19 @@ final class MockDictationEngine: DictationEngine {
             var timer: SwiftSignalKit.Timer?
             let finish = {
                 timer?.invalidate()
-                if !heard.isEmpty {
-                    subscriber.putNext(.final(heard.joined(separator: " ")))
-                    heard = []
+                let deliver = {
+                    if !heard.isEmpty {
+                        subscriber.putNext(.final(heard.joined(separator: " ")))
+                        heard = []
+                    }
+                    subscriber.putCompletion()
                 }
-                subscriber.putCompletion()
+                // Without streaming, as Aqua: the words a moment after Stop, which the field waits for.
+                if streaming {
+                    deliver()
+                } else {
+                    Queue.mainQueue().after(1.3, deliver)
+                }
             }
             self?.stopRequested = finish
             timer = SwiftSignalKit.Timer(timeout: 0.28, repeat: true, completion: {
