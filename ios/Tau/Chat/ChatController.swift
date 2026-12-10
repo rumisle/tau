@@ -124,6 +124,8 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
     }
 
     private var seenCompactionFailure: Int??
+    /// Stop was pressed in this run: its end is no news, so it does not tap the hand (`subscribeConversation`).
+    private var stoppedRun = false
     private var titleTimer: SwiftSignalKit.Timer?
 
     /// When the compaction now running began, as the transcript's pill says.
@@ -171,6 +173,14 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         self.stateDisposable.set((self.context.store.conversationSignal(self.conversationId) |> deliverOnMainQueue).start(next: { [weak self] state in
             guard let self else {
                 return
+            }
+            // A run that ends while the chat is in front taps the hand once, softly: the answer is done. Not one the
+            // user stopped, nor while the chat is still catching up with the server.
+            if self.lastState?.busy == true, !state.busy {
+                if self.controllerNode.isSeeing, self.lastState?.isSynced == true, state.isSynced, !self.stoppedRun {
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                }
+                self.stoppedRun = false
             }
             self.lastState = state
             self.controllerNode.update(state: state)
@@ -520,6 +530,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             guard let self else {
                 return
             }
+            self.stoppedRun = true
             self.context.store.stop(self.conversationId)
         }
         node.inputPanelNode.sendLongPressed = { [weak self] view in
