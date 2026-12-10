@@ -71,6 +71,8 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     static let voiceTokenKey = NSAttributedString.Key("TauVoiceToken")
     /// Around Send while it waits for the words to send them.
     private let sendRing = CAShapeLayer()
+    /// The ring's length around: its dash runs it once a turn.
+    private var sendRingLength: CGFloat = 0.0
 
     var sendMessage: ((String) -> Void)?
     /// A long press on Send, with the button to point a menu at.
@@ -210,7 +212,6 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.sendRing.fillColor = nil
         self.sendRing.lineWidth = 2.0
         self.sendRing.lineCap = .round
-        self.sendRing.strokeEnd = 0.3
         self.sendRing.opacity = 0.0
         self.actionView.layer.addSublayer(self.sendRing)
         self.voiceToken.isHidden = true
@@ -761,10 +762,12 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     private func updateSendRing(animated: Bool) {
         let shown = self.sendWhenHeard
         if shown, self.sendRing.animation(forKey: "spin") == nil {
-            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            // A third of the ring runs around the capsule, clockwise, at an even pace: the capsule is not round, so
+            // the dash moves along its shape rather than the shape turning.
+            let spin = CABasicAnimation(keyPath: "lineDashPhase")
             spin.fromValue = 0.0
-            spin.toValue = CGFloat.pi * 2.0
-            spin.duration = 0.9
+            spin.toValue = -self.sendRingLength
+            spin.duration = 1.1
             spin.repeatCount = .infinity
             spin.isRemovedOnCompletion = false
             self.sendRing.add(spin, forKey: "spin")
@@ -779,17 +782,6 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         fade.duration = animated ? 0.2 : 0.0
         self.sendRing.opacity = target
         self.sendRing.add(fade, forKey: "fade")
-        if shown {
-            // It grows out of the button's edge as it comes.
-            let grow = CABasicAnimation(keyPath: "strokeEnd")
-            grow.fromValue = 0.0
-            grow.toValue = 0.3
-            grow.duration = animated ? 0.35 : 0.0
-            grow.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            self.sendRing.add(grow, forKey: "grow")
-        } else {
-            self.sendRing.removeAnimation(forKey: "grow")
-        }
     }
 
     /// The microphone, or in its place the disc and the blob.
@@ -1119,11 +1111,14 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             view.bounds = CGRect(origin: CGPoint(), size: box)
             view.center = center
         }
-        // The ring just outside the capsule, turning about its middle.
-        let radius = (ChatInputPanelNode.controlSize - ChatInputPanelNode.actionInset * 2.0) / 2.0 + 3.5
-        self.sendRing.bounds = CGRect(origin: CGPoint(), size: CGSize(width: radius * 2.0, height: radius * 2.0))
+        // The ring just outside the capsule, its shape: a segment of it runs around (`updateSendRing`).
+        let ring = CGRect(origin: CGPoint(), size: fill.size).insetBy(dx: -3.5, dy: -3.5)
+        self.sendRing.bounds = ring
         self.sendRing.position = center
-        self.sendRing.path = UIBezierPath(ovalIn: self.sendRing.bounds).cgPath
+        self.sendRing.path = UIBezierPath(roundedRect: ring, cornerRadius: ring.height / 2.0).cgPath
+        let perimeter = 2.0 * (ring.width - ring.height) + CGFloat.pi * ring.height
+        self.sendRingLength = perimeter
+        self.sendRing.lineDashPattern = [NSNumber(value: Double(perimeter * 0.3)), NSNumber(value: Double(perimeter * 0.7))]
     }
 
     /// Lays the panel out in `width` and returns its height.
