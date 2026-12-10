@@ -201,6 +201,7 @@ final class ChatControllerNode: ASDisplayNode {
                 self.isRestoring = false
             }
             self?.pendingSyncReveal = nil
+            self?.releaseView()
             self?.inputPanelNode.deactivateInput()
             // A selection stays as the text scrolls with it; its menu, which would stay where the text was, steps
             // aside until the list stops.
@@ -543,11 +544,21 @@ final class ChatControllerNode: ASDisplayNode {
             // The server's transcript after a view put back from the phone's copy: laid out at once, as an opening.
             options.insert(.Synchronous)
         } else {
-            options.insert(.AnimateInsertion)
             // A message the user just sent scrolls the history to the end: one from this phone, on its way or out of
             // its queue. Not one from elsewhere (another device, a script), which comes in as any other row.
             let fromQueue = Set(left.map(\.text))
-            if syncReveal == nil, indicesAndItems.contains(where: { $0.0 <= 1 && $0.1.message.role == .user && ($0.1.message.delivery == .sending || fromQueue.contains($0.1.message.text)) }) {
+            let sent = syncReveal == nil && indicesAndItems.contains(where: { $0.0 <= 1 && $0.1.message.role == .user && ($0.1.message.delivery == .sending || fromQueue.contains($0.1.message.text)) })
+            if sent {
+                self.releaseView()
+            }
+            // A held view takes what comes without animation: a row grown in one step grows below what is on screen
+            // (Display's ListView), where an animated one at the end pulls the list along with it.
+            if self.isHoldingView {
+                options.insert(.Synchronous)
+            } else {
+                options.insert(.AnimateInsertion)
+            }
+            if sent {
                 scrollToItem = ListViewScrollToItem(index: 0, position: .top(0.0), animated: true, curve: .Default(duration: nil), directionHint: .Up)
             }
         }
@@ -582,6 +593,7 @@ final class ChatControllerNode: ASDisplayNode {
                 self.revealUnseen(anchor: pending.anchor, laidOutFrontier: false, frontier: pending.frontier)
             } else {
                 self.updateFrontier()
+                self.releaseViewIfCaughtUp()
             }
         })
         self.updateUnseenCount()
@@ -1162,23 +1174,78 @@ final class ChatControllerNode: ASDisplayNode {
     /// The view as it was when the app went inactive: it does not follow the end while nothing is seen.
     private var frozenView: ChatScrollState?
 
-    /// The app is going inactive: what is on screen now is where it comes back to.
-    func freezeView() {
-        self.frozenView = self.bottomAnchor()
+    /// From the app going inactive until the user takes the list (drags it, the down button, the status bar, a message
+    /// sent): the view stays where it was left. What comes meanwhile, whether while away or as the connection catches up
+    /// on return, goes below it as written, and the list does not follow it to the end.
+    private(set) var isHoldingView = false {
+        didSet {
+            self.interaction.showsWritten = self.isHoldingView
+        }
     }
 
-    /// The app is active again: back to the view it left, however far the list followed what arrived meanwhile.
+    /// The user takes the list: it follows the end again when there, and answers are revealed as they stream.
+    func releaseView() {
+        self.isHoldingView = false
+    }
+
+    /// Back with nothing to hold for: the server's transcript in, the agent idle and the view at the end, so nothing
+    /// came below it. The list follows what comes next, as before leaving.
+    private func releaseViewIfCaughtUp() {
+        guard self.isHoldingView, self.frozenView == nil, let state = self.state, state.isSynced, !state.busy, self.isAtBottom else {
+            return
+        }
+        self.releaseView()
+    }
+
+    /// The app is going inactive: what is on screen now is where it comes back to, and stays.
+    func freezeView() {
+        self.frozenView = self.bottomAnchor()
+        self.isHoldingView = true
+        // An answer half revealed shows the rest now: the reveal would grow the row at the list's pace meanwhile.
+        var ended = false
+        self.historyNode.forEachItemNode { node in
+            if let node = node as? ChatMessageItemNode, node.endReveal() {
+                ended = true
+            }
+        }
+        if ended {
+            self.reloadItems()
+        }
+    }
+
+    /// The app is active again: the view as it was left, its message's top where it was on screen. What came meanwhile is
+    /// below, unseen, the down button counting it; nothing moves to it (docs/reading-position.md).
     func restoreFrozenView() {
         guard let frozen = self.frozenView else {
             return
         }
         self.frozenView = nil
+        let done = { [weak self] in
+            guard let self else {
+                return
+            }
+            self.isRestoring = false
+            self.updateFrontier()
+            self.updateUnseenCount()
+            self.releaseViewIfCaughtUp()
+        }
         guard let index = self.entries.firstIndex(where: { $0.message.id == frozen.messageId }) else {
+            self.releaseView()
             return
         }
         self.isRestoring = true
-        self.scroll(index: index, offset: frozen.offset) { [weak self] in
-            self?.finishRestore(frozen)
+        guard let node = self.itemNode(messageId: frozen.messageId), let height = frozen.height else {
+            // Its row went off the list meanwhile: back to it as it was.
+            self.scroll(index: index, offset: frozen.offset, completion: done)
+            return
+        }
+        // Held, the list kept it in place; only if something moved it anyway (a change of size) is it put back.
+        let wantedTop = frozen.offset + height
+        let top = node.frame.maxY - self.historyNode.insets.top
+        if abs(top - wantedTop) > 1.0 {
+            self.scroll(index: index, offset: wantedTop - node.frame.height, completion: done)
+        } else {
+            done()
         }
     }
 
@@ -1577,6 +1644,7 @@ final class ChatControllerNode: ASDisplayNode {
 
     /// An animated scroll that keeps the return stack as it is until it is over.
     private func jump(to index: Int, position: ListViewScrollPosition) {
+        self.releaseView()
         self.isJumping = true
         self.updateReadingTestState()
         // The way it scrolls when the target is not laid out, from where it is, as Telegram's ChatHistoryViewForLocation
@@ -1625,6 +1693,7 @@ final class ChatControllerNode: ASDisplayNode {
     }
 
     func scrollToBottom() {
+        self.releaseView()
         guard !self.entries.isEmpty else {
             return
         }

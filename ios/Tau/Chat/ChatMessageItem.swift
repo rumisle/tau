@@ -22,6 +22,10 @@ private enum ChatHistoryNeighbor: Equatable {
 }
 
 final class ChatMessageItemInteraction {
+    /// While a chat holds its view (the app away and back, until the user takes the list): text that comes shows as
+    /// written rather than revealed, so a row grows in one step, below what is on screen, and the list does not follow
+    /// it (docs/reading-position.md). Read on the main thread, as a layout begins.
+    var showsWritten = false
     /// Lay a row out again, for example when revealed streaming text wraps to a new line.
     let requestRelayout: (Int) -> Void
     let toggleSelection: (Int) -> Void
@@ -1254,6 +1258,7 @@ final class ChatMessageItemNode: ListViewItemNode {
         // Taken here, on the main thread, with the cells each has now.
         let existingTableLayouts = existingTableNodes.map { ChatTableNode.asyncLayout($0) }
         let currentRevealCount = self.revealController.map { Int($0.revealedCount) }
+        let showsWritten = self.item?.interaction.showsWritten ?? false
 
         let layoutRows: (ChatMessageItem, ListViewItemLayoutParams, ListViewItemNeighbors) -> (ListViewItemNodeLayout, (ListViewItemUpdateAnimation) -> Void) = { [weak self] item, params, neighbors in
             let theme = item.theme.chat
@@ -1701,7 +1706,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                 // While streaming, the row is as tall as the content revealed so far; a new node for a streaming answer
                 // goes on from what the last one had revealed.
                 let carriedReveal = currentRevealCount ?? (item.isStreaming ? item.interaction.revealProgress.with { $0[message.id] } : nil)
-                let revealed: Int? = (item.isStreaming || carriedReveal != nil) ? (carriedReveal ?? 0) : nil
+                let revealed: Int? = showsWritten ? nil : ((item.isStreaming || carriedReveal != nil) ? (carriedReveal ?? 0) : nil)
                 let textHeight = contentHeight(laidOut, revealed: revealed)
                 // The end of a run: when the answer came at the bottom right, as Telegram dates a message, and how the
                 // run went at the bottom left, words apart from the time rather than a dot.
@@ -3122,6 +3127,23 @@ final class ChatMessageItemNode: ListViewItemNode {
     }
 
     private func updateReveal(item: ChatMessageItem, totalLength: Int) {
+        // The view is held: all of it at once, and a streaming answer's reveal goes on from its end when it is let go.
+        if item.interaction.showsWritten {
+            let id = item.message.id
+            self.revealLink = nil
+            self.revealController = item.isStreaming ? TextRevealController(initialRevealedCount: totalLength, initialLength: totalLength) : nil
+            let _ = item.interaction.revealProgress.modify { progress in
+                var progress = progress
+                if item.isStreaming {
+                    progress[id] = totalLength
+                } else {
+                    progress.removeValue(forKey: id)
+                }
+                return progress
+            }
+            self.applyReveal(nil)
+            return
+        }
         let now = CACurrentMediaTime()
         if item.isStreaming {
             if let controller = self.revealController {
