@@ -551,8 +551,7 @@ final class ChatControllerNode: ASDisplayNode {
             if sent {
                 self.releaseView()
             }
-            // A held view takes what comes without animation: a row grown in one step grows below what is on screen
-            // (Display's ListView), where an animated one at the end pulls the list along with it.
+            // A held view takes what comes without animation, and is put back after it (`keepTop`).
             if self.isHoldingView {
                 options.insert(.Synchronous)
             } else {
@@ -583,9 +582,14 @@ final class ChatControllerNode: ASDisplayNode {
             restored = nil
             self.isRestoring = false
         }
+        // A held view: what is at the bottom of the screen now, to put back where it is after this.
+        let held = (self.isHoldingView && scrollToItem == nil && restored == nil && syncReveal == nil) ? self.bottomAnchor() : nil
         self.historyNode.transaction(deleteIndices: deletions, insertIndicesAndItems: insertions, updateIndicesAndItems: updates, options: options, scrollToItem: scrollToItem, updateOpaqueState: nil, completion: { [weak self] _ in
             guard let self else {
                 return
+            }
+            if let held {
+                self.keepTop(held)
             }
             if let restored {
                 self.finishRestore(restored)
@@ -1183,6 +1187,25 @@ final class ChatControllerNode: ASDisplayNode {
         }
     }
 
+    /// A held view after an update: the row that was at the bottom of the screen with its top where it was. The list keeps
+    /// its end in view when it is there, as a chat follows what comes (Display's `ListView`), and a row growing at the
+    /// end would carry the view down with it.
+    private func keepTop(_ state: ChatScrollState, completion: (() -> Void)? = nil) {
+        guard let height = state.height, let node = self.itemNode(messageId: state.messageId), let index = self.entries.firstIndex(where: { $0.message.id == state.messageId }) else {
+            completion?()
+            return
+        }
+        let wantedTop = state.offset + height
+        let top = node.frame.maxY - self.historyNode.insets.top
+        if abs(top - wantedTop) > 1.0 {
+            self.scroll(index: index, offset: wantedTop - node.frame.height) {
+                completion?()
+            }
+        } else {
+            completion?()
+        }
+    }
+
     /// The user takes the list: it follows the end again when there, and answers are revealed as they stream.
     func releaseView() {
         self.isHoldingView = false
@@ -1208,8 +1231,10 @@ final class ChatControllerNode: ASDisplayNode {
                 ended = true
             }
         }
-        if ended {
-            self.reloadItems()
+        if ended, let anchor = self.frozenView {
+            self.reloadItems { [weak self] in
+                self?.keepTop(anchor)
+            }
         }
     }
 
@@ -1234,19 +1259,13 @@ final class ChatControllerNode: ASDisplayNode {
             return
         }
         self.isRestoring = true
-        guard let node = self.itemNode(messageId: frozen.messageId), let height = frozen.height else {
+        guard self.itemNode(messageId: frozen.messageId) != nil, frozen.height != nil else {
             // Its row went off the list meanwhile: back to it as it was.
             self.scroll(index: index, offset: frozen.offset, completion: done)
             return
         }
-        // Held, the list kept it in place; only if something moved it anyway (a change of size) is it put back.
-        let wantedTop = frozen.offset + height
-        let top = node.frame.maxY - self.historyNode.insets.top
-        if abs(top - wantedTop) > 1.0 {
-            self.scroll(index: index, offset: wantedTop - node.frame.height, completion: done)
-        } else {
-            done()
-        }
+        // Held, it was kept in place; put back if anything moved it anyway.
+        self.keepTop(frozen, completion: done)
     }
 
     private func scroll(index: Int, offset: CGFloat, completion: @escaping () -> Void) {
