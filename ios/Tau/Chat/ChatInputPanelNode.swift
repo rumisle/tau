@@ -882,9 +882,12 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         let color = isFinal ? self.theme.chat.inputTextColor : self.theme.chat.inputTextColor.withAlphaComponent(0.5)
         let attributes: [NSAttributedString.Key: Any] = [.font: self.font, .foregroundColor: color]
         let selection = self.textView.selectedRange
+        // Send was pressed before the words came: they go at once, from the field as a typed message does, with no
+        // cross-fade in between (cut short by the clearing, it would blank the field for a frame).
+        let sending = isFinal && !self.isDictating && self.sendWhenHeard
         // The token, or words not yet fixed, turn into the words: a cross-fade, the token going as they come.
         let hadToken = self.voiceTokenRange().map { NSIntersectionRange($0, range).length > 0 } ?? false
-        if hadToken || isFinal {
+        if (hadToken || isFinal) && !sending {
             let fade = CATransition()
             fade.type = .fade
             fade.duration = 0.25
@@ -929,13 +932,11 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
             self.textView.tintColor = self.theme.accentColor
         }
         self.textViewDidChange(self.textView)
-        // Send was pressed before the words came: they go now.
-        if isFinal && !self.isDictating && self.sendWhenHeard {
+        // In the same pass, so the words are never drawn in the field before it clears.
+        if sending {
             self.sendWhenHeard = false
             self.updateSendRing(animated: true)
-            DispatchQueue.main.async { [weak self] in
-                self?.sendNow()
-            }
+            self.sendNow()
         }
     }
 
@@ -988,6 +989,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     }
 
     private func sendNow() {
+        self.textView.layer.removeAnimation(forKey: "dictationFade")
         self.cancelDictation()
         let text = self.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
