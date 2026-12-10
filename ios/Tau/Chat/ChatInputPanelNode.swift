@@ -62,6 +62,9 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     private var isAwaitingFinal = false
     /// Send was pressed before the words came: they go as soon as they are in the field.
     private var sendWhenHeard = false
+    /// The field's text changes but its size waits: words that go as they land would grow it (more than a line) and
+    /// clearing would shrink it in the same pass, two animations one over the other.
+    private var holdingLayout = false
     /// Words being said, or on their way: the field counts as having text (Send shows), and is not edited meanwhile.
     private var hasPendingVoice: Bool {
         return self.isDictating || self.isAwaitingFinal
@@ -885,6 +888,9 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         // Send was pressed before the words came: they go at once, from the field as a typed message does, with no
         // cross-fade in between (cut short by the clearing, it would blank the field for a frame).
         let sending = isFinal && !self.isDictating && self.sendWhenHeard
+        if sending {
+            self.holdingLayout = true
+        }
         // The token, or words not yet fixed, turn into the words: a cross-fade, the token going as they come.
         let hadToken = self.voiceTokenRange().map { NSIntersectionRange($0, range).length > 0 } ?? false
         if (hadToken || isFinal) && !sending {
@@ -991,8 +997,10 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
     private func sendNow() {
         self.textView.layer.removeAnimation(forKey: "dictationFade")
         self.cancelDictation()
+        self.holdingLayout = false
         let text = self.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
+            self.textViewDidChange(self.textView)
             return
         }
         self.sendMessage?(text)
@@ -1054,7 +1062,7 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         self.textChanged?(self.text)
         self.updateMentions()
         self.layoutVoiceToken()
-        guard let width = self.validWidth else {
+        guard let width = self.validWidth, !self.holdingLayout else {
             return
         }
         if self.currentAction() != self.action || self.measureTextHeight(width: width) != self.currentTextHeight {
