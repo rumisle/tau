@@ -86,7 +86,7 @@ UI tests with the dev model (and `/tmp/tau-dev-answers.json` for long answers):
 - Watch an answer stream past a screen, leave in the middle, let it finish, reopen: the last lines seen are near the
   top, nothing seen is above the fold twice.
 - Scroll back, leave, let something arrive, reopen: exactly where left; the down button with its count.
-- Background the app while at the end of a streaming chat, let it finish, return: as reopening.
+- Background the app while at the end of a streaming chat, let it finish, return: exactly as left (see As built).
 - Status bar taps: turn by turn up; down button back point by point; a jump within one screen leaves the down button
   going to the end; scrolling by hand past a point drops it.
 - The list's unread count after half-seeing a chat counts the unseen answers only.
@@ -95,10 +95,17 @@ UI tests with the dev model (and `/tmp/tau-dev-answers.json` for long answers):
 
 What turned out different from the design above, and why.
 
-- **Seen while inactive, the list not following.** The list goes on laying out what arrives while the app is inactive
-  (holding it still would mean holding a streaming row's growth and every insertion still, which the list does only by
-  following its end), and the view is put back when the app is active again: as it was left, and then as reopening
-  (below). What arrives meanwhile is not seen: the frontier moves only while the chat is on screen and the app active.
+- **Back in the app, the view stays as left** (not as reopening, which the design had). Reopening moves the view
+  under cover of the push; back in the app the user sees the screen they left first, and any move after it is a jump.
+  It was two: the phone's copy caught up after the view was put back (the rest of an answer that finished while away,
+  or the connection's catch-up on return), the list followed it to the end, and then the reveal moved back up to the
+  last lines seen. Now the chat **holds its view** from the app going inactive until the user takes the list (drags
+  it, the down button, the status bar, a message sent): what comes meanwhile is laid out without animation and shown
+  as written, not revealed, and a row grown in one step grows below what is on screen (Display's `ListView` grows an
+  updated row away from the end unless it is entirely past it), where an animated one at the end pulls the list along.
+  So the last lines seen stay where they were and the rest waits below, the down button showing. The hold lets go by
+  itself when there is nothing to hold for: the server's transcript in, the agent idle and the view at the end. What
+  arrives meanwhile is not seen: the frontier moves only while the chat is on screen and the app active.
 - **A user message from elsewhere** (another device, a script through the protocol) no longer scrolls to the end: only
   one sent from this phone, on its way or leaving its queue, does. One from elsewhere comes in as any other row, so a
   chat scrolled back stays there.

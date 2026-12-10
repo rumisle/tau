@@ -279,8 +279,8 @@ final class ReadingUITests: XCTestCase {
         XCTAssertFalse(self.app.descendants(matching: .any)["downButton"].firstMatch.exists, "at the end")
     }
 
-    /// The app in the background while an answer streams at the end, back once it finished: as reopening, the last
-    /// lines seen near the top.
+    /// The app in the background while an answer streams at the end, back once it finished: exactly as left, the last
+    /// lines seen where they were, the rest below (the list does not follow it, nor move to it).
     func testBackgroundWhileStreaming() throws {
         let id = try self.chat("Background", turns: [(question: "Background first", answer: "A short first answer.")])
         try self.script(["Background long": self.answer("Background long", paragraphs: 60)])
@@ -289,27 +289,31 @@ final class ReadingUITests: XCTestCase {
         self.send()
         XCTAssertTrue(waitUntil(30) { (self.readingInt("depth") ?? 0) > Int(self.app.frame.height) })
         let seen = self.reading["frontier"]
+        let left = self.readingInt("frontierY")
         self.shot("reading-background-0-streaming")
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(self.waitIdle(id, timeout: 180))
         self.app.activate()
-        XCTAssertTrue(waitUntil(5) { self.reading["revealed"] != nil })
-        // The rest of the answer shows as it would have streamed; until it has.
+        XCTAssertTrue(waitUntil(5) { self.reading["restoring"] == "false" })
         self.app.waitForIdle(timeout: 120)
-        var depth = ""
-        _ = waitUntil(60) {
-            let now = self.reading["depth"] ?? ""
-            defer { depth = now }
-            return now == depth
-        }
-        sleep(1)
+        sleep(2)
         self.shot("reading-background-1-back")
-        XCTAssertEqual(self.reading["revealed"], seen)
-        self.assertNearTop(self.readingInt("revealY").map { CGFloat($0) }, "the last lines seen near the top")
+        self.assertAsLeft(seen: seen, frontierY: left)
+    }
+
+    /// Back in the app: the frontier where it was on screen, nothing more seen, nothing moved to.
+    private func assertAsLeft(seen: String?, frontierY: Int?, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(self.reading["frontier"], seen, "nothing more seen: \(self.reading)", file: file, line: line)
+        XCTAssertNil(self.reading["revealed"], "nothing moved to: \(self.reading)", file: file, line: line)
+        guard let frontierY, let now = self.readingInt("frontierY") else {
+            return XCTFail("the frontier on screen: \(self.reading)", file: file, line: line)
+        }
+        XCTAssertEqual(Double(now), Double(frontierY), accuracy: 4.0, "the view as left: \(self.reading)", file: file, line: line)
     }
 
     /// Back while the answer still streams: what came meanwhile shows in full under the last lines seen, and the rest
-    /// streams on below without moving them (a height animation left running from before put the view at the end).
+    /// comes on below without moving them, until the user takes the list (a height animation left running from before
+    /// put the view at the end).
     func testBackWhileStillStreaming() throws {
         let id = try self.chat("Still streaming", turns: [(question: "Still streaming first", answer: "A short first answer.")])
         try self.script(["Still streaming long": self.answer("Still streaming long", paragraphs: 60)])
@@ -318,17 +322,20 @@ final class ReadingUITests: XCTestCase {
         self.send()
         XCTAssertTrue(waitUntil(30) { (self.readingInt("depth") ?? 0) > Int(self.app.frame.height) })
         let seen = self.reading["frontier"]
+        let left = self.readingInt("frontierY")
         XCUIDevice.shared.press(.home)
         // Back halfway through the answer.
         sleep(16)
         XCTAssertFalse(self.waitIdle(id, timeout: 0.5), "still streaming")
         self.app.activate()
-        XCTAssertTrue(waitUntil(5) { self.reading["revealed"] != nil })
-        self.app.waitForIdle(timeout: 120)
+        XCTAssertTrue(waitUntil(5) { self.reading["restoring"] == "false" })
         sleep(1)
         self.shot("reading-still-0-back")
-        XCTAssertEqual(self.reading["revealed"], seen)
-        self.assertNearTop(self.readingInt("revealY").map { CGFloat($0) }, "the last lines seen near the top")
+        self.assertAsLeft(seen: seen, frontierY: left)
+        // Still there once the answer is done.
+        XCTAssertTrue(self.waitIdle(id, timeout: 180))
+        sleep(1)
+        self.assertAsLeft(seen: seen, frontierY: left)
     }
 
     // MARK: - Turns
