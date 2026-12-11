@@ -652,7 +652,7 @@ enum TranscriptBuilder {
                         self.apply(commandState: data, to: &tool)
                         rows[index].tool = tool
                     }
-                    rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .service, text: "", date: date, service: .commandReport(text: self.commandReportText(data)), entryId: id))
+                    rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .service, text: "", date: date, entryId: id, service: .commandReport(text: self.commandReportText(data))))
                 case "pi.tool-result":
                     guard let callId = message.string("toolCallId"), let index = toolRowIndex[callId], var tool = rows[index].tool else {
                         continue
