@@ -148,6 +148,19 @@ describe("bash: commands that outlive their call", () => {
 		process.kill(-pid, "SIGKILL");
 	});
 
+	test("a chat keeps its newest five commands, and older ones that still run", async () => {
+		const replica = await chat(client);
+		const running = await call(client, replica, "$ sleep 30");
+		const pid = pidOf(running);
+		await until(replica, () => idle(replica));
+		for (let i = 0; i < 6; i++) await call(client, replica, `$ echo ${i}`);
+		await until(replica, () => idle(replica));
+		const listed = await call(client, replica, '$ ls "$TAU_COMMANDS" | sort -n | tr "\\n" " "');
+		// Command 1 runs on; 2 and 3 have gone for 4 to 8, the listing itself the eighth.
+		assert.equal(textOf(listed).trim(), "1 4 5 6 7 8");
+		process.kill(-pid, "SIGKILL");
+	});
+
 	test("Stop while the call still waits: the command goes with it, and is not reported", async () => {
 		const replica = await chat(client);
 		await send(client, replica, "$ echo $$ > /tmp/tau-stop-$PPID.pid; sleep 30");

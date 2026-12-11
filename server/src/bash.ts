@@ -17,7 +17,7 @@
 // The server looks at the files of the commands being watched once a second and signals the watcher when one has
 // ended; after a restart, at once. A command that ends within its call needs none: its result is the call's.
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { bool, num, obj, opt, str } from "@earendil-works/pi-schema";
@@ -31,6 +31,13 @@ export { COMMAND_REPORT_KIND };
 /** How long a call waits for its command, and when reports come: at `firstReportMs` after the start, then doubling. */
 export type CommandTimes = { yieldMs: number; firstReportMs: number; pollMs: number };
 export const COMMAND_TIMES: CommandTimes = { yieldMs: 30_000, firstReportMs: 60_000, pollMs: 1000 };
+
+/**
+ * How many commands a conversation keeps, its newest: an older one's directory goes when a new command starts, once it
+ * has ended and been reported. An agent that reads a command's whole output does so at once (of 149 outputs cut short
+ * on one server, 4 were read later, each within a command of it), like a terminal's scrollback.
+ */
+const KEPT_COMMANDS = 5;
 
 /** How many of the output's last lines a report shows, and at most how many bytes of them. */
 const REPORT_LINES = 20;
@@ -266,22 +273,34 @@ export class Commands {
 
 	/**
 	 * A new command's number and directory: the next after the highest there, its directory made to claim it (a
-	 * directory is made once, so two commands never share one).
+	 * directory is made once, so two commands never share one). The newest are always kept, so the highest never goes
+	 * and a number is never given twice.
 	 */
 	#claim(conversationId: number): { number: number; dir: string } {
 		const base = this.#conversationDir(conversationId);
 		mkdirSync(base, { recursive: true });
-		let number = this.#next.get(conversationId) ?? readdirSync(base).reduce((highest, name) => Math.max(highest, /^\d+$/.test(name) ? Number(name) : 0), 0) + 1;
+		let number = this.#next.get(conversationId) ?? Math.max(0, ...numbered(base)) + 1;
 		for (;;) {
 			const dir = join(base, String(number));
 			try {
 				mkdirSync(dir);
 				this.#next.set(conversationId, number + 1);
+				this.#prune(base);
 				return { number, dir };
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 				number++;
 			}
+		}
+	}
+
+	/** The conversation's commands but its newest KEPT_COMMANDS: those that have ended and are not to be reported still. */
+	#prune(base: string): void {
+		const watched = new Set([...this.#watched.values()].map((each) => each.dir));
+		for (const number of numbered(base).sort((a, b) => b - a).slice(KEPT_COMMANDS)) {
+			const dir = join(base, String(number));
+			if (watched.has(dir) || readCommand(dir).state === "running") continue;
+			rmSync(dir, { recursive: true, force: true });
 		}
 	}
 
@@ -461,6 +480,11 @@ export class Commands {
 }
 
 const WATCHER = "tau.command-watch";
+
+/** The numbers of a conversation's command directories. */
+function numbered(base: string): number[] {
+	return readdirSync(base).filter((name) => /^\d+$/.test(name)).map(Number);
+}
 
 /** As a subagent's report: read at the agent's next step, or starting a turn when it is idle, and kept through Stop. */
 const REPORT_INPUT = { whenBusy: "steer", onAbort: "keep" } as const;

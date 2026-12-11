@@ -220,6 +220,13 @@ done
 It lists itself too, a command running as it looks. Reports say `command 7` and the path of its output, and give its
 pid for `kill -- -<pid>`.
 
+**A chat keeps its newest five commands**, as a terminal keeps its scrollback: when a command starts, older ones go,
+except one still running or still to be reported. On chorus, of 149 bash outputs cut short over all of its history
+(a whole one kept in a file), the agent read 4 later, each at once: within one command of it, under 6 seconds. It
+reruns a command with a `grep` sooner than it looks back. No age, no sweep, no hook: the only time one goes is when a
+newer one comes, in the conversation it belongs to. The newest is always kept, so the next number is the highest's plus
+one, and none is given twice. A path in an older result or report then names nothing, which is so.
+
 ### The watcher
 
 A call that leaves its command running creates, before it returns, a durable task for it: background and owned by the
@@ -291,5 +298,4 @@ cards, not in the title.
 - With `--command-scopes`, a command left running keeps its scope, which ends when its processes do; the OOM facts of
   a scope (src/scopes.ts) are said only for a command that ends within its call. Scopes are bound to the server's
   unit, so a restart stops them: such a command is reported lost.
-- Command directories are kept beside the database (`tau.commands/`), and not yet cleared.
 - Tests: `server/test/bash.test.ts`, with a call waiting 0.3 s and reports from 0.6 s.
