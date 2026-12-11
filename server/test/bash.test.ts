@@ -1,5 +1,6 @@
 // Commands that outlive their call (src/bash.ts, docs/time-sense.md): with short times, a call waits 0.3 s for its
-// command and reports come at 0.6 s after it started, then doubling, each 0.2 s later in case the command ends then.
+// command, its card's state is written at 0.6 s after it started, then doubling, and from 1.2 s these are reports that
+// wake the agent too, each 0.2 s later in case the command ends then.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -12,7 +13,7 @@ import { COMMAND_STATE_KIND } from "../src/reports.ts";
 import { type Host, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
 
-const TIMES = { yieldMs: 300, firstReportMs: 600, graceMs: 200, pollMs: 50 };
+const TIMES = { yieldMs: 300, firstReportMs: 600, wakeMs: 1200, graceMs: 200, pollMs: 50 };
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 
 function until(replica: ConversationReplica, predicate: () => boolean, timeoutMs = 20_000): Promise<void> {
@@ -119,19 +120,20 @@ describe("bash: commands that outlive their call", () => {
 		await until(replica, () => replica.ordered().at(-1)?.kind === "pi.assistant" && idle(replica));
 	});
 
-	test("while it runs: reports at doubling times, each with its last lines; then its end", async () => {
+	test("while it runs: its card's state at doubling times, a report to the agent only from the time a command is unusual; then its end", async () => {
 		const replica = await chat(client);
 		await call(client, replica, "$ for i in 1 2 3 4 5 6 7 8 9 10 11; do echo tick $i; sleep 0.2; done");
 		await until(replica, () => reports(replica).some((entry) => data(entry).state === "exited"));
 		const all = reports(replica).map(data);
-		const running = all.filter((each) => each.state === "running");
-		// At 0.8 s and 1.4 s after its start (each due 0.2 s before); it ends at about 2.2 s, before the one at 2.6 s.
-		assert.equal(running.length, 2, JSON.stringify(all.map((each) => [each.state, each.at - each.startedAt])));
-		assert.ok(running[0]!.at - running[0]!.startedAt >= 600);
-		assert.ok(running[1]!.at - running[1]!.startedAt >= 1200);
-		assert.match(running[0]!.tail, /tick \d/);
-		assert.equal(all.at(-1)!.state, "exited");
-		assert.equal(all.at(-1)!.code, 0);
+		// One report while it ran, at 1.4 s (due at 1.2 s); it ends at about 2.2 s, before the next at 2.6 s.
+		assert.deepEqual(all.map((each) => each.state), ["running", "exited"], JSON.stringify(all.map((each) => [each.state, each.at - each.startedAt])));
+		assert.ok(all[0]!.at - all[0]!.startedAt >= 1400);
+		assert.match(all[0]!.tail, /tick \d/);
+		assert.equal(all[1]!.code, 0);
+		// The card's: at 0.6 s too, which woke no one.
+		const states = replica.ordered().filter((entry) => entry.kind === COMMAND_STATE_KIND).map((entry) => entry.data as CommandReportData);
+		assert.deepEqual(states.map((each) => each.state), ["running", "running", "exited"]);
+		assert.ok(states[0]!.at - states[0]!.startedAt < 1000);
 	});
 
 	test("each command is numbered in its chat, its directory in $TAU_COMMANDS: what runs is listed with plain shell", async () => {
@@ -164,11 +166,11 @@ describe("bash: commands that outlive their call", () => {
 
 	test("a command that ends just after a report is due is reported once, ended; every report has its card's state, written at once", async () => {
 		const replica = await chat(client);
-		await call(client, replica, "$ sleep 0.65");
+		await call(client, replica, "$ sleep 1.25");
 		await until(replica, () => reports(replica).length === 1 && idle(replica));
 		assert.deepEqual(reports(replica).map((entry) => data(entry).state), ["exited"]);
 		const states = replica.ordered().filter((entry) => entry.kind === COMMAND_STATE_KIND);
-		assert.deepEqual(states.map((entry) => (entry.data as CommandReportData).state), ["exited"]);
+		assert.deepEqual(states.map((entry) => (entry.data as CommandReportData).state), ["running", "exited"]);
 		assert.equal(states[0]!.model, undefined);
 	});
 

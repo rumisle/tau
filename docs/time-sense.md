@@ -177,15 +177,18 @@ command runs, however wrong it is, and the agent can only wait blindly, put the 
   ten do.
 - **One still running is left running**, still tau's, and the call returns what it has: `Still running after 30s
   (pid 4182)`, the output so far, where the rest goes, and how to stop it (`kill -- -4182`).
-- **Its result comes later, by itself**: when it ends, and at 1, 2, 4, 8 minutes and so on while it runs, a report
-  reaches the conversation. The agent does not keep track of anything. It can go on working, or end its turn; a report
-  wakes it.
+- **Its result comes later, by itself**: when it ends, a report reaches the conversation, and wakes the agent when it
+  is idle. The agent does not keep track of anything. It can go on working, or end its turn.
 
 No `timeout` parameter (a number nobody sets from how long the command should take, section 4), no `sleep` worth
-writing (a `sleep 300` is now a five-minute alarm that blocks nothing), no polling. A command that is wrong or stuck shows
-in the first reports: how long it has run, how long since its last output, its last lines. Reports come at doubling
-intervals so a long command costs few of them (a 30-minute build: about six), and one that never ends keeps being
-reported, more and more rarely, until someone stops it.
+writing (a `sleep 300` is now a five-minute alarm that blocks nothing), no polling.
+
+**While it runs**, the apps' card is updated at 1, 2 and 4 minutes, and from 8 minutes on (8, 16, 32 and so on) each
+look is a report to the agent too: how long it has run, how long since its last output, its last lines. A command
+running that long is unusual (of 6,725 bash calls of 30 s or more on chorus, 88% ended within 8 minutes and 97% within
+16), and worth a look, as a person would take one; one that never ends keeps being reported, more and more rarely,
+until someone stops it. A first version reported at 1, 2, 4 and 8 minutes, which woke the agent 1.35 times a command
+on average, mostly to say that nothing had happened; from 8 minutes, 0.15 times.
 
 ### What a command is
 

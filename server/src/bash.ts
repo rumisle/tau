@@ -1,9 +1,10 @@
 // tau's bash tool: commands that outlive their call (docs/time-sense.md, "Commands that outlive their call").
 //
 // A call waits for its command 30 seconds at most. One that ends within them returns as durable's bash returns; one still
-// running is left running, and the call returns what it has. Its end, and how it goes while it runs, reach the
-// conversation later as reports (`tau.command` entries): at 1, 2, 4, 8 minutes and so on after it started, and when it
-// ends. The agent keeps track of nothing; a report wakes it when it is idle.
+// running is left running, and the call returns what it has. Its end reaches the conversation later as a report (a
+// `tau.command` entry), and so does how it goes, at 8, 16, 32 minutes and so on after it started, past how long nearly
+// every command takes. The agent keeps track of nothing; a report wakes it when it is idle. The apps' card shows how
+// it goes sooner, at 1, 2 and 4 minutes, without waking anyone (`tau.command-state` entries).
 //
 // A command is its directory (`tau.commands/<conversation>/<n>/`, beside the database), numbered in its conversation
 // from 1: `command`, what it runs; `output`, what it writes, written by the command itself; `pid`, the command shell's
@@ -29,11 +30,19 @@ import { formatDuration } from "./time.ts";
 export { COMMAND_REPORT_KIND };
 
 /**
- * How long a call waits for its command, and when reports come: at `firstReportMs` after the start, then doubling; a
- * report due waits `graceMs` more, so a command that ends then (a `sleep 60` at a minute) is reported once, ended.
+ * How long a call waits for its command, and when it is looked at while it runs: at `firstReportMs` after the start,
+ * then doubling. Each look updates the apps' card; from `wakeMs` on, a look is a report to the agent too, which wakes
+ * it: a command running that long is unusual (of 6,725 bash calls of 30 s or more on one server, 88% ended within 8
+ * minutes and 97% within 16), and worth a look, as a person would take one. A report due waits `graceMs` more, so a
+ * command that ends then (a `sleep 480` at 8 minutes) is reported once, ended.
  */
-export type CommandTimes = { yieldMs: number; firstReportMs: number; graceMs: number; pollMs: number };
-export const COMMAND_TIMES: CommandTimes = { yieldMs: 30_000, firstReportMs: 60_000, graceMs: 5000, pollMs: 1000 };
+export type CommandTimes = { yieldMs: number; firstReportMs: number; wakeMs: number; graceMs: number; pollMs: number };
+export const COMMAND_TIMES: CommandTimes = { yieldMs: 30_000, firstReportMs: 60_000, wakeMs: 8 * 60_000, graceMs: 5000, pollMs: 1000 };
+
+/** When reports wake the agent while a command runs, as said to it: "8, 16, 32 minutes". */
+function wakeTimes(times: CommandTimes): string {
+	return [1, 2, 4].map((k) => formatDuration(times.wakeMs * k).replace(/^(\d+)m 0s$/, "$1m")).join(", ");
+}
 
 /**
  * How many commands a conversation keeps, its newest: an older one's directory goes when a new command starts, once it
@@ -312,7 +321,7 @@ export class Commands {
 		return defineTool({
 			name: "bash",
 			description:
-				"Execute a bash command in the current working directory. Returns combined stdout and stderr, the last 2000 lines or 50KB; the whole output is kept in a file. A command still running after 30 seconds keeps running: the call returns what it has written so far, and reports of it come by themselves, when it ends and while it runs (at 1, 2, 4, 8 minutes and so on). Meanwhile you can go on with other work, or end your turn: a report wakes you. There is no timeout. $TAU_COMMANDS has a directory for each command of this chat, numbered: command, output, pid, and status once it has ended; one without status whose process group is gone was killed.",
+				"Execute a bash command in the current working directory. Returns combined stdout and stderr, the last 2000 lines or 50KB; the whole output is kept in a file. A command still running after 30 seconds keeps running: the call returns what it has written so far, and a report of it comes by itself when it ends (and, while it runs, at 8, 16, 32 minutes and so on). Meanwhile you can go on with other work, or end your turn: a report wakes you. There is no timeout. $TAU_COMMANDS has a directory for each command of this chat, numbered: command, output, pid, and status once it has ended; one without status whose process group is gone was killed.",
 			parameters: obj({ command: str({ description: "Bash command to execute" }) }, { open: true }),
 			structuredOutputSchema: obj(
 				{
@@ -385,7 +394,7 @@ export class Commands {
 					api.diagnostic({
 						severity: "info",
 						code: "running",
-						message: `Still running after ${formatDuration(commands.#times.yieldMs)}, and left running: command ${number}, pid ${pid} (its process group). Its output goes to ${outputPath}. Reports of it come when it ends, and at 1, 2, 4, 8 minutes and so on while it runs; you can go on, or end your turn, and a report wakes you. Stop it: kill -- -${pid}`,
+						message: `Still running after ${formatDuration(commands.#times.yieldMs)}, and left running: command ${number}, pid ${pid} (its process group). Its output goes to ${outputPath}. A report of it comes when it ends, and while it runs at ${wakeTimes(commands.#times)} and so on; you can go on, or end your turn, and a report wakes you. Stop it: kill -- -${pid}`,
 					});
 					return { structuredOutput: { output: retained.text, truncated: retained.truncated, ...full, running: true, ...(pid === undefined ? {} : { pid }) } };
 				}
@@ -413,6 +422,17 @@ export class Commands {
 				watch: async (task, runtime, context) => {
 					const { reports, grace } = task.state.checkpoint as Extract<WatchState, { phase: "watch" }>;
 					const end = readCommand(task.input.dir);
+					// Only the card's, while it is not yet unusual: its state, and nothing to the agent.
+					const wakes = commands.#times.firstReportMs * 2 ** reports >= commands.#times.wakeMs;
+					if (end.state === "running" && !wakes) {
+						const data = commands.#report(task.input, end);
+						const conversation = await runtime.conversation(runtime.conversationId, context);
+						const state = { type: "write", entry: { kind: COMMAND_STATE_KIND, data }, requestId: `command-state:${task.id}:${reports}` } as const;
+						await commands.#sleep(task, runtime, context, reports + 1, async (tx) => {
+							await conversation?.admit(tx, state);
+						});
+						return;
+					}
 					if (end.state === "running" && grace !== true) {
 						// A report due: a little longer first, in case it is the end that comes.
 						const key = `end-${reports}-grace`;
