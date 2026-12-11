@@ -23,6 +23,7 @@ import { type Host, MetaDoc, type MetaState } from "./host.ts";
 import type { Dialog, EntrySummary } from "./protocol.ts";
 import { onCommit } from "./commits.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
+import { reportPreview } from "./reports.ts";
 
 const PREVIEW_CHARS = 200;
 /** Unread counts stop here; a badge shows 99 at most. */
@@ -395,6 +396,8 @@ export function summarize(entry: EntryRecord): EntrySummary {
 }
 
 function previewText(entry: EntryRecord, message: Message | undefined): string {
+	const report = reportPreview(entry);
+	if (report !== undefined) return report;
 	switch (entry.kind) {
 		case "pi.reset":
 			return "New context";

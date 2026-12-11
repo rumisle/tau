@@ -8,6 +8,7 @@ import { type Host, MetaDoc, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
 import { EDITED_AWAY, Subagents } from "../src/subagent.ts";
 import { hiddenIn, type VersionsState } from "../src/versions.ts";
+import { SUBAGENT_REPORT_KIND } from "../src/reports.ts";
 
 function until(replica: ConversationReplica, predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
 	if (predicate()) return Promise.resolve();
@@ -36,7 +37,7 @@ function reports(replica: ConversationReplica): string[] {
 	const hidden = (replica.docs["tau.versions"] as VersionsState | undefined)?.hidden ?? [];
 	return replica
 		.ordered()
-		.filter((entry) => entry.kind === "pi.user" && !hiddenIn(hidden, entry.id))
+		.filter((entry) => entry.kind === SUBAGENT_REPORT_KIND && !hiddenIn(hidden, entry.id))
 		.map(text)
 		.filter((each) => each.startsWith("<subagent "));
 }

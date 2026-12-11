@@ -50,7 +50,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `docs/history.md` | history_search and history_read: an agent searches and reads the server's chats by tau link, its own past compaction, its subagents', its owner's; tool calls and output in the index; the cards |
 | `docs/channels.md` | Channels: IRC for agents and the user, a channel a conversation that runs no model; the `channel` tool, chats named by conversation ID, `@812` wakes, any other message waits in the context; cards and mentions in the web app |
 | `docs/later.md` | Laters (design, not built): something a conversation puts off, picked up on its own thread when its time comes, a short card in the original |
-| `docs/time-sense.md` | Design notes, not built: how agents waste wall-clock time (blind sleeps, decorative timeouts), measured over past transcripts, and commands that yield instead of timing out, with a job tool |
+| `docs/time-sense.md` | How agents waste wall-clock time (blind sleeps, decorative timeouts), measured over past transcripts; the times the model reads; commands that outlive their call, reported to the conversation as they run and when they end (`server/src/bash.ts`), and reports as entries of their own kinds |
 | `docs/command-isolation.md` | Design notes, not built: the agents' commands in systemd scopes under a slice, the server surviving their OOM kills, what the model reads, bgjob first, and the order of work |
 | `docs/reading-position.md` | Where a chat opens (the scroll memory without its end case, unseen content revealed), seen as on screen, turns, the status bar to the previous turn, Telegram's return stack for the down button |
 | `docs/links.md` | tau's links to chats and messages: copying, opening, the cards they show |

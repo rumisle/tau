@@ -22,6 +22,7 @@ import type { HitOptions, HitResponse, Scope } from "./search/index.ts";
 import { cut, HISTORY_KINDS, type HistoryKind, toolCallText, toolOutputText, userText } from "./history-text.ts";
 import { modelCallId } from "./shown.ts";
 import { Subagents } from "./subagent.ts";
+import { COMMAND_REPORT_KIND, isSubagentReport, SUBAGENT_REPORT_KIND } from "./reports.ts";
 
 /** What history reads from: the Harness for documents and contexts, the storage for entries, the server's ID for links. */
 export type HistoryHost = { readonly harness: Harness; readonly storage: Storage; readonly serverId: string };
@@ -430,7 +431,8 @@ export function possibleKinds(entry: EntryRecord): HistoryKind[] {
 	if (ChannelMessageEntry.is(entry)) return [entry.data.from === "user" ? "user" : "assistant"];
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return [];
-	if (entry.kind === "pi.user" && message.role === "user") return [isReport(message) ? "assistant" : "user"];
+	if ((entry.kind === "pi.user" || entry.kind === SUBAGENT_REPORT_KIND) && message.role === "user") return [isSubagentReport(entry) ? "assistant" : "user"];
+	if (entry.kind === COMMAND_REPORT_KIND) return ["tool_output"];
 	if (entry.kind === "pi.compaction") return ["assistant"];
 	if (entry.kind !== "pi.assistant" || message.role !== "assistant") return [];
 	if (message.stopReason === "error") return ["assistant"];
@@ -446,19 +448,17 @@ export function possibleKinds(entry: EntryRecord): HistoryKind[] {
 	return [...kinds];
 }
 
-function isReport(message: Extract<Message, { role: "user" }>): boolean {
-	return userText(message).text.startsWith("<subagent ");
-}
-
 /** An entry's parts in order, each call followed by its result. */
 export function entryParts(entry: EntryRecord, results: ReadonlyMap<string, EntryRecord>): Part[] {
 	if (ChannelMessageEntry.is(entry)) return [{ kind: entry.data.from === "user" ? "user" : "assistant", text: channelLine(entry.data) }];
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return [];
-	if (entry.kind === "pi.user" && message.role === "user") {
+	if ((entry.kind === "pi.user" || entry.kind === SUBAGENT_REPORT_KIND) && message.role === "user") {
 		const { text, images } = userText(message);
-		return [{ kind: isReport(message) ? "assistant" : "user", text, ...(images > 0 ? { images } : {}) }];
+		return [{ kind: isSubagentReport(entry) ? "assistant" : "user", text, ...(images > 0 ? { images } : {}) }];
 	}
+	// A command's report: what it wrote, as a call's output reads.
+	if (entry.kind === COMMAND_REPORT_KIND && message.role === "user") return [{ kind: "tool_output", text: userText(message).text }];
 	if (entry.kind === "pi.compaction") {
 		const text = message.role === "user" ? userText(message).text : "";
 		return [{ kind: "assistant", text, summary: true }];

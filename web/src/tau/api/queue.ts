@@ -76,6 +76,9 @@ export function buildQueue(inbox: JsonObject[], items: OutgoingMessage[], isSync
     const submissionId = raw.id as number | undefined;
     const mode = raw.mode as string | undefined;
     if (submissionId === undefined || (mode !== 'steer' && mode !== 'followUp')) continue;
+    // Input placed as an entry of its own kind is not the user's: a subagent's or a command's report, a channel's
+    // message (server/src/reports.ts). It waits for the agent's next step, but not in the user's queue
+    if (raw.entry !== undefined) continue;
     const item = bySubmission.get(submissionId);
     if (item) {
       shown.add(item.requestId);

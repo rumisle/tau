@@ -985,12 +985,20 @@ function index(each: Opened, entry: Entry) {
       if (part.type === 'toolCall') each.callEntries.set(part.id, entry.id);
     }
   } else if (entry.kind === 'pi.tool-result') {
-    // With its entry, where its images are
-    each.results.set(message.toolCallId, { ...message, entry: { id: entry.id, conversationId: entry.conversationId } });
+    // With its entry, where its images are; a command its call left running (server/src/bash.ts) runs on
+    const running = ((entry.data as any)?.diagnostics ?? []).some((diagnostic: any) => diagnostic.code === 'running');
+    each.results.set(message.toolCallId, {
+      ...message, entry: { id: entry.id, conversationId: entry.conversationId }, ...(running ? { running } : {}),
+    });
     const childId = message.details?.conversationId;
     if (message.toolName === 'subagent' && childId !== undefined) {
       subagentCalls.set(childId, { parentId: each.replica.id, callId: message.toolCallId });
     }
+  } else if (entry.kind === 'tau.command') {
+    // A report of a command its call left running: how it goes, in the call's card
+    const data = entry.data as { callId: string };
+    const result = each.results.get(data.callId);
+    if (result) each.results.set(data.callId, { ...result, command: data });
   } else if (entry.kind === 'tau.subagent') {
     // A subagent a script started: its entry is its card, as a call's is
     const data = entry.data as { callId: string; conversationId?: number };
@@ -1003,6 +1011,19 @@ function index(each: Opened, entry: Entry) {
 
 function emitEntry(each: Opened, entry: Entry) {
   const chatId = buildChatId(entry.conversationId);
+  if (entry.kind === 'tau.command') {
+    // A command's report changes its call's card, and has no row of its own
+    const call = each.replica.entries.get(each.callEntries.get((entry.data as { callId: string }).callId)!);
+    const byId = getGlobal().messages.byChatId[chatId]?.byId;
+    for (const message of call ? buildRows(call, contextOf(each)) : []) {
+      if (byId?.[message.id]) {
+        send({
+          '@type': 'updateMessage', chatId, id: message.id, message, isFull: true,
+        });
+      }
+    }
+    return;
+  }
   if (entry.kind === 'pi.tool-result') {
     // The result shows in its call's message, which changes (and is new when only the result shows it: a failed
     // send_file's card)
@@ -1180,6 +1201,11 @@ function keepWaiting(each: Opened) {
   }, WAIT_REFRESH_MS);
 }
 
+/** An entry that starts a run, as the user's message does: also a subagent's or a command's report (server/src/reports.ts) */
+function startsRun(entry: Entry) {
+  return entry.kind === 'pi.user' || entry.kind === 'tau.subagent-report' || entry.kind === 'tau.command';
+}
+
 function contextOf(each: Opened): MessageContext {
   return {
     results: each.results,
@@ -1187,7 +1213,7 @@ function contextOf(each: Opened): MessageContext {
       let startAt: number | undefined;
       for (const entry of each.replica.ordered()) {
         if (entry.id >= entryId) break;
-        if (entry.kind === 'pi.user') startAt = (entry.model as any[])[0]?.timestamp;
+        if (startsRun(entry)) startAt = (entry.model as any[])[0]?.timestamp;
       }
       return startAt;
     },
@@ -1210,7 +1236,7 @@ function contextOf(each: Opened): MessageContext {
       let retries = 0;
       for (const entry of each.replica.ordered().reverse()) {
         if (entry.id >= entryId) continue;
-        if (entry.kind === 'pi.user') break;
+        if (startsRun(entry)) break;
         if (entry.kind === 'pi.assistant' && (entry.model as any[])?.[0]?.stopReason === 'error') retries++;
       }
       return retries;
@@ -1226,7 +1252,7 @@ function errorStateOf(each: Opened, entryId: number): 'retried' | 'pending' | 's
   for (const entry of each.replica.ordered()) {
     if (entry.id <= entryId) continue;
     if (entry.kind === 'pi.assistant') return 'retried';
-    if (entry.kind === 'pi.user') return 'stands';
+    if (startsRun(entry)) return 'stands';
   }
   const live = each.replica.docs['pi.live'] as Record<string, any> | undefined;
   return live?.run ? 'pending' : 'stands';

@@ -1,8 +1,8 @@
 // The Harness tau serves: storage, models, tools, and tau's own documents.
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ModelThinkingLevel, MutableModels } from "@earendil-works/pi-ai";
 import { Accounts, AccountsService } from "./accounts.ts";
@@ -41,6 +41,7 @@ import { contextFilesExtension } from "./context-files.ts";
 import { DEFAULT_SUBAGENT_DEPTH, Subagent, SubagentFailures, SubagentReports } from "./subagent.ts";
 import { History, historyExtension } from "./history.ts";
 import { CommandFacts, codingTools } from "./commands.ts";
+import { Commands, type CommandTimes } from "./bash.ts";
 import { isTimeZone, systemTimeZone, timeHook } from "./time.ts";
 import { CommandScopes } from "./scopes.ts";
 import { FileStore } from "./files.ts";
@@ -156,6 +157,8 @@ export type HostOptions = {
 	maxFileBytes?: number;
 	/** Each bash command in its own systemd scope, in this slice (src/scopes.ts, docs/command-isolation.md); off when omitted. */
 	commandScopes?: { slice?: string; boundTo?: string };
+	/** How long a call waits for its command and when reports of it come (src/bash.ts); for tests. */
+	commandTimes?: Partial<CommandTimes>;
 	/** Provider files from outside tau (`--provider`, src/external-providers.ts), loaded in order. */
 	providers?: readonly string[];
 	/** Where a skipped provider file's reason goes; default stderr. */
@@ -288,7 +291,18 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		...(options.database === undefined ? {} : { bootFile: `${options.database.replace(/\.db$/, "")}.boot`, database: options.database }),
 		...(scopes === undefined ? {} : { scopes }),
 	});
-	registry.install(codingTools(images, commandFacts));
+	// Each command's files beside the database (src/bash.ts); in memory, a directory of its own, removed on close.
+	const commandsDir = options.database === undefined ? mkdtempSync(join(tmpdir(), "tau-commands-")) : `${options.database.replace(/\.db$/, "")}.commands`;
+	const commands = new Commands({
+		dir: commandsDir,
+		facts: commandFacts,
+		harness: () => {
+			if (opened === undefined) throw new Error("The server is still starting");
+			return opened.harness;
+		},
+		...(options.commandTimes === undefined ? {} : { times: options.commandTimes }),
+	});
+	registry.install(codingTools(images, commandFacts, commands));
 	registry.install(Subagent);
 	registry.install(SubagentReports);
 	registry.install(sendFileExtension(files));
@@ -397,6 +411,8 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	if (options.modelCatalog !== false) modelCatalogs.start();
 	// Continue runs the last process left unfinished.
 	harness.resume();
+	// Commands a previous run left watched: those that ended meanwhile, at once.
+	void commands.start().catch((error) => console.error("[tau] commands not watched:", error));
 	// Subagents' failed runs, told to their leaders; those a stop of the server came between at once.
 	const subagentFailures = new SubagentFailures(harness);
 	void subagentFailures.sweep().catch((error) => console.error("[tau] subagent failures not checked:", error));
@@ -493,6 +509,8 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			files.close();
 			scopes?.close();
 			commandFacts.close();
+			commands.close();
+			if (options.database === undefined) rmSync(commandsDir, { recursive: true, force: true });
 		},
 	};
 }

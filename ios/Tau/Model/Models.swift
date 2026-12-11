@@ -191,6 +191,8 @@ struct ToolCallInfo: Equatable {
     var nested: [NestedToolCall] = []
     /// A channel's message (docs/channels.md): a call of the channel tool, or one this chat got.
     var channel: ChannelCard?
+    /// A command its call left running (server/src/bash.ts): its reports say how it goes, not the call's live slot.
+    var leftRunning = false
 }
 
 /// A call a code mode script made. Its result went to the script, not the transcript: the card keeps a line of it.

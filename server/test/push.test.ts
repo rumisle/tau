@@ -321,7 +321,7 @@ describe("pushes", () => {
 		});
 		const before = pushes.length;
 		const sent = () => pushes.slice(before).filter((each) => each.device.token === "t-sub");
-		const reported = () => replica.ordered().some((entry) => entry.kind === "pi.user" && JSON.stringify(entry.model).includes('<subagent name=\\"reader\\"'));
+		const reported = () => replica.ordered().some((entry) => entry.kind === "tau.subagent-report" && JSON.stringify(entry.model).includes('<subagent name=\\"reader\\"'));
 		latencyMs = 100;
 		try {
 			await client.request("conversation.submit", { conversationId: replica.id, requestId: "sub-1", content: "& reader: $ echo found it" });

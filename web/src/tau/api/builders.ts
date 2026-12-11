@@ -306,6 +306,14 @@ function sentMediaRows(entry: Entry) {
   );
 }
 
+/** A command's report (server/src/bash.ts): what a call's card shows of a command its call left running */
+type CommandReport = { state: string; code?: number; tail: string; startedAt: number; at: number };
+
+function commandStatus(command: CommandReport) {
+  if (command.state === 'running') return 'running';
+  return command.state === 'exited' && command.code === 0 ? 'done' : 'failed';
+}
+
 /** An entry's first message, or undefined for those the chat does not show */
 export function buildMessage(entry: Entry, context: MessageContext): ApiMessage | undefined {
   const media = userMediaRows(entry);
@@ -319,11 +327,13 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
   };
 
   switch (entry.kind) {
+    // A subagent's report: an entry of its own kind (server/src/reports.ts), or before it had one a user message
+    case 'tau.subagent-report':
     case 'pi.user': {
       const text = userText(message.content);
       const report = SUBAGENT_REPORT.exec(text);
       if (report) {
-        // A subagent's report, which the server submits as a user message: the subagent's card, on the answer's side
+        // The subagent's card, on the answer's side
         const [, name, conversation, status, answer] = report;
         const answerBlocks = buildMarkdownBlocks(answer.trim());
         return {
@@ -352,6 +362,7 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
           },
         };
       }
+      if (entry.kind !== 'pi.user') return undefined;
       return {
         ...base, isOutgoing: true, senderId: ME_ID, content: { text: { text } },
       };
@@ -547,14 +558,20 @@ function buildToolPart(
   const text = images.length
     ? contentParts.filter((part) => part.type === 'text').map((part) => part.text as string).join('\n')
     : result && userText(result.content);
-  const output = result ? text.replace(/<\/?harness>/g, '').trim() : undefined;
-  const status = !result ? 'running' : result.isError ? 'failed' : 'done';
+  // A command its call left running (server/src/bash.ts): its reports say how it goes, the last how it ended
+  const command = result?.command as CommandReport | undefined;
+  // A command left running: what it wrote, not the note to the model that it runs on
+  const shown = result?.running ? text.replace(/<harness>[\s\S]*?<\/harness>/g, '') : text;
+  const output = command ? command.tail : result ? shown.replace(/<\/?harness>/g, '').trim() : undefined;
+  const status = command ? commandStatus(command)
+    : !result || result.running ? 'running' : result.isError ? 'failed' : 'done';
   const base = {
     type: 'tool' as const,
     id: call.id,
     status,
     output,
-    durationMs: result?.durationMs,
+    durationMs: command && command.state !== 'running' ? command.at - command.startedAt
+      : result?.running ? undefined : result?.durationMs,
     startedAt,
     images: images.length ? images : undefined,
   } as const;

@@ -92,7 +92,7 @@ describe("commands in scopes", { skip: scopes ? false : "no systemd user scopes 
 		systemctl("set-property", "--runtime", slice, "MemoryMax=300M", "MemorySwapMax=0");
 		// The scopes' BindsTo=: a service of the test's, standing for the server's, restarted as tau-server.service is.
 		spawnSync("systemd-run", ["--user", "--quiet", `--unit=${owner}`, "-p", "Restart=always", "-p", "RestartSec=1", "--", "sleep", "600"]);
-		host = await openHost({ devTokensPerSecond: 4_000, cwd: tmpdir(), commandScopes: { slice, boundTo: owner } });
+		host = await openHost({ devTokensPerSecond: 4_000, cwd: tmpdir(), commandScopes: { slice, boundTo: owner }, commandTimes: { yieldMs: 1000 } });
 		server = await serve(host);
 		client = await TauClient.connect(server.url);
 	});
@@ -138,7 +138,7 @@ describe("commands in scopes", { skip: scopes ? false : "no systemd user scopes 
 		await until(() => !alive(pid));
 	});
 
-	test("stop and timeout stop the call's scope, processes that left its process group too", async () => {
+	test("Stop stops the call's scope, processes that left its process group too; a command left running keeps its scope", async () => {
 		const replica = await chat(client);
 		// setsid: out of the process group the tool kills.
 		await submit(client, replica, "$ setsid sleep 301 >/dev/null 2>&1 < /dev/null & sleep 300");
@@ -149,10 +149,11 @@ describe("commands in scopes", { skip: scopes ? false : "no systemd user scopes 
 		await until(() => property(unit!, "ActiveState") !== "active");
 		assert.equal(spawnSync("pgrep", ["-f", "^sleep 301$"]).status, 1);
 
-		const timed = await run(client, replica, `!tool bash {"command":"setsid sleep 302 >/dev/null 2>&1 < /dev/null & sleep 300","timeout":1}`);
-		assert.match(text(timed), /timed out/);
-		await until(() => units(`${prefix}${replica.id}-`).every((name) => property(name, "ActiveState") !== "active"));
-		assert.equal(spawnSync("pgrep", ["-f", "^sleep 302$"]).status, 1);
+		const left = await run(client, replica, "$ sleep 2");
+		assert.match(text(left), /Still running after 1\.0s/);
+		const [scope] = units(`${prefix}${replica.id}-`).filter((name) => property(name, "ActiveState") === "active");
+		assert.ok(scope !== undefined, "its scope runs on");
+		await until(() => property(scope, "ActiveState") !== "active");
 	});
 
 	test("killed by the OOM killer at the slice's limit: the facts, and the failed scope reset", async () => {

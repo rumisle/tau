@@ -12,18 +12,19 @@
 //   the limit reached and the command's peak; or that systemd-run could not start it.
 //
 // And how much CPU time a command used, kept in the result's `details` (`cpuMs`) for the model to read beside how long
-// it took (src/time.ts). durable runs a command as `<shellPath> -c <command>`; tau's shellPath is a wrapper (`command-
-// shell`, below) that runs the real shell, bash or the scope wrapper, as its child, waits for it, and writes what
-// `times` says the processes it waited for used, the child and every process that one waited for in turn. What the
-// command does inside (`exec`, its own traps) changes nothing; what it leaves running in the background is not
-// counted. A command killed with its process group (a timeout, Stop) has no CPU time, only how long it took.
+// it took (src/time.ts). The bash tool (src/bash.ts) runs a command as `<shellPath> -c <command>`; tau's shellPath is a
+// wrapper (`command-shell`, below) that runs the real shell, bash or the scope wrapper, as its child, waits for it, and
+// writes its exit status and what `times` says the processes it waited for used, the child and every process that one
+// waited for in turn, to the command's directory. What the command does inside (`exec`, its own traps) changes nothing;
+// what it leaves running in the background is not counted. A command killed with its process group by SIGKILL (Stop)
+// has no CPU time, only how long it took.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { defineExtension, type Extension, hook, type HookRegistration, type ToolDiagnostic, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
-import { createBashTool, createEditTool, createReadTool, createWriteTool, type BashPrepare, type ImageProcessor } from "@earendil-works/pi-durable/tools";
+import { type AnyTask, defineExtension, type Extension, hook, type HookRegistration, type ToolDiagnostic, type ToolExecutionResult, type ToolRegistration, ToolTask } from "@earendil-works/pi-durable";
+import { createEditTool, createReadTool, createWriteTool, type BashPrepare, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { CommandScopes } from "./scopes.ts";
 
 export type CommandFactsOptions = {
@@ -37,8 +38,7 @@ export type CommandFactsOptions = {
 	/** Each command in its own scope (--command-scopes). */
 	scopes?: CommandScopes;
 	/**
-	 * Where the command shell and the CPU times of running commands are kept, each time removed once read: made when the
-	 * first command runs, cleared then of what a crashed run left, and removed on close. Default a directory of the
+	 * Where the command shell is kept: made when the first command runs, and removed on close. Default a directory of the
 	 * runtime directory named for the database, or of its own without one.
 	 */
 	dir?: string;
@@ -61,14 +61,17 @@ function quote(text: string): string {
 }
 
 const commandShell = (inner: string) => `#!/bin/sh
-# tau's command shell (server/src/commands.ts). durable's bash tool runs \`<this> -c <command>\`; this runs the real shell
-# as its child and, once it has exited, writes the CPU time used by it and every process it waited for (the second line
-# of \`times\`: the children's user and system time) to the file the call named.
-cpu=$TAU_CMD_CPU
-unset TAU_CMD_CPU
+# tau's command shell (server/src/commands.ts). The bash tool (src/bash.ts) runs \`<this> -c <command>\`; this runs the
+# real shell as its child and, once it has exited, writes its exit status and the CPU time used by it and every process
+# it waited for (the second line of \`times\`: the children's user and system time) to \`status\` in the command's
+# directory. A signal to the command's process group reaches the command, and this shell outlives it to say so: caught
+# here with a handler that does nothing (an ignored one would be inherited), it runs once the command has exited.
+dir=$TAU_CMD_DIR
+unset TAU_CMD_DIR
+trap : TERM INT HUP
 ${quote(inner)} "$@"
 status=$?
-if [ -n "$cpu" ]; then times > "$cpu"; fi
+if [ -n "$dir" ]; then { echo $status; times; } > "$dir/status.new" && mv "$dir/status.new" "$dir/status"; fi
 exit $status
 `;
 
@@ -95,13 +98,13 @@ function read(path: string): string | undefined {
 }
 
 /**
- * The file a call's CPU time is written to: `<conversation>-<call>.cpu`, the call ID hashed when it would pass a file
- * name's 255 bytes. Gemini's call IDs carry the thought signature, hundreds of characters.
+ * A call's name in a file name: its ID, hashed when it would pass a file name's 255 bytes. Gemini's call IDs carry the
+ * thought signature, hundreds of characters.
  */
-export function cpuFileName(conversationId: number, callId: string): string {
-	const name = `${conversationId}-${callId.replace(/[^\w-]/g, "_")}.cpu`;
+export function callFileName(callId: string): string {
+	const name = callId.replace(/[^\w-]/g, "_");
 	if (name.length <= 200) return name;
-	return `${conversationId}-${createHash("sha256").update(callId).digest("hex").slice(0, 32)}.cpu`;
+	return createHash("sha256").update(callId).digest("hex").slice(0, 32);
 }
 
 export class CommandFacts {
@@ -162,8 +165,6 @@ export class CommandFacts {
 				this.#dir = mkdtempSync(join(base, "memory-"));
 			} else {
 				this.#dir = dir ?? join(base, createHash("sha256").update(database!).digest("hex").slice(0, 16));
-				// What a previous run left: the times of commands it never read.
-				rmSync(this.#dir, { recursive: true, force: true });
 			}
 		}
 		const shell = join(this.#dir, "command-shell");
@@ -175,28 +176,12 @@ export class CommandFacts {
 		return this.#dir;
 	}
 
-	/** Where a call's CPU time is written. */
-	#cpuFile(conversationId: number, callId: string): string {
-		return join(this.#ready(), cpuFileName(conversationId, callId));
-	}
-
-	/** durable's bash `prepare`: notes the count as the command starts, and names the file for its CPU time. */
+	/** Before a command runs: notes the OOM kill count as it starts, and gives it its scope. */
 	readonly prepare: BashPrepare = async (execution, api, context) => {
 		const count = this.oomKills();
 		if (count !== undefined) this.#started.set(`${api.conversationId}/${api.callId}`, count);
-		const cpu = this.#cpuFile(api.conversationId, api.callId);
-		rmSync(cpu, { force: true });
-		execution.env.TAU_CMD_CPU = cpu;
 		await this.scopes?.prepare(execution, api, context);
 	};
-
-	/** The CPU time the call's command used, read once; undefined when it was not written (killed, not run). */
-	#cpu(conversationId: number, callId: string): number | undefined {
-		const file = this.#cpuFile(conversationId, callId);
-		const text = read(file);
-		rmSync(file, { force: true });
-		return text === undefined ? undefined : parseTimes(text);
-	}
 
 	/** The facts of a finished bash call, added to its result. */
 	explain(conversationId: number, callId: string, result: ToolExecutionResult): ToolExecutionResult {
@@ -229,14 +214,10 @@ export class CommandFacts {
 		return { ...result, diagnostics, ...(structured === undefined ? {} : { structuredOutput: structured as never }) };
 	}
 
-	/** `explain`, then what the call's scope says, when commands have scopes; with the CPU time in `details`. */
+	/** `explain`, then what the call's scope says, when commands have scopes. */
 	async finish(conversationId: number, callId: string, result: ToolExecutionResult): Promise<ToolExecutionResult> {
 		const explained = this.explain(conversationId, callId, result);
-		const finished = this.scopes === undefined ? explained : await this.scopes.finish(conversationId, callId, explained);
-		const cpuMs = this.#cpu(conversationId, callId);
-		if (cpuMs === undefined) return finished;
-		const details = finished.details !== null && typeof finished.details === "object" && !Array.isArray(finished.details) ? finished.details : {};
-		return { ...finished, details: { ...details, cpuMs } };
+		return this.scopes === undefined ? explained : await this.scopes.finish(conversationId, callId, explained);
 	}
 
 	close(): void {
@@ -251,12 +232,13 @@ export class CommandFacts {
 
 /**
  * durable's coding tools (its `createCodingTools`, under the same extension name, which conversations' agents name), with
- * bash prepared and explained by `facts`.
+ * tau's bash (src/bash.ts), explained by `facts`.
  */
-export function codingTools(images: ImageProcessor, facts: CommandFacts): Extension {
+export function codingTools(images: ImageProcessor, facts: CommandFacts, commands: { readonly tool: ToolRegistration; readonly task: AnyTask }): Extension {
 	return defineExtension({
 		name: "coding-tools",
-		tools: [createReadTool({ images }), createWriteTool(), createEditTool(), createBashTool({ prepare: facts.prepare })],
+		tools: [createReadTool({ images }), createWriteTool(), createEditTool(), commands.tool],
+		tasks: [commands.task],
 		hooks: [facts.hook],
 	});
 }

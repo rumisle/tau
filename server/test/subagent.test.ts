@@ -8,6 +8,7 @@ import { ConversationReplica, type Entry, TauClient } from "../src/client.ts";
 import { type Host, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
 import { failureNote } from "../src/subagent.ts";
+import { SUBAGENT_REPORT_KIND } from "../src/reports.ts";
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 
@@ -34,11 +35,11 @@ function userText(entry: Entry): string {
 	return typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("");
 }
 
-/** The reports of a subagent in its leader: `<subagent name="…" status="…">` messages. */
+/** The reports of a subagent in its leader: `<subagent name="…" status="…">` messages, placed as their own kind. */
 function reports(leader: ConversationReplica, status?: "answered" | "failed"): string[] {
 	return leader
 		.ordered()
-		.filter((entry) => entry.kind === "pi.user")
+		.filter((entry) => entry.kind === SUBAGENT_REPORT_KIND)
 		.map(userText)
 		.filter((text) => text.startsWith("<subagent ") && (status === undefined || text.includes(`status="${status}"`)));
 }

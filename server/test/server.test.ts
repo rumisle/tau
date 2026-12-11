@@ -738,7 +738,7 @@ describe("tau server", () => {
 		await client.request("conversation.submit", { conversationId: replica.id, requestId: "spawn", content: "& reader: $ sleep 1 && echo found it" });
 		// The parent's run ends with the tool's reply while the subagent still works.
 		await until(replica, () => idle(replica) && kinds(replica).includes("pi.tool-result"));
-		const reports = () => replica.ordered().filter((entry) => entry.kind === "pi.user" && JSON.stringify(entry.model).includes('<subagent name=\\"reader\\"'));
+		const reports = () => replica.ordered().filter((entry) => entry.kind === "tau.subagent-report" && JSON.stringify(entry.model).includes('<subagent name=\\"reader\\"'));
 		assert.equal(reports().length, 0);
 		// The answer arrives later as a message of the parent, in the format the app shows as the subagent's card.
 		await until(replica, () => reports().length === 1 && idle(replica));
@@ -755,7 +755,7 @@ describe("tau server", () => {
 		await until(replica, () => idle(replica) && kinds(replica).includes("pi.tool-result"));
 		// The parent works on past the subagent's answer.
 		await client.request("conversation.submit", { conversationId: replica.id, requestId: "long-step", content: "$ sleep 4 && echo parent done" });
-		const isReport = (entry: { kind: string; model?: unknown }) => entry.kind === "pi.user" && JSON.stringify(entry.model).includes('<subagent name=\\"reader\\"');
+		const isReport = (entry: { kind: string; model?: unknown }) => entry.kind === "tau.subagent-report" && JSON.stringify(entry.model).includes('<subagent name=\\"reader\\"');
 		await until(replica, () => idle(replica) && replica.ordered().some(isReport), 20_000);
 		const entries = replica.ordered().filter((entry) => entry.kind !== "pi.system");
 		const step = entries.findLastIndex((entry) => entry.kind === "pi.tool-result" && JSON.stringify(entry.model).includes("parent done"));

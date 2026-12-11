@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { ConversationReplica, type Entry, TauClient } from "../src/client.ts";
-import { CommandFacts, signalOf } from "../src/commands.ts";
+import { CommandFacts, callFileName, signalOf } from "../src/commands.ts";
 import { type Host, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
 
@@ -108,22 +108,13 @@ describe("commands: how they ended", () => {
 });
 
 describe("commands: a call ID longer than a file name", () => {
-	test("Gemini's, with its thought signature: the command runs and its CPU time is read, the file named by a hash", async () => {
-		const facts = new CommandFacts();
-		try {
-			const callId = `call_1__thought_signature__${"Cq0BAX9a".repeat(80)}`;
-			const execution = { command: "true", cwd: "/", env: {} as Record<string, string>, inheritEnv: true };
-			await facts.prepare(execution, { conversationId: 7, callId } as never, {} as never);
-			const file = execution.env.TAU_CMD_CPU!;
-			assert.ok(Buffer.byteLength(file.split("/").at(-1)!) <= 255, file);
-			const run = spawnSync(facts.shellPath, ["-c", "true"], { env: { ...process.env, ...execution.env } });
-			assert.equal(run.status, 0, run.stderr.toString());
-			const result = { isError: false, structuredOutput: { output: "", truncated: false, exitCode: 0 } } as const;
-			const finished = await facts.finish(7, callId, result);
-			assert.equal(typeof (finished.details as { cpuMs?: unknown }).cpuMs, "number");
-		} finally {
-			facts.close();
-		}
+	test("Gemini's, with its thought signature: its command's directory is named by a hash", () => {
+		const callId = `call_1__thought_signature__${"Cq0BAX9a".repeat(80)}`;
+		const name = callFileName(callId);
+		assert.ok(Buffer.byteLength(name) <= 255, name);
+		assert.equal(callFileName(callId), name);
+		assert.notEqual(callFileName(`${callId}x`), name);
+		assert.equal(callFileName("toolu_01:a/b"), "toolu_01_a_b");
 	});
 });
 

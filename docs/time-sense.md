@@ -1,7 +1,7 @@
 # A sense of time
 
-Status: the model reads time (below, "What the model reads"): built. Commands that yield and a job tool (the
-proposal at the end): a design, not decided.
+Status: the model reads time (below, "What the model reads"): built. Commands that outlive their call (the end):
+being built.
 
 Agents waste wall-clock time in a way a person wouldn't. They run a command that blocks the run for half an hour. They
 give it a timeout that has nothing to do with how long it should take ("1800"). They `sleep` for minutes and only then
@@ -162,36 +162,116 @@ tau's compaction follow-up (src/compaction.ts) sends the conversation's request 
 would not start with what the last step sent. When the times came in, every conversation missed the cache once, its
 older messages given times too; so does every change of the time zone.
 
-## Proposal: commands yield instead of timing out
+## Commands that outlive their call
 
-1. **bash returns after 30 s, without killing the command.** A command still running at 30 s keeps going in its own
-   scope (docs/command-isolation.md), and the call returns: `still running, job 3, 30s, last lines: …`. The `timeout`
-   parameter goes away, and with it the decorative numbers. A command may ask for a longer yield, up to 2 min. Nine
-   commands in ten end within a minute and see no change.
-2. **A `job` tool**: `wait`, `output`, `kill`, `list`. `wait` returns at the first of:
-   - the command ends;
-   - its output matches a pattern given to the wait;
-   - a cap of about 4 to 5 minutes, so the prompt cache stays warm;
-   - **a message from the user, or a subagent's report**. Today, while the agent sleeps, nothing the user says reaches
-     it until the sleep ends.
+Status: being built. It replaces an earlier proposal (bash yields to a `job` tool with `wait`, `output`, `kill` and
+`list`): the same start, without a second tool or a state the model has to keep.
 
-   Each return says how long the job has run and how long it has been silent: `running 12m, no output for 9m`. A
-   person reading that would go and look.
-3. **Ending the turn instead of waiting.** The agent can end its turn with a job running. When the job ends, its
-   result comes back the way a subagent's report does (src/subagent.ts) and wakes the chat. tau's cache warming
-   (docs/cache.md) keeps the cache, so the agent doesn't need `sleep 280` for it.
-4. **Every tool result says how long it took**: built (above).
-5. **`sleep` of 60 s or more in a command is refused**, with a pointer to `job wait`. The rule arrives at the moment it
-   is broken, where it is hardest to forget. The threshold is a setting.
+### The idea
 
-In the app and the web client, a running job shows the way a subagent does: working, with its time, and it can be
-stopped. Inside tau this replaces `bgjob`.
+A command and the call that started it are two things. Today they live and die together: the call waits as long as the
+command runs, however wrong it is, and the agent can only wait blindly, put the command out of tau's reach (`bgjob`,
+`&`, `nohup`) to wait some other way, or guess a timeout. So:
 
-## Open questions
+- **A call waits for its command 30 seconds at most.** A command that ends within them returns as it does now; nine in
+  ten do.
+- **One still running is left running**, still tau's, and the call returns what it has: `Still running after 30s
+  (pid 4182)`, the output so far, where the rest goes, and how to stop it (`kill -- -4182`).
+- **Its result comes later, by itself**: when it ends, and at 1, 2, 4, 8 minutes and so on while it runs, a report
+  reaches the conversation. The agent does not keep track of anything. It can go on working, or end its turn; a report
+  wakes it.
 
-1. **The yield.** 30 s by default, a command may ask for up to 2 min?
-2. **Stop.** Kill a command that hasn't yielded yet, and keep jobs, each stoppable on its own?
-3. **Restarts.** Should jobs survive a server restart? Then they need transient services rather than scopes, which
-   docs/command-isolation.md already asks of `bgjob` v2. Otherwise a restart reports each job as lost.
-4. **`sleep`.** Refuse it or only warn? Which threshold?
-5. **Where it lives.** In tau's `src/commands.ts` first; proposed to durable's coding tools upstream once it holds up.
+No `timeout` parameter (a number nobody sets from how long the command should take, section 4), no `sleep` worth
+writing (a `sleep 300` is now a five-minute alarm that blocks nothing), no polling. A command that is wrong or stuck shows
+in the first reports: how long it has run, how long since its last output, its last lines. Reports come at doubling
+intervals so a long command costs few of them (a 30-minute build: about six), and one that never ends keeps being
+reported, more and more rarely, until someone stops it.
+
+### What a command is
+
+Each command has a directory of its own, beside the database (`tau.commands/<conversation>/<call>/`):
+
+- `output`: what it writes, stdout and stderr, written by the command itself. The server holds no pipe of it, so a
+  command does not depend on the server to write, and one that leaves a process behind does not hold the call open.
+- `pid`: the command shell's pid, which leads the command's process group, written as it starts.
+- `status`: its exit status and CPU time, written by the command shell when the command exits (tau's command shell,
+  src/commands.ts, already waits for it to write `times`).
+
+How a command ended is read from these files, by whatever process is running then: `status` says it exited, and how;
+no `status` and no process group left says it was killed before its shell could write one (a SIGKILL of the group,
+the machine or the server's unit going down). The same reading serves while the call waits, after it returned, and
+after a restart. Nothing else is kept in memory.
+
+### The watcher
+
+A call that leaves its command running creates, before it returns, a durable task for it: background and owned by the
+conversation, so the conversation's Stop and idle waits leave it alone, as they leave a subagent. It sleeps until the
+command's `ended` signal or the next report's time, reports, and sleeps again, until the end. A command that ends within
+its call has none: the call's result is its report.
+
+The `ended` signal comes from the server, which looks at the files of the commands being watched once a second. After
+a restart it starts doing so at once, so a command that died with the server, or ended while it was down, is reported
+then.
+
+### Reports
+
+A report is a fact about a command, not a message from the user. It is placed as an entry of its own kind
+(`tau.command`, durable's input `entry`), with what the model reads as text:
+
+```
+<command pid="4182" call="toolu_01…" ran="8m" state="running" silent="6m">
+ios/scripts/build.sh
+…the last lines…
+Full output: <path>
+</command>
+```
+
+and, at the end, `state="exited" code="0"`, or `state="killed" signal="SIGTERM"`, or `state="lost"` with what is
+known (`the tau server restarted at 14:12 while it ran`). It goes as a steer (`whenBusy: "steer"`): read at the agent's
+next step while it works, starting a turn when it is idle. Stop keeps it (`onAbort: "keep"`): the command does not
+report twice.
+
+**Subagents' reports and channels' messages** go the same way: as entries of their own kinds (`tau.subagent-report`,
+`tau.channel`, which channels already use), so the apps know them by kind rather than by parsing text, and **the
+queue over the input field shows only the user's own messages**. Before, a subagent's report waited there among them,
+and closing it withdrew the answer for good.
+
+### Stop
+
+Stop stops what the agent is doing: the generation, and a command its call still waits for (killed, as now). A command
+whose call has returned runs on, as a subagent runs on when its leader is stopped. To stop it, the agent is asked,
+and kills it (`kill -- -<pid>`); its report says so.
+
+### Restarts
+
+Nothing is run again. A command killed by the restart is reported as such once the server is back; one that survived
+it (in its own scope, docs/command-isolation.md) is watched as before. Whether commands should survive restarts is a
+separate question: it changes how often a command ends at one, not what is reported.
+
+### The apps
+
+The command's card is the bash call's: after the call returned it shows the command as running, with its time (the
+call's result carries a `running` diagnostic); each report updates it, its last lines and state, and the last says how
+it ended and how long it ran. Reports have no rows of their own: they are written for the model, and the answer they
+wake says what came of them. The chat is busy only while the agent works: commands running on their own show on their
+cards, not in the title.
+
+### As built
+
+- `server/src/bash.ts`: the tool, the watcher (`tau.command-watch`), the look once a second, the reports.
+  `server/src/reports.ts`: the report kinds, for search, history and the chat list. The command shell
+  (`server/src/commands.ts`) writes `status`; it catches TERM, INT and HUP with a handler that does nothing, so a
+  `kill -- -<pid>` reaches the command and the shell still writes how it ended.
+- A watcher's sleeps each wait on a key of their own (`end-0`, `end-1`, ...): durable marks a key whose sleep a
+  deadline ended expired, and a sleep on it is refused.
+- A first version created the watcher as the command started, and had the watcher wait for the call and learn from
+  it whether its result had the command's end (a signal, Stop's abort, a restart's): three cases for what one does
+  not need. Created at the hand-off, only for a command that outlives its call, it has none of them, and a command that
+  ends within its call costs no task. What is given up: a command a restart cuts off in its first 30 seconds is not
+  reported, as before; the call's result says it was interrupted, and it dies with the server (its cgroup, or a scope
+  bound to the server's unit).
+- With `--command-scopes`, a command left running keeps its scope, which ends when its processes do; the OOM facts of
+  a scope (src/scopes.ts) are said only for a command that ends within its call. Scopes are bound to the server's
+  unit, so a restart stops them: such a command is reported lost.
+- Command directories are kept beside the database (`tau.commands/`), and not yet cleared.
+- Tests: `server/test/bash.test.ts`, with a call waiting 0.3 s and reports from 0.6 s.

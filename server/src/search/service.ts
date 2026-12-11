@@ -7,6 +7,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import type { ConversationId, ConversationRecord, Cursor, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import { attachedFiles, fileIdFromPath, ownText } from "../attachments.ts";
 import { FilesEntry } from "../shown.ts";
+import { isSubagentReport, SUBAGENT_REPORT_KIND } from "../reports.ts";
 import { type Host, MetaDoc } from "../host.ts";
 import { type HitOptions, type HitResponse, type TextLoader, type IndexEntry, type IndexPart, Kind, type KindName, SearchIndex, type SearchResponse } from "./index.ts";
 import { type BackgroundCall, type UsageReport, UsageLedger, type UsageRow } from "./usage.ts";
@@ -57,10 +58,10 @@ export function searchParts(entry: EntryRecord): IndexPart[] {
 	if (ChannelMessageEntry.is(entry)) return [{ kind: entry.data.from === "user" ? Kind.user : Kind.assistant, text: channelLine(entry.data), idx: 0 }];
 	const message = entry.model?.[0] as Message | undefined;
 	if (message === undefined) return [];
-	if (entry.kind === "pi.user" && message.role === "user") {
+	if ((entry.kind === "pi.user" || entry.kind === SUBAGENT_REPORT_KIND) && message.role === "user") {
 		const text = userSearchText(message.content);
 		// A subagent's report reads as the agent's.
-		return text.trim() === "" ? [] : [{ kind: text.startsWith("<subagent ") ? Kind.assistant : Kind.user, text, idx: 0 }];
+		return text.trim() === "" ? [] : [{ kind: isSubagentReport(entry) ? Kind.assistant : Kind.user, text, idx: 0 }];
 	}
 	if (entry.kind === "pi.assistant" && message.role === "assistant") {
 		// A failed response is retried or shown as its error; neither is what was said.

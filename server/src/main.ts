@@ -126,6 +126,8 @@ const host = await openHost({
 	...(values["dev-cache-ttl"] === undefined ? {} : { devCacheTtl: Number(values["dev-cache-ttl"]) }),
 	accounts,
 	...(values["command-scopes"] ? { commandScopes: values["command-slice"] === undefined ? {} : { slice: values["command-slice"] } } : {}),
+	// For tests that restart a server: how long a call waits for its command, and when reports come (src/bash.ts).
+	...(process.env.TAU_COMMAND_TIMES === undefined ? {} : { commandTimes: JSON.parse(process.env.TAU_COMMAND_TIMES) }),
 	providers: values.provider,
 });
 if (host.models.getModel(model.provider, model.modelId) === undefined) {

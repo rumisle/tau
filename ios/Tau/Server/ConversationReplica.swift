@@ -296,6 +296,11 @@ enum TranscriptBuilder {
                 continue
             }
             let mode: QueuedMessage.Mode
+            // Input placed as an entry of its own kind is not the user's: a subagent's or a command's report, a channel's
+            // message (server/src/reports.ts). It waits for the agent's next step, but not in the user's queue.
+            if raw.object("entry") != nil {
+                continue
+            }
             switch raw.string("mode") {
             case "steer":
                 mode = .steer
@@ -501,14 +506,16 @@ enum TranscriptBuilder {
                     continue
                 }
                 addNotes(before: id)
-                // A message after an error: the run had ended on it.
-                if kind == "pi.user" {
+                // A message after an error: the run had ended on it. A report starts a run as a message does.
+                if kind == "pi.user" || kind == "tau.subagent-report" || kind == "tau.command" {
                     flushError()
                 }
                 let message = entry.objects("model").first ?? [:]
                 let date = message.double("timestamp").map { Date(timeIntervalSince1970: $0 / 1000.0) } ?? Date()
                 switch kind {
-                case "pi.user":
+                // A subagent's report, an entry of its own kind (server/src/reports.ts); before it had one, a user
+                // message, which the same text tells apart.
+                case "pi.user", "tau.subagent-report":
                     if turnStart == nil {
                         turnStart = date
                     }
@@ -588,6 +595,29 @@ enum TranscriptBuilder {
                         retriedErrors = 0
                         runTiming = RunTiming()
                     }
+                case "tau.command":
+                    // A command its call left running (server/src/bash.ts): each report goes into the call's card,
+                    // running until the last says how the command ended.
+                    if turnStart == nil {
+                        turnStart = date
+                    }
+                    let data = entry.object("data") ?? [:]
+                    guard let callId = data.string("callId"), let index = toolRowIndex[callId], var tool = rows[index].tool else {
+                        continue
+                    }
+                    tool.output = data.string("tail") ?? tool.output
+                    switch data.string("state") {
+                    case "running":
+                        tool.status = .running
+                    case "exited" where data.int("code") == 0:
+                        tool.status = .done
+                    default:
+                        tool.status = .failed
+                    }
+                    if tool.status != .running, let started = data.double("startedAt"), let at = data.double("at") {
+                        tool.duration = max(0.0, at - started) / 1000.0
+                    }
+                    rows[index].tool = tool
                 case "pi.tool-result":
                     guard let callId = message.string("toolCallId"), let index = toolRowIndex[callId], var tool = rows[index].tool else {
                         continue
@@ -604,6 +634,14 @@ enum TranscriptBuilder {
                     }
                     if let milliseconds = message.double("durationMs") {
                         tool.duration = milliseconds / 1000.0
+                    }
+                    // Left running past its call (server/src/bash.ts): running still, its reports say how it goes. The card
+                    // shows what it wrote, not the note to the model that it runs on.
+                    if entry.object("data")?.objects("diagnostics").contains(where: { $0.string("code") == "running" }) == true {
+                        tool.status = .running
+                        tool.duration = nil
+                        tool.leftRunning = true
+                        tool.output = ((message["content"] as? [Any]) ?? []).compactMap { ($0 as? JSONObject)?.string("text") }.filter { !$0.hasPrefix("<harness>") }.joined()
                     }
                     if let details = message.object("details") {
                         if let child = details.int("conversationId") {
@@ -765,7 +803,7 @@ enum TranscriptBuilder {
             addAssistant(content: partial.objects("content"), base: taskId, date: Date(), entryId: nil, streaming: true)
         }
         for slot in live.objects("tools") {
-            guard let callId = slot.string("callId"), let index = toolRowIndex[callId], var tool = rows[index].tool else {
+            guard let callId = slot.string("callId"), let index = toolRowIndex[callId], var tool = rows[index].tool, !tool.leftRunning else {
                 continue
             }
             switch slot.string("status") {

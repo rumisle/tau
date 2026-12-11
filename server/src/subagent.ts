@@ -20,6 +20,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { type AssistantMessage, clampThinkingLevel, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { SUBAGENT_REPORT_KIND } from "./reports.ts";
 import {
 	AgentDoc,
 	AssistantEntry,
@@ -277,7 +278,8 @@ const Reporter = defineTask<ReporterInput, ReporterState, null>({
 // How a report or a note goes to the leader: as a steer, and kept through the leader's Stop. The subagent cannot send
 // it again, so a Stop that withdrew it would lose the answer; kept, it waits in the queue, starts no run, and the
 // leader's next run reads it with the message that starts it.
-const REPORT_INPUT = { whenBusy: "steer", onAbort: "keep" } as const;
+// Placed as an entry of its own kind (src/reports.ts): not the user's message, so not in the queue the apps show.
+const REPORT_INPUT = { whenBusy: "steer", onAbort: "keep", entry: { kind: SUBAGENT_REPORT_KIND } } as const;
 
 // A subagent's run that answered, reported to its leader: a run-end task of the run (`afterRun`), so the subagent is
 // busy until the report is sent, Stop drops it, and a crash resumes it. Admitted in the task's terminal commit, under

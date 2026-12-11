@@ -8,7 +8,8 @@
 //   whose name less `.slice` is the prefix), `BindsTo=` and `After=` the server's unit (stopped when it stops or
 //   crashes; `PartOf=` misses a crash), its OOM score raised to 500 by the wrapper
 //   (systemd does not take `OOMScoreAdjust=` for a transient scope).
-// - Stop and timeout: the call's scope is stopped, every process in it, those that left its process group too.
+// - Stop: the call's scope is stopped, every process in it, those that left its process group too. A command its call
+//   left running (src/bash.ts) keeps its scope, which ends when its processes do.
 // - Killed by the OOM killer: systemd keeps the failed scope; tau reads its Result and MemoryPeak, and the slice's
 //   memory events for whether the slice's limit was reached, says those facts, and resets the unit's failed state.
 // - systemd-run failing: the command did not start, which its result says; there is no fallback to running it
@@ -266,8 +267,10 @@ export class CommandScopes {
 		const exitCode = typeof structured?.exitCode === "number" ? structured.exitCode : undefined;
 		const diagnostics: ToolDiagnostic[] = [...(result.diagnostics ?? [])];
 
+		// Left running past its call (src/bash.ts): the scope goes on with it.
+		if (structured?.running === true) return result;
 		if (exitCode === undefined) {
-			// Stopped, timed out, or failed in the tool: the call is over, so is its scope.
+			// Stopped, or failed in the tool: the call is over, so is its scope.
 			await systemctl(["stop", unit]);
 			await systemctl(["reset-failed", unit]);
 			return result;
