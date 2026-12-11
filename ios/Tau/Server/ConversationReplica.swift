@@ -236,6 +236,44 @@ enum TranscriptBuilder {
         return base * 64 + block
     }
 
+    /// A command's state (server/src/bash.ts), into its call's card: its last lines, and once it ended, how and after how
+    /// long.
+    static func apply(commandState data: JSONObject, to tool: inout ToolCallInfo) {
+        tool.output = data.string("tail") ?? tool.output
+        switch data.string("state") {
+        case "running":
+            tool.status = .running
+            return
+        case "exited" where data.int("code") == 0:
+            tool.status = .done
+        default:
+            tool.status = .failed
+        }
+        if let started = data.double("startedAt"), let at = data.double("at") {
+            tool.duration = max(0.0, at - started) / 1000.0
+        }
+    }
+
+    /// A command's report as a line: "sleep 60: finished in 1m 00s", by the first line of its command.
+    static func commandReportText(_ data: JSONObject) -> String {
+        let command = (data.string("command") ?? "").split(separator: "\n").first.map(String.init) ?? ""
+        let ran = formatDuration(max(0.0, (data.double("at") ?? 0.0) - (data.double("startedAt") ?? 0.0)) / 1000.0)
+        let what: String
+        switch data.string("state") {
+        case "running":
+            what = "still running, \(ran)"
+        case "exited" where data.int("code") == 0:
+            what = "finished in \(ran)"
+        case "exited":
+            what = "failed with exit \(data.int("code") ?? 1) after \(ran)"
+        case "killed":
+            what = "killed by \(data.string("signal") ?? "a signal") after \(ran)"
+        default:
+            what = "ended without an exit status after \(ran)"
+        }
+        return command.isEmpty ? "Command \(what)" : "\(command): \(what)"
+    }
+
     /// The rows the entries make, with what the rows after them need, for as long as the entries and what they were
     /// made with stay the same: a streamed token changes only the live document, and the rows of thousands of entries
     /// were made again for each one.
@@ -595,29 +633,26 @@ enum TranscriptBuilder {
                         retriedErrors = 0
                         runTiming = RunTiming()
                     }
+                case "tau.command-state":
+                    // A command its call left running (server/src/bash.ts), as it changes: written at once, into the
+                    // call's card, running until the last says how it ended.
+                    let data = entry.object("data") ?? [:]
+                    if let callId = data.string("callId"), let index = toolRowIndex[callId], var tool = rows[index].tool {
+                        self.apply(commandState: data, to: &tool)
+                        rows[index].tool = tool
+                    }
                 case "tau.command":
-                    // A command its call left running (server/src/bash.ts): each report goes into the call's card,
-                    // running until the last says how the command ended.
+                    // Its report, where the agent read it (it woke the agent when idle): a line saying what came. Its
+                    // end goes into the card too, for a transcript from before the state entries.
                     if turnStart == nil {
                         turnStart = date
                     }
                     let data = entry.object("data") ?? [:]
-                    guard let callId = data.string("callId"), let index = toolRowIndex[callId], var tool = rows[index].tool else {
-                        continue
+                    if data.string("state") != "running", let callId = data.string("callId"), let index = toolRowIndex[callId], var tool = rows[index].tool {
+                        self.apply(commandState: data, to: &tool)
+                        rows[index].tool = tool
                     }
-                    tool.output = data.string("tail") ?? tool.output
-                    switch data.string("state") {
-                    case "running":
-                        tool.status = .running
-                    case "exited" where data.int("code") == 0:
-                        tool.status = .done
-                    default:
-                        tool.status = .failed
-                    }
-                    if tool.status != .running, let started = data.double("startedAt"), let at = data.double("at") {
-                        tool.duration = max(0.0, at - started) / 1000.0
-                    }
-                    rows[index].tool = tool
+                    rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .service, text: "", date: date, service: .commandReport(text: self.commandReportText(data)), entryId: id))
                 case "pi.tool-result":
                     guard let callId = message.string("toolCallId"), let index = toolRowIndex[callId], var tool = rows[index].tool else {
                         continue

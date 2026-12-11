@@ -1,5 +1,5 @@
 // Commands that outlive their call (src/bash.ts, docs/time-sense.md): with short times, a call waits 0.3 s for its
-// command and reports come at 0.6 s after it started, then doubling.
+// command and reports come at 0.6 s after it started, then doubling, each 0.2 s later in case the command ends then.
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { ConversationReplica, type Entry, TauClient } from "../src/client.ts";
 import { type CommandReportData, COMMAND_REPORT_KIND } from "../src/bash.ts";
+import { COMMAND_STATE_KIND } from "../src/reports.ts";
 import { type Host, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
 
-const TIMES = { yieldMs: 300, firstReportMs: 600, pollMs: 50 };
+const TIMES = { yieldMs: 300, firstReportMs: 600, graceMs: 200, pollMs: 50 };
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 
 function until(replica: ConversationReplica, predicate: () => boolean, timeoutMs = 20_000): Promise<void> {
@@ -124,7 +125,7 @@ describe("bash: commands that outlive their call", () => {
 		await until(replica, () => reports(replica).some((entry) => data(entry).state === "exited"));
 		const all = reports(replica).map(data);
 		const running = all.filter((each) => each.state === "running");
-		// At 0.6 s and 1.2 s after its start; it ends at about 2.2 s, before the one at 2.4 s.
+		// At 0.8 s and 1.4 s after its start (each due 0.2 s before); it ends at about 2.2 s, before the one at 2.6 s.
 		assert.equal(running.length, 2, JSON.stringify(all.map((each) => [each.state, each.at - each.startedAt])));
 		assert.ok(running[0]!.at - running[0]!.startedAt >= 600);
 		assert.ok(running[1]!.at - running[1]!.startedAt >= 1200);
@@ -159,6 +160,16 @@ describe("bash: commands that outlive their call", () => {
 		// Command 1 runs on; 2 and 3 have gone for 4 to 8, the listing itself the eighth.
 		assert.equal(textOf(listed).trim(), "1 4 5 6 7 8");
 		process.kill(-pid, "SIGKILL");
+	});
+
+	test("a command that ends just after a report is due is reported once, ended; every report has its card's state, written at once", async () => {
+		const replica = await chat(client);
+		await call(client, replica, "$ sleep 0.65");
+		await until(replica, () => reports(replica).length === 1 && idle(replica));
+		assert.deepEqual(reports(replica).map((entry) => data(entry).state), ["exited"]);
+		const states = replica.ordered().filter((entry) => entry.kind === COMMAND_STATE_KIND);
+		assert.deepEqual(states.map((entry) => (entry.data as CommandReportData).state), ["exited"]);
+		assert.equal(states[0]!.model, undefined);
 	});
 
 	test("Stop while the call still waits: the command goes with it, and is not reported", async () => {

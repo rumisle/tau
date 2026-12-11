@@ -1860,7 +1860,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                 let serviceText = theme.serviceTextColor
                 let insets = UIEdgeInsets(top: 10.0, left: 0.0, bottom: 10.0, right: 0.0)
                 switch message.service ?? .compacting(since: Date(), waiting: false) {
-                case .compacting, .compactionUnused:
+                case .compacting, .compactionUnused, .commandReport:
                     // Telegram's service pill: a compaction at work, with the τ tracing in it and the time it has taken
                     // so far; made and waiting for the run's next step; or a note of one that ended unused.
                     var titleText = "Compacting context…"
@@ -1873,6 +1873,9 @@ final class ChatMessageItemNode: ListViewItemNode {
                         } else {
                             since = start
                         }
+                    case let .commandReport(text):
+                        showsTau = false
+                        titleText = text
                     case let .compactionUnused(state, error):
                         showsTau = false
                         switch state {
@@ -2546,7 +2549,9 @@ final class ChatMessageItemNode: ListViewItemNode {
                 let maxWidth = contentWidth - freeTextInset * 2.0 - 24.0 - leftShift
                 let tool = message.tool
                 let status = tool?.status ?? .done
-                let isActive = status == .preparing || status == .pending || status == .running
+                // A command its call left running is not the call's activity: no spinner, "background" by its time.
+                let isBackground = tool?.leftRunning == true && status == .running
+                let isActive = (status == .preparing || status == .pending || status == .running) && !isBackground
                 let isDark = item.theme.presentationTheme.overallDarkAppearance
                 let cuts = ClipTracker()
                 let (titleText, summaryText, body) = toolCardContent(name: name, tool: tool, fallbackText: message.text, isExpanded: item.isExpanded, isActive: isActive, isDark: isDark, textColor: theme.toolCardTextColor, titleColor: theme.toolCardTitleColor, accentColor: item.theme.accentColor, maxWidth: maxWidth, cuts: cuts)
@@ -2584,7 +2589,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                 var timerReserve: CGFloat = 0.0
                 if let runningSince {
                     let elapsed = Date().timeIntervalSince(runningSince)
-                    timerReserve = elapsed >= 1.0 ? timerWidth(formatElapsed(max(elapsed, 10.0))) + 6.0 : 0.0
+                    timerReserve = elapsed >= 1.0 || isBackground ? timerWidth((isBackground ? "background " : "") + formatElapsed(max(elapsed, 10.0))) + 6.0 : 0.0
                 } else if let finalTime {
                     timerReserve = timerWidth(finalTime) + 8.0
                 }
@@ -2693,7 +2698,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                                 return
                             }
                             let elapsed = Date().timeIntervalSince(runningSince)
-                            let width = self.showTimer(elapsed >= 1.0 ? formatElapsed(elapsed) : nil, color: theme.toolCardTextColor, maxX: timerMaxX, midY: timerMidY)
+                            let width = self.showTimer(isBackground ? "background " + formatElapsed(elapsed) : elapsed >= 1.0 ? formatElapsed(elapsed) : nil, color: theme.toolCardTextColor, maxX: timerMaxX, midY: timerMidY)
                             // Past its room (the first second, a new digit): the title makes more.
                             if width + 6.0 > timerReserve + 0.5 {
                                 item.interaction.requestRelayout(messageId)

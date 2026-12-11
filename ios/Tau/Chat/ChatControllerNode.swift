@@ -679,12 +679,16 @@ final class ChatControllerNode: ASDisplayNode {
         guard state.busy, let last = messages.last(where: { $0.role != .service }), !last.isStreaming, last.delivery == .delivered else {
             return false
         }
-        // A call still running has its own spinner.
+        // A call still running has its own spinner; not a command its call left running, which runs on its own while
+        // the model works (or not). A command's report starts a turn as a message does.
         for message in messages.reversed() {
             if message.role == .user {
                 break
             }
-            if let status = message.tool?.status, status == .preparing || status == .pending || status == .running {
+            if case .commandReport = message.service {
+                break
+            }
+            if let tool = message.tool, !tool.leftRunning, tool.status == .preparing || tool.status == .pending || tool.status == .running {
                 return false
             }
         }

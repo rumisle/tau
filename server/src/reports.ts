@@ -8,6 +8,11 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 export const SUBAGENT_REPORT_KIND = "tau.subagent-report";
 /** A command's report (src/bash.ts): `<command pid="…" state="…" ran="…">…</command>`. */
 export const COMMAND_REPORT_KIND = "tau.command";
+/**
+ * A command's state as it changes (src/bash.ts), for the apps' cards: written at once, since nothing of it goes to the
+ * model, while its report waits for the agent's next step. Never a chat's last message.
+ */
+export const COMMAND_STATE_KIND = "tau.command-state";
 
 /** The text of a user message, its text parts joined. */
 function text(message: Message | undefined): string {

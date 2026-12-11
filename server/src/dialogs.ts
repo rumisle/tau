@@ -23,7 +23,7 @@ import { type Host, MetaDoc, type MetaState } from "./host.ts";
 import type { Dialog, EntrySummary } from "./protocol.ts";
 import { onCommit } from "./commits.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
-import { reportPreview } from "./reports.ts";
+import { COMMAND_STATE_KIND, reportPreview } from "./reports.ts";
 
 const PREVIEW_CHARS = 200;
 /** Unread counts stop here; a badge shows 99 at most. */
@@ -41,7 +41,7 @@ const CHANNEL_MESSAGE = "tau.channel.message";
 const CHANNEL_DELIVERY = "tau.channel";
 /** Kinds a chat list never shows as the last message. */
 // tau.edit and tau.version (src/versions.ts), by name: that module imports this one.
-const HIDDEN_KINDS: ReadonlySet<string> = new Set(["pi.system", "tau.edit", "tau.version"]);
+const HIDDEN_KINDS: ReadonlySet<string> = new Set(["pi.system", "tau.edit", "tau.version", COMMAND_STATE_KIND]);
 
 export type DialogListener = (dialog: Dialog, version: string) => void;
 export type SubmissionListener = (record: SubmissionRecord) => void;

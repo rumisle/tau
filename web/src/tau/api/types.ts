@@ -58,6 +58,8 @@ export type ApiTauPart =
     startedAt?: number;
     status: ApiTauToolStatus;
     durationMs?: number;
+    // A command its call left running (server/src/bash.ts): no spinner, "background" by its time
+    isBackground?: boolean;
   }
   | {
     type: 'subagent';

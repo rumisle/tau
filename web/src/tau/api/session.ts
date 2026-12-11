@@ -994,8 +994,10 @@ function index(each: Opened, entry: Entry) {
     if (message.toolName === 'subagent' && childId !== undefined) {
       subagentCalls.set(childId, { parentId: each.replica.id, callId: message.toolCallId });
     }
-  } else if (entry.kind === 'tau.command') {
-    // A report of a command its call left running: how it goes, in the call's card
+  } else if (entry.kind === 'tau.command-state'
+    || (entry.kind === 'tau.command' && (entry.data as any)?.state !== 'running')) {
+    // A command its call left running, as it changes: in the call's card at once; its report the agent read is a
+    // line, and its end, for a transcript from before the state entries
     const data = entry.data as { callId: string };
     const result = each.results.get(data.callId);
     if (result) each.results.set(data.callId, { ...result, command: data });
@@ -1011,8 +1013,8 @@ function index(each: Opened, entry: Entry) {
 
 function emitEntry(each: Opened, entry: Entry) {
   const chatId = buildChatId(entry.conversationId);
-  if (entry.kind === 'tau.command') {
-    // A command's report changes its call's card, and has no row of its own
+  if (entry.kind === 'tau.command-state') {
+    // A command's state changes its call's card, and has no row of its own
     const call = each.replica.entries.get(each.callEntries.get((entry.data as { callId: string }).callId)!);
     const byId = getGlobal().messages.byChatId[chatId]?.byId;
     for (const message of call ? buildRows(call, contextOf(each)) : []) {

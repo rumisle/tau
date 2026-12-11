@@ -97,6 +97,9 @@ enum ServiceContent: Equatable {
     /// `pi.live.runFailure`): what happened, why, cleaned up to read, and whether Retry continues it (the latest run's
     /// failure, while nothing runs, with something left to answer).
     case failed(title: String, error: String, retry: Bool)
+    /// A report of a command its call left running (server/src/bash.ts), where the agent read it, which it woke when
+    /// idle: "sleep 60: finished in 1m 00s". Its card shows the command itself.
+    case commandReport(text: String)
 }
 
 /// The server waiting to ask the model again after an error (durable's retry backoff, `pi.live.generation`).
@@ -191,7 +194,8 @@ struct ToolCallInfo: Equatable {
     var nested: [NestedToolCall] = []
     /// A channel's message (docs/channels.md): a call of the channel tool, or one this chat got.
     var channel: ChannelCard?
-    /// A command its call left running (server/src/bash.ts): its reports say how it goes, not the call's live slot.
+    /// A command its call left running (server/src/bash.ts): its state entries say how it goes, not the call's live
+    /// slot. Not the call's activity any more: no spinner, "background" by its time, and no hold on the waiting τ.
     var leftRunning = false
 }
 

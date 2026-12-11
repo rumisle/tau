@@ -23,14 +23,17 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import { bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineSignal, defineTask, defineTool, type Harness, type RunningTask, type TaskId, type TaskRuntime, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
 import { type CommandFacts, parseTimes, signalOf } from "./commands.ts";
-import { COMMAND_REPORT_KIND } from "./reports.ts";
+import { COMMAND_REPORT_KIND, COMMAND_STATE_KIND } from "./reports.ts";
 import { formatDuration } from "./time.ts";
 
 export { COMMAND_REPORT_KIND };
 
-/** How long a call waits for its command, and when reports come: at `firstReportMs` after the start, then doubling. */
-export type CommandTimes = { yieldMs: number; firstReportMs: number; pollMs: number };
-export const COMMAND_TIMES: CommandTimes = { yieldMs: 30_000, firstReportMs: 60_000, pollMs: 1000 };
+/**
+ * How long a call waits for its command, and when reports come: at `firstReportMs` after the start, then doubling; a
+ * report due waits `graceMs` more, so a command that ends then (a `sleep 60` at a minute) is reported once, ended.
+ */
+export type CommandTimes = { yieldMs: number; firstReportMs: number; graceMs: number; pollMs: number };
+export const COMMAND_TIMES: CommandTimes = { yieldMs: 30_000, firstReportMs: 60_000, graceMs: 5000, pollMs: 1000 };
 
 /**
  * How many commands a conversation keeps, its newest: an older one's directory goes when a new command starts, once it
@@ -176,7 +179,7 @@ export function reportText(data: CommandReportData): string {
 const Ended = defineSignal({ name: "tau.command-ended", version: 1, schema: obj({}) });
 
 type WatchInput = { dir: string; number: number; callId: string; command: string; startedAt: number };
-type WatchState = { phase: "start" } | { phase: "watch"; reports: number };
+type WatchState = { phase: "start" } | { phase: "watch"; reports: number; grace?: true };
 type WatchRuntime = TaskRuntime<WatchInput, WatchState, null, object>;
 type WatchTask = RunningTask<WatchInput, WatchState, null>;
 
@@ -408,11 +411,26 @@ export class Commands {
 			phases: {
 				start: (task, runtime, context) => commands.#sleep(task, runtime, context, 0),
 				watch: async (task, runtime, context) => {
-					const reports = (task.state.checkpoint as Extract<WatchState, { phase: "watch" }>).reports;
+					const { reports, grace } = task.state.checkpoint as Extract<WatchState, { phase: "watch" }>;
 					const end = readCommand(task.input.dir);
+					if (end.state === "running" && grace !== true) {
+						// A report due: a little longer first, in case it is the end that comes.
+						const key = `end-${reports}-grace`;
+						commands.#watch(task.id, task.input.dir, key);
+						await runtime.commit(() => ({ status: "sleeping", signals: [Ended.key(key)], until: Date.now() + commands.#times.graceMs, checkpoint: { phase: "watch", reports, grace: true } }), context);
+						return;
+					}
 					const data = commands.#report(task.input, end);
 					const conversation = await runtime.conversation(runtime.conversationId, context);
-					const report = { type: "input", content: reportText(data), ...REPORT_INPUT, entry: { kind: COMMAND_REPORT_KIND, data }, requestId: `command:${task.id}:${end.state === "running" ? reports : "end"}` } as const;
+					// For the apps' card, at once; for the model, at its next step. A commit each, as a commit places one
+					// submission; the state first, under a request ID of its own, so a rerun of this phase writes it once.
+					const event = end.state === "running" ? String(reports) : "end";
+					const state = { type: "write", entry: { kind: COMMAND_STATE_KIND, data }, requestId: `command-state:${task.id}:${event}` } as const;
+					await runtime.commit(async (tx) => {
+						await conversation?.admit(tx, state);
+						return undefined;
+					}, context);
+					const report = { type: "input", content: reportText(data), ...REPORT_INPUT, entry: { kind: COMMAND_REPORT_KIND, data }, requestId: `command:${task.id}:${event}` } as const;
 					if (end.state !== "running") {
 						commands.#unwatch(task.id);
 						await runtime.commit(async (tx) => {

@@ -11,6 +11,7 @@ import type { ApiTauPart, RunSpeed } from './types';
 import { ApiMessageEntityTypes, MAIN_THREAD_ID } from '../../api/types';
 
 import { ARCHIVED_FOLDER_ID } from '../../config';
+import { formatDuration } from '../components/format';
 import { STRINGS } from '../strings';
 import { buildMediaRows, readSentFiles, readUserContent } from './attachments';
 import { buildMarkdownBlocks, buildParagraph } from './markdown';
@@ -308,6 +309,19 @@ function sentMediaRows(entry: Entry) {
 
 /** A command's report (server/src/bash.ts): what a call's card shows of a command its call left running */
 type CommandReport = { state: string; code?: number; tail: string; startedAt: number; at: number };
+type CommandReportData = CommandReport & { command: string; signal?: string };
+
+/** A command's report as a line: "sleep 60: finished in 1m 0s", by the first line of its command */
+export function commandReportText(data: CommandReportData) {
+  const command = data.command.split('\n')[0];
+  const ran = formatDuration(Math.max(0, data.at - data.startedAt));
+  const what = data.state === 'running' ? `still running, ${ran}`
+    : data.state === 'exited' && data.code === 0 ? `finished in ${ran}`
+      : data.state === 'exited' ? `failed with exit ${data.code} after ${ran}`
+        : data.state === 'killed' ? `killed by ${data.signal} after ${ran}`
+          : `ended without an exit status after ${ran}`;
+  return command ? `${command}: ${what}` : `Command ${what}`;
+}
 
 function commandStatus(command: CommandReport) {
   if (command.state === 'running') return 'running';
@@ -365,6 +379,17 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
       if (entry.kind !== 'pi.user') return undefined;
       return {
         ...base, isOutgoing: true, senderId: ME_ID, content: { text: { text } },
+      };
+    }
+    case 'tau.command': {
+      // A command's report, where the agent read it (it woke the agent when idle): a line saying what came
+      const text = commandReportText(entry.data as CommandReportData);
+      return {
+        ...base,
+        isOutgoing: false,
+        senderId: chatId,
+        content: { text: { text } },
+        tau: { role: 'notice', parts: [{ type: 'note', text }] },
       };
     }
     case 'pi.assistant': {
@@ -572,6 +597,7 @@ function buildToolPart(
     output,
     durationMs: command && command.state !== 'running' ? command.at - command.startedAt
       : result?.running ? undefined : result?.durationMs,
+    ...(status === 'running' && result?.running ? { isBackground: true } : {}),
     startedAt,
     images: images.length ? images : undefined,
   } as const;

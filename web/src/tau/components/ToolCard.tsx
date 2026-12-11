@@ -32,18 +32,21 @@ const DRAG_PX = 4;
 const ToolCard = ({ part }: { part: Extract<ApiTauPart, { type: 'tool' }> }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const downAt = useRef<{ x: number; y: number }>();
-  const isActive = part.status === 'running';
+  const isRunning = part.status === 'running';
+  // A call at work has a spinner; a command its call left running runs in the background, its time saying so
+  const isActive = isRunning && !part.isBackground;
   // While it runs, its time ticks; then how long it took
-  useIntervalForceUpdate(isActive ? TICK_MS : undefined);
+  useIntervalForceUpdate(isRunning ? TICK_MS : undefined);
   const command = part.command
     && clipLines(part.command, isExpanded ? EXPANDED_LINES : part.commandLines ?? COMMAND_LINES, true);
   const output = part.output && clipLines(
     part.output, isExpanded ? EXPANDED_LINES : part.outputLines ?? OUTPUT_LINES, Boolean(part.isOutputFromStart),
   );
   const diff = part.diff && clipLines(part.diff, isExpanded ? EXPANDED_LINES : DIFF_LINES, true);
-  const elapsed = isActive && part.startedAt ? Date.now() - part.startedAt : undefined;
+  const elapsed = isRunning && part.startedAt ? Date.now() - part.startedAt : undefined;
   const time = elapsed !== undefined
-    ? (elapsed >= 1000 ? formatElapsed(elapsed) : undefined)
+    ? (part.isBackground ? `background ${formatElapsed(elapsed)}`
+      : elapsed >= 1000 ? formatElapsed(elapsed) : undefined)
     : part.durationMs !== undefined && part.durationMs >= 1000 ? formatDuration(part.durationMs) : undefined;
   const { result: highlighted } = useAsync(() => highlight(command, part.language), [command, part.language]);
   const { result: highlightedOutput } = useAsync(
