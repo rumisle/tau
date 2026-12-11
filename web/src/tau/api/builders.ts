@@ -311,16 +311,16 @@ function sentMediaRows(entry: Entry) {
 type CommandReport = { state: string; code?: number; tail: string; startedAt: number; at: number };
 type CommandReportData = CommandReport & { command: string; signal?: string };
 
-/** A command's report as a line: "sleep 60: finished in 1m 0s", by the first line of its command */
+/** A command's report as a line: "Finished in 1m 0s: sleep 60", what came first, so a long command is what is cut */
 export function commandReportText(data: CommandReportData) {
   const command = data.command.split('\n')[0];
   const ran = formatDuration(Math.max(0, data.at - data.startedAt));
-  const what = data.state === 'running' ? `still running, ${ran}`
-    : data.state === 'exited' && data.code === 0 ? `finished in ${ran}`
-      : data.state === 'exited' ? `failed with exit ${data.code} after ${ran}`
-        : data.state === 'killed' ? `killed by ${data.signal} after ${ran}`
-          : `ended without an exit status after ${ran}`;
-  return command ? `${command}: ${what}` : `Command ${what}`;
+  const what = data.state === 'running' ? `Still running, ${ran}`
+    : data.state === 'exited' && data.code === 0 ? `Finished in ${ran}`
+      : data.state === 'exited' ? `Failed with exit ${data.code} after ${ran}`
+        : data.state === 'killed' ? `Killed by ${data.signal} after ${ran}`
+          : `Ended without an exit status after ${ran}`;
+  return command ? `${what}: ${command}` : what;
 }
 
 function commandStatus(command: CommandReport) {

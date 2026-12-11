@@ -254,24 +254,25 @@ enum TranscriptBuilder {
         }
     }
 
-    /// A command's report as a line: "sleep 60: finished in 1m 00s", by the first line of its command.
+    /// A command's report as a line: "Finished in 1m 00s: sleep 60", what came first, so a long command is what the line
+    /// cuts.
     static func commandReportText(_ data: JSONObject) -> String {
         let command = (data.string("command") ?? "").split(separator: "\n").first.map(String.init) ?? ""
         let ran = formatDuration(max(0.0, (data.double("at") ?? 0.0) - (data.double("startedAt") ?? 0.0)) / 1000.0)
         let what: String
         switch data.string("state") {
         case "running":
-            what = "still running, \(ran)"
+            what = "Still running, \(ran)"
         case "exited" where data.int("code") == 0:
-            what = "finished in \(ran)"
+            what = "Finished in \(ran)"
         case "exited":
-            what = "failed with exit \(data.int("code") ?? 1) after \(ran)"
+            what = "Failed with exit \(data.int("code") ?? 1) after \(ran)"
         case "killed":
-            what = "killed by \(data.string("signal") ?? "a signal") after \(ran)"
+            what = "Killed by \(data.string("signal") ?? "a signal") after \(ran)"
         default:
-            what = "ended without an exit status after \(ran)"
+            what = "Ended without an exit status after \(ran)"
         }
-        return command.isEmpty ? "Command \(what)" : "\(command): \(what)"
+        return command.isEmpty ? what : "\(what): \(command)"
     }
 
     /// The rows the entries make, with what the rows after them need, for as long as the entries and what they were

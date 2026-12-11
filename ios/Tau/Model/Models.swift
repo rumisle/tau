@@ -98,7 +98,7 @@ enum ServiceContent: Equatable {
     /// failure, while nothing runs, with something left to answer).
     case failed(title: String, error: String, retry: Bool)
     /// A report of a command its call left running (server/src/bash.ts), where the agent read it, which it woke when
-    /// idle: "sleep 60: finished in 1m 00s". Its card shows the command itself.
+    /// idle: "Finished in 1m 00s: sleep 60". Its card shows the command itself.
     case commandReport(text: String)
 }
 
