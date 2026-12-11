@@ -5,23 +5,24 @@
 // conversation later as reports (`tau.command` entries): at 1, 2, 4, 8 minutes and so on after it started, and when it
 // ends. The agent keeps track of nothing; a report wakes it when it is idle.
 //
-// A command is its directory (`tau.commands/<conversation>/<call>/`, beside the database): `output`, what it writes,
-// written by the command itself; `pid`, the command shell's pid, which leads its process group; `status`, its exit
-// status and CPU time, written by the command shell (src/commands.ts) as it exits. How a command ended is read from
-// these files, by whoever looks: the call, the watcher, or a server after a restart. No `status` and no process group
-// left: it was killed before its shell could write one.
+// A command is its directory (`tau.commands/<conversation>/<n>/`, beside the database), numbered in its conversation
+// from 1: `command`, what it runs; `output`, what it writes, written by the command itself; `pid`, the command shell's
+// pid, which leads its process group; `status`, its exit status and CPU time, written by the command shell
+// (src/commands.ts) as it exits. How a command ended is read from these files, by whoever looks: the call, the
+// watcher, a server after a restart, or the agent, whose commands have the conversation's directory in
+// `$TAU_COMMANDS`. No `status` and no process group left: it was killed before its shell could write one.
 //
 // The watcher is a durable task the call creates as it leaves its command running, background and owned by the
 // conversation, so the conversation's Stop leaves it alone, as it leaves a subagent; it reports until the command ends.
 // The server looks at the files of the commands being watched once a second and signals the watcher when one has
 // ended; after a restart, at once. A command that ends within its call needs none: its result is the call's.
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineSignal, defineTask, defineTool, type Harness, type RunningTask, type TaskId, type TaskRuntime, type ToolExecutionResult, type ToolRegistration } from "@earendil-works/pi-durable";
-import { callFileName, type CommandFacts, parseTimes, signalOf } from "./commands.ts";
+import { type CommandFacts, parseTimes, signalOf } from "./commands.ts";
 import { COMMAND_REPORT_KIND } from "./reports.ts";
 import { formatDuration } from "./time.ts";
 
@@ -126,6 +127,8 @@ const quoteAttribute = (text: string) => text.replaceAll("&", "&amp;").replaceAl
 /** What a report says, as the model reads it, and its entry's data, as the apps show it. */
 export type CommandReportData = {
 	callId: string;
+	/** Its number in the conversation, its directory's name. */
+	number: number;
 	command: string;
 	pid?: number;
 	startedAt: number;
@@ -144,7 +147,7 @@ export type CommandReportData = {
 
 export function reportText(data: CommandReportData): string {
 	const ran = formatDuration(data.at - data.startedAt);
-	const attributes = [`pid="${data.pid ?? "?"}"`, `state="${data.state}"`, `ran="${ran}"`];
+	const attributes = [`id="${data.number}"`, `pid="${data.pid ?? "?"}"`, `state="${data.state}"`, `ran="${ran}"`];
 	if (data.state === "exited") attributes.push(`code="${data.code}"`);
 	if (data.state === "killed") attributes.push(`signal="${data.signal}"`);
 	if (data.silentMs !== undefined && data.silentMs >= 10_000) attributes.push(`silent="${formatDuration(data.silentMs)}"`);
@@ -165,7 +168,7 @@ export function reportText(data: CommandReportData): string {
 /** The server's word to a watcher: the command has ended. Each sleep of the watcher waits on a key of its own (`end-<n>`). */
 const Ended = defineSignal({ name: "tau.command-ended", version: 1, schema: obj({}) });
 
-type WatchInput = { dir: string; callId: string; command: string; startedAt: number };
+type WatchInput = { dir: string; number: number; callId: string; command: string; startedAt: number };
 type WatchState = { phase: "start" } | { phase: "watch"; reports: number };
 type WatchRuntime = TaskRuntime<WatchInput, WatchState, null, object>;
 type WatchTask = RunningTask<WatchInput, WatchState, null>;
@@ -253,9 +256,33 @@ export class Commands {
 		}
 	}
 
-	/** A call's command directory: the call ID made a file name (Gemini's carry a thought signature). */
-	#dir(conversationId: number, callId: string): string {
-		return join(this.#root, String(conversationId), callFileName(callId));
+	/** The next number of each conversation seen since the server started. */
+	readonly #next = new Map<number, number>();
+
+	/** A conversation's commands: what its commands find in `$TAU_COMMANDS`. */
+	#conversationDir(conversationId: number): string {
+		return join(this.#root, String(conversationId));
+	}
+
+	/**
+	 * A new command's number and directory: the next after the highest there, its directory made to claim it (a
+	 * directory is made once, so two commands never share one).
+	 */
+	#claim(conversationId: number): { number: number; dir: string } {
+		const base = this.#conversationDir(conversationId);
+		mkdirSync(base, { recursive: true });
+		let number = this.#next.get(conversationId) ?? readdirSync(base).reduce((highest, name) => Math.max(highest, /^\d+$/.test(name) ? Number(name) : 0), 0) + 1;
+		for (;;) {
+			const dir = join(base, String(number));
+			try {
+				mkdirSync(dir);
+				this.#next.set(conversationId, number + 1);
+				return { number, dir };
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				number++;
+			}
+		}
 	}
 
 	#tool() {
@@ -263,7 +290,7 @@ export class Commands {
 		return defineTool({
 			name: "bash",
 			description:
-				"Execute a bash command in the current working directory. Returns combined stdout and stderr, the last 2000 lines or 50KB; the whole output is kept in a file. A command still running after 30 seconds keeps running: the call returns what it has written so far, and reports of it come by themselves, when it ends and while it runs (at 1, 2, 4, 8 minutes and so on). Meanwhile you can go on with other work, or end your turn: a report wakes you. There is no timeout.",
+				"Execute a bash command in the current working directory. Returns combined stdout and stderr, the last 2000 lines or 50KB; the whole output is kept in a file. A command still running after 30 seconds keeps running: the call returns what it has written so far, and reports of it come by themselves, when it ends and while it runs (at 1, 2, 4, 8 minutes and so on). Meanwhile you can go on with other work, or end your turn: a report wakes you. There is no timeout. $TAU_COMMANDS has a directory for each command of this chat, numbered: command, output, pid, and status once it has ended; one without status whose process group is gone was killed.",
 			parameters: obj({ command: str({ description: "Bash command to execute" }) }, { open: true }),
 			structuredOutputSchema: obj(
 				{
@@ -282,8 +309,8 @@ export class Commands {
 				if (!existsSync(cwd)) throw new Error(`Working directory does not exist: ${cwd}\nCannot execute bash commands.`);
 				const execution = { command: args.command, cwd, env: {} as Record<string, string>, inheritEnv: true };
 				await commands.#facts.prepare(execution, api, context);
-				const dir = commands.#dir(api.conversationId, api.callId);
-				mkdirSync(dir, { recursive: true });
+				const { number, dir } = commands.#claim(api.conversationId);
+				writeFileSync(join(dir, "command"), `${args.command}\n`);
 				const outputPath = join(dir, "output");
 				writeFileSync(outputPath, "");
 				const startedAt = Date.now();
@@ -293,7 +320,7 @@ export class Commands {
 					child = spawn(commands.#facts.shellPath, ["-c", execution.command], {
 						cwd,
 						detached: true,
-						env: { ...process.env, ...execution.env, TAU_CMD_DIR: dir },
+						env: { ...process.env, ...execution.env, TAU_COMMANDS: commands.#conversationDir(api.conversationId), TAU_CMD_DIR: dir },
 						stdio: ["ignore", fd, fd],
 					});
 				} finally {
@@ -331,12 +358,12 @@ export class Commands {
 					child.unref();
 					child.removeAllListeners();
 					// Its watcher, before the result: a crash between the two leaves a call interrupted and a command watched.
-					const input: WatchInput = { dir, callId: api.callId, command: args.command, startedAt };
+					const input: WatchInput = { dir, number, callId: api.callId, command: args.command, startedAt };
 					await api.commit((tx) => tx.createTask(commands.task, input, { ownership: { kind: "conversation" }, background: true }), context);
 					api.diagnostic({
 						severity: "info",
 						code: "running",
-						message: `Still running after ${formatDuration(commands.#times.yieldMs)}, and left running (pid ${pid}, its process group). Its output goes to ${outputPath}. Reports of it come when it ends, and at 1, 2, 4, 8 minutes and so on while it runs; you can go on, or end your turn, and a report wakes you. Stop it: kill -- -${pid}`,
+						message: `Still running after ${formatDuration(commands.#times.yieldMs)}, and left running: command ${number}, pid ${pid} (its process group). Its output goes to ${outputPath}. Reports of it come when it ends, and at 1, 2, 4, 8 minutes and so on while it runs; you can go on, or end your turn, and a report wakes you. Stop it: kill -- -${pid}`,
 					});
 					return { structuredOutput: { output: retained.text, truncated: retained.truncated, ...full, running: true, ...(pid === undefined ? {} : { pid }) } };
 				}
@@ -417,6 +444,7 @@ export class Commands {
 		const last = lastOutputAt(output);
 		return {
 			callId: input.callId,
+			number: input.number,
 			command: input.command,
 			...(Number.isInteger(pid) ? { pid } : {}),
 			startedAt: input.startedAt,

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { ConversationReplica, type Entry, TauClient } from "../src/client.ts";
-import { CommandFacts, callFileName, signalOf } from "../src/commands.ts";
+import { CommandFacts, signalOf } from "../src/commands.ts";
 import { type Host, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
 
@@ -104,17 +104,6 @@ describe("commands: how they ended", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
-	});
-});
-
-describe("commands: a call ID longer than a file name", () => {
-	test("Gemini's, with its thought signature: its command's directory is named by a hash", () => {
-		const callId = `call_1__thought_signature__${"Cq0BAX9a".repeat(80)}`;
-		const name = callFileName(callId);
-		assert.ok(Buffer.byteLength(name) <= 255, name);
-		assert.equal(callFileName(callId), name);
-		assert.notEqual(callFileName(`${callId}x`), name);
-		assert.equal(callFileName("toolu_01:a/b"), "toolu_01_a_b");
 	});
 });
 

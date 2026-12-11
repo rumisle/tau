@@ -189,8 +189,12 @@ reported, more and more rarely, until someone stops it.
 
 ### What a command is
 
-Each command has a directory of its own, beside the database (`tau.commands/<conversation>/<call>/`):
+Each command has a directory of its own, beside the database, numbered in its conversation from 1
+(`tau.commands/<conversation>/<n>/`): command 7 of chat 18536 is `~/.local/share/tau/tau.commands/18536/7/` on a server
+with its data in the default place. The number is the next after the highest there, claimed by making its directory,
+which is made once, so two commands never share one; nothing else keeps a count.
 
+- `command`: what it runs.
 - `output`: what it writes, stdout and stderr, written by the command itself. The server holds no pipe of it, so a
   command does not depend on the server to write, and one that leaves a process behind does not hold the call open.
 - `pid`: the command shell's pid, which leads the command's process group, written as it starts.
@@ -201,6 +205,20 @@ How a command ended is read from these files, by whatever process is running the
 no `status` and no process group left says it was killed before its shell could write one (a SIGKILL of the group,
 the machine or the server's unit going down). The same reading serves while the call waits, after it returned, and
 after a restart. Nothing else is kept in memory.
+
+The agent reads them too: every command has its conversation's directory in `$TAU_COMMANDS`. What still runs, with
+plain shell and no tool of tau's:
+
+```bash
+for d in "$TAU_COMMANDS"/*/; do
+  [ -e "$d/status" ] && continue                      # ended
+  kill -0 -"$(cat "$d/pid")" 2>/dev/null || continue   # no status, no process: killed
+  echo "$(basename "$d") $(cat "$d/pid") $(cat "$d/command")"
+done
+```
+
+It lists itself too, a command running as it looks. Reports say `command 7` and the path of its output, and give its
+pid for `kill -- -<pid>`.
 
 ### The watcher
 
@@ -219,7 +237,7 @@ A report is a fact about a command, not a message from the user. It is placed as
 (`tau.command`, durable's input `entry`), with what the model reads as text:
 
 ```
-<command pid="4182" call="toolu_01…" ran="8m" state="running" silent="6m">
+<command id="7" pid="4182" state="running" ran="8m" silent="6m">
 ios/scripts/build.sh
 …the last lines…
 Full output: <path>

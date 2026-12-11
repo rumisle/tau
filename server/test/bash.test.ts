@@ -63,7 +63,7 @@ async function call(client: TauClient, replica: ConversationReplica, content: st
 
 /** The pid a call that returned early says its command has. */
 function pidOf(result: Entry): number {
-	const pid = Number(/pid (\d+)/.exec(textOf(result))?.[1]);
+	const pid = Number(/pid (\d+) \(its process group\)/.exec(textOf(result))?.[1]);
 	assert.ok(pid > 0, textOf(result));
 	return pid;
 }
@@ -107,13 +107,13 @@ describe("bash: commands that outlive their call", () => {
 		const replica = await chat(client);
 		const result = await call(client, replica, "$ echo started; sleep 0.5; echo done; exit 4");
 		assert.match(textOf(result), /started/);
-		assert.match(textOf(result), /Still running after 0\.3s, and left running \(pid \d+/);
+		assert.match(textOf(result), /Still running after 0\.3s, and left running: command 1, pid \d+ \(its process group\)/);
 		await until(replica, () => reports(replica).some((entry) => data(entry).state !== "running"));
 		const end = reports(replica).at(-1)!;
 		assert.equal(data(end).state, "exited");
 		assert.equal(data(end).code, 4);
 		assert.equal(typeof data(end).cpuMs, "number");
-		assert.match(textOf(end), /^<command pid="\d+" state="exited" ran="0\.\ds" code="4">\n\$ echo started; sleep 0\.5; echo done; exit 4\nstarted\ndone\nOutput: /);
+		assert.match(textOf(end), /^<command id="1" pid="\d+" state="exited" ran="0\.\ds" code="4">\n\$ echo started; sleep 0\.5; echo done; exit 4\nstarted\ndone\nOutput: \S+\/1\/output\n/);
 		// It woke the agent: an answer after it.
 		await until(replica, () => replica.ordered().at(-1)?.kind === "pi.assistant" && idle(replica));
 	});
@@ -131,6 +131,21 @@ describe("bash: commands that outlive their call", () => {
 		assert.match(running[0]!.tail, /tick \d/);
 		assert.equal(all.at(-1)!.state, "exited");
 		assert.equal(all.at(-1)!.code, 0);
+	});
+
+	test("each command is numbered in its chat, its directory in $TAU_COMMANDS: what runs is listed with plain shell", async () => {
+		const replica = await chat(client);
+		await call(client, replica, "$ true");
+		const running = await call(client, replica, "$ sleep 30");
+		const pid = pidOf(running);
+		assert.match(textOf(running), /command 2,/);
+		await until(replica, () => idle(replica));
+		const list = await call(client, replica, `$ for d in "$TAU_COMMANDS"/*/; do [ -e "$d/status" ] && continue; kill -0 -"$(cat "$d/pid")" 2>/dev/null || continue; echo "$(basename "$d") $(cat "$d/pid") $(cat "$d/command")"; done`);
+		// It, and the loop itself, command 3, running as it looks.
+		assert.match(textOf(list), new RegExp(`^2 ${pid} sleep 30\n3 \\d+ for d in`));
+		const files = await call(client, replica, '$ ls "$TAU_COMMANDS"/1; cat "$TAU_COMMANDS"/1/status | head -1');
+		assert.match(textOf(files), /^command\noutput\npid\nstatus\n0\n/);
+		process.kill(-pid, "SIGKILL");
 	});
 
 	test("Stop while the call still waits: the command goes with it, and is not reported", async () => {

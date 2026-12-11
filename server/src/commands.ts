@@ -97,16 +97,6 @@ function read(path: string): string | undefined {
 	}
 }
 
-/**
- * A call's name in a file name: its ID, hashed when it would pass a file name's 255 bytes. Gemini's call IDs carry the
- * thought signature, hundreds of characters.
- */
-export function callFileName(callId: string): string {
-	const name = callId.replace(/[^\w-]/g, "_");
-	if (name.length <= 200) return name;
-	return createHash("sha256").update(callId).digest("hex").slice(0, 32);
-}
-
 export class CommandFacts {
 	/** The boot ID the previous server run wrote, if any; undefined in memory or before the first run that kept one. */
 	readonly previousBoot: string | undefined;
