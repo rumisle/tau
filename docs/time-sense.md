@@ -275,11 +275,24 @@ separate question: it changes how often a command ends at one, not what is repor
 
 ### The apps
 
-The command's card is the bash call's: after the call returned it shows the command as running, with its time (the
-call's result carries a `running` diagnostic); each report updates it, its last lines and state, and the last says how
-it ended and how long it ran. Reports have no rows of their own: they are written for the model, and the answer they
-wake says what came of them. The chat is busy only while the agent works: commands running on their own show on their
-cards, not in the title.
+What the user sees has to say what happens when it happens; a first version left them guessing (an agent woken by
+nothing visible, a card ticking on after its command had ended, no τ while the model worked):
+
+- **The card is the command's**, the bash call's. Until the call returns it spins, as any call. Once the call has left
+  it running it has no spinner, which says a call is at work, and its time reads `background 45s`, from the moment the
+  call's result is in.
+- **It changes when the command does.** The watcher writes the command's state at each report and at its end as a
+  display entry (`tau.command-state`, data and no model message), which durable appends at once, even mid-run. The
+  card takes its last lines and, at the end, how it ended and how long it ran, at once; the report for the model waits
+  for the agent's next step.
+- **A report the agent read is a line**, a service pill where it was placed (where it woke the agent when idle): what
+  came first, then the command, `Finished in 1m 00s: sleep 60`, `Still running, 2m 00s: make test`. So an answer
+  always follows something.
+- **The waiting τ** is not held off by a command in the background, as it is by a call at work: whenever the model is
+  asked, it shows.
+- **A report due waits 5 seconds more** while the command runs: a command that ends then is reported once, ended (a
+  `sleep 60` was reported running at a minute, then ended, a second later).
+- The chat is busy only while the agent works: commands running on their own show on their cards, not in the title.
 
 ### As built
 
