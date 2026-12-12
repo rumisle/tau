@@ -156,7 +156,10 @@ final class MemoryController: SettingsListController {
         var items: [ListViewItem] = [SettingsTextItem(theme: theme, text: "", kind: .header)]
         items.append(SettingsRowItem(theme: theme, icon: SettingsIcon.memory, title: "Memory", accessory: .toggle(settings.enabled), position: SettingsRowPosition(isFirst: true, isLast: true), action: nil, toggled: { [weak self] value in
             server.setMemoryEnabled(value)
-            self?.reload()
+            // The switch slides first; then the sections below come or go.
+            Queue.mainQueue().after(0.3) {
+                self?.reload()
+            }
         }))
         items.append(SettingsTextItem(theme: theme, text: settings.enabled
             ? "Chats remember things about you."
