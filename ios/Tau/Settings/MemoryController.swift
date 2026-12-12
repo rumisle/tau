@@ -455,7 +455,7 @@ final class MemoryHistoryController: SettingsListController {
             let title = self.path == nil ? String(change.path.dropFirst()) : memoryTimeText(change.time)
             var subtitle = self.path == nil ? "\(memoryChangeText(change, store: store)), \(memoryTimeText(change.time))" : memoryChangeText(change, store: store)
             if change.redacted {
-                subtitle += " · redacted"
+                subtitle += ", redacted"
             }
             let isLast = index == self.changes.count - 1 && !self.hasMore
             items.append(SettingsRowItem(theme: theme, icon: nil, title: title, subtitle: subtitle, accessory: .disclosure(label: ""), position: SettingsRowPosition(isFirst: index == 0, isLast: isLast), action: { [weak self] in

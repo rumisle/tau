@@ -1176,7 +1176,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             // chat's link (docs/links.md), to send on or to paste into another chat.
             // And memory, on or off, where the server has it (docs/memory.md): chosen in the new chat's card, then fixed.
             let memory = store.chatMemory(id)
-            let second = [dialog.serverName, memory.shown ? (memory.on ? "Memory on" : "Memory off") : nil].compactMap { $0 }.joined(separator: " · ")
+            let second = [dialog.serverName, memory.shown ? (memory.on ? "Memory on" : "Memory off") : nil].compactMap { $0 }.joined(separator: ", ")
             let layout: ContextMenuActionItemTextLayout = second.isEmpty ? .multiline : .secondLineWithValue(second)
             let link = TauLink.chat(self.conversationId, store: store)
             items.append(.action(ContextMenuActionItem(text: dialog.title, textLayout: layout, textFont: .small, icon: { _ in nil }, action: link.map { link in { [weak self] _, f in
