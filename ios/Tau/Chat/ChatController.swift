@@ -319,7 +319,8 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         self.controllerNode.newChatCard = NewChatCardNode.Content(
             server: server.map { ($0.name, URL(string: $0.address)?.host ?? $0.address) },
             model: self.modelName(),
-            modelDetail: "Thinking: \(thinkingTitle(agent.thinkingLevel ?? "off"))"
+            modelDetail: "Thinking: \(thinkingTitle(agent.thinkingLevel ?? "off"))",
+            memory: store.chatMemory(self.conversationId).choosable ? store.chatMemory(self.conversationId).on : nil
         )
     }
 
@@ -417,6 +418,15 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         }
         node.newChatModelTapped = { [weak self] in
             self?.openModelPicker()
+        }
+        node.newChatMemoryToggled = { [weak self] value in
+            guard let self else {
+                return
+            }
+            self.context.store.setChatMemory(self.conversationId, value)
+            if let dialog = self.context.store.dialog(self.conversationId) {
+                self.updateNewChatCard(dialog: dialog)
+            }
         }
         node.presentToast = { [weak self] content in
             self?.presentToast(content)
@@ -1164,7 +1174,10 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         if let dialog = store.dialog(id) {
             // Small, as Telegram's information rows, with the server's name when there are several. A tap copies the
             // chat's link (docs/links.md), to send on or to paste into another chat.
-            let layout: ContextMenuActionItemTextLayout = dialog.serverName.map { .secondLineWithValue($0) } ?? .multiline
+            // And memory, on or off, where the server has it (docs/memory.md): chosen in the new chat's card, then fixed.
+            let memory = store.chatMemory(id)
+            let second = [dialog.serverName, memory.shown ? (memory.on ? "Memory on" : "Memory off") : nil].compactMap { $0 }.joined(separator: ", ")
+            let layout: ContextMenuActionItemTextLayout = second.isEmpty ? .multiline : .secondLineWithValue(second)
             let link = TauLink.chat(self.conversationId, store: store)
             items.append(.action(ContextMenuActionItem(text: dialog.title, textLayout: layout, textFont: .small, icon: { _ in nil }, action: link.map { link in { [weak self] _, f in
                 f(.default)
@@ -1248,6 +1261,13 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         let source = ChatTitleContextReferenceSource(view: sourceView, contentArea: self.controllerNode.view.convert(self.controllerNode.frameForVisibleArea(), to: nil))
         let controller = makeContextController(presentationData: self.theme.presentationData, source: .reference(source), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
         self.presentInGlobalOverlay(controller)
+    }
+
+    /// The bar's ⋯ menu, opened by a launch argument (`-chatMenu YES`) for screenshots.
+    func openChatMenuForTesting() {
+        if let buttons = self.headerButtons {
+            self.openChatMenu(sourceView: buttons.moreNode.view, gesture: nil)
+        }
     }
 
     /// The Subagents submenu: each with its avatar and how long it has worked, as it goes, in the accent color while it

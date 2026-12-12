@@ -37,6 +37,8 @@ struct DialogModel: Equatable {
     var workingSubagents: [String] = []
     /// A channel (docs/channels.md), by name: it runs no model; what is sent there goes to its members.
     var channel: String?
+    /// Memory is on in it (docs/memory.md), fixed when it was created.
+    var memory: Bool = false
     /// A channel's members, by conversation, in the order they joined.
     var members: [Int] = []
 
@@ -269,6 +271,8 @@ enum ToolDetail: Equatable {
     /// history_search or history_read (docs/history.md): the call as its first line says it, what it is about
     /// (`code`: monospace, or words when `plain`) and the other arguments in words; the result is the call's output, JSON.
     case history(code: String, plain: Bool, words: String)
+    /// The memory tool (docs/memory.md): its command, the file, and what it adds and takes away.
+    case memory(command: String, path: String, removed: String, added: String)
 }
 
 /// A file of a message, the user's or what the agent sent (docs/files.md): on the server once it has its ID, fetched

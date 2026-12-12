@@ -46,6 +46,8 @@ export type Dialog = {
 	archived?: true;
 	hidden?: true;
 	pinned?: number;
+	/** Memory is on in this chat (docs/memory.md), fixed when it was created. */
+	memory?: true;
 	cache?: JsonObject;
 };
 

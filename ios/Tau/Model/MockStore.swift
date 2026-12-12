@@ -228,6 +228,103 @@ final class MockStore: TauStore, TauServer {
         self.timeZone = zone
     }
 
+    // MARK: - Memory (docs/memory.md): a few canned files, changed in place.
+
+    private(set) var memory = MemorySettings(enabled: true, dreamModel: nil, dreamScope: "memory")
+    private var memoryFiles: [String: (content: String, seq: Int, time: Date)] = [
+        "/profile.md": ("Ada, a software engineer in Lisbon.\nWorks on tau: its server in TypeScript, its iOS app in Swift.", 3, Date().addingTimeInterval(-86_400)),
+        "/preferences.md": ("- Short answers; tables for comparisons.\n- Portuguese for conversation, English for code and commits.", 5, Date().addingTimeInterval(-7_200)),
+        "/topics/diet.md": ("---\ndescription: Diet and food constraints; read before suggesting food or restaurants\n---\n- 2026-12: vegetarian", 8, Date().addingTimeInterval(-3_600)),
+        "/projects/tau.md": ("---\ndescription: tau's design decisions; read when working on tau\n---\n- Memory: files with versions, dreaming at 5:12.", 9, Date().addingTimeInterval(-600)),
+    ]
+    private var memorySeq = 9
+    private var chatMemories: [Int: Bool] = [:]
+
+    func setMemoryEnabled(_ enabled: Bool) {
+        self.memory.enabled = enabled
+    }
+
+    func setMemoryDreamModel(_ model: ModelInfo?) {
+        self.memory.dreamModel = model.map { "\($0.provider)/\($0.id)" }
+    }
+
+    func setMemoryDreamScope(_ scope: String) {
+        self.memory.dreamScope = scope
+    }
+
+    func memoryOverview() -> Signal<MemoryOverview, RequestError> {
+        let files = self.memoryFiles.sorted { $0.key < $1.key }.compactMap { path, file in
+            MemoryFile(json: ["path": path, "seq": file.seq, "bytes": file.content.utf8.count, "time": file.time.timeIntervalSince1970 * 1000.0, "description": descriptionOf(file.content) as Any])
+        }
+        return .single(MemoryOverview(files: files, dream: MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5), ended: Date().addingTimeInterval(-3_600 * 5 + 95), ok: true)))
+    }
+
+    func memoryFile(_ path: String) -> Signal<MemoryFileDetail, RequestError> {
+        guard let file = self.memoryFiles[path] else {
+            return .fail(RequestError(code: "not_found", message: "No memory file \(path)"))
+        }
+        let versions = [
+            MemoryChange(json: ["seq": file.seq, "path": path, "time": file.time.timeIntervalSince1970 * 1000.0, "conversationId": 1, "entryId": 3], globalId: { $0 })!,
+            MemoryChange(json: ["seq": file.seq - 1, "path": path, "time": file.time.timeIntervalSince1970 * 1000.0 - 86_400_000.0], globalId: { $0 })!,
+        ]
+        return .single(MemoryFileDetail(path: path, content: file.content, seq: file.seq, versions: versions))
+    }
+
+    func memoryVersion(_ seq: Int, path: String) -> Signal<String?, RequestError> {
+        return .single(self.memoryFiles[path]?.content)
+    }
+
+    func memoryChanges(before: Int?) -> Signal<[MemoryChange], RequestError> {
+        guard before == nil else {
+            return .single([])
+        }
+        return .single(self.memoryFiles.sorted { $0.value.seq > $1.value.seq }.compactMap { path, file in
+            MemoryChange(json: ["seq": file.seq, "path": path, "time": file.time.timeIntervalSince1970 * 1000.0, "conversationId": 1], globalId: { $0 })
+        })
+    }
+
+    func writeMemory(path: String, content: String, seq: Int?) -> Signal<Int, RequestError> {
+        if let current = self.memoryFiles[path], current.seq != seq {
+            return .fail(RequestError(code: "busy", message: "\(path) is at version \(current.seq) now"))
+        }
+        self.memorySeq += 1
+        self.memoryFiles[path] = (content, self.memorySeq, Date())
+        return .single(self.memorySeq)
+    }
+
+    func deleteMemory(path: String, seq: Int) -> Signal<Int, RequestError> {
+        self.memoryFiles[path] = nil
+        self.memorySeq += 1
+        return .single(self.memorySeq)
+    }
+
+    func redactMemory(seq: Int) -> Signal<Void, RequestError> {
+        return .single(())
+    }
+
+    func dreamNow() -> Signal<Int, RequestError> {
+        return .single(1)
+    }
+
+    func memoryDreams() -> Signal<[MemoryDream], RequestError> {
+        let day = 86_400.0
+        return .single([
+            MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5), ended: Date().addingTimeInterval(-3_600 * 5 + 95), ok: true, files: 3),
+            MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5 - day), ended: Date().addingTimeInterval(-3_600 * 5 - day + 4), ok: true, files: 0),
+            MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5 - day * 2), ended: Date().addingTimeInterval(-3_600 * 5 - day * 2 + 30), ok: false, files: 0),
+        ])
+    }
+
+    func chatMemory(_ id: Int) -> ChatMemory {
+        let isDraft = self.drafts.contains(id)
+        let on = self.chatMemories[id] ?? self.memory.enabled
+        return ChatMemory(on: on, choosable: isDraft && self.memory.enabled, shown: self.memory.enabled || on)
+    }
+
+    func setChatMemory(_ id: Int, _ on: Bool) {
+        self.chatMemories[id] = on
+    }
+
     var servers: [TauServer] {
         return [self]
     }
@@ -879,4 +976,15 @@ SQLite is the default for `tau-server`: it keeps memory flat however long a conv
         "Usually the build toolchain and caches end up in the final image. Use a multi-stage build and copy only the output into a slim base image.",
         "One target per module under Sources/, each with its own folder, and dependencies declared between targets in Package.swift. Keep the public surface of each small.",
     ]
+}
+
+/// The front matter's `description`, as the server reads it (server/src/memory/store.ts), for canned files.
+private func descriptionOf(_ content: String) -> String? {
+    guard content.hasPrefix("---\n"), let end = content.range(of: "\n---", range: content.index(content.startIndex, offsetBy: 4) ..< content.endIndex) else {
+        return nil
+    }
+    for line in content[content.index(content.startIndex, offsetBy: 4) ..< end.lowerBound].split(separator: "\n") where line.hasPrefix("description:") {
+        return line.dropFirst("description:".count).trimmingCharacters(in: .whitespaces)
+    }
+    return nil
 }

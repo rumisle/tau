@@ -105,6 +105,8 @@ struct PendingCreate: Codable, Equatable {
     var provider: String?
     var modelId: String?
     var thinkingLevel: String?
+    /// Memory chosen in the draft (docs/memory.md); nil for the server's default.
+    var memory: Bool?
     /// A fork of this conversation at this entry, as an edit makes, instead of a new conversation.
     var forkOf: Int?
     var forkAt: Int?
@@ -397,11 +399,11 @@ final class Outbox {
     }
 
     /// A draft conversation to create; its messages wait for it.
-    func enqueueCreate(requestId: String, title: String, agent: AgentSettings?, forkOf: Int? = nil, forkAt: Int? = nil) {
+    func enqueueCreate(requestId: String, title: String, agent: AgentSettings?, memory: Bool? = nil, forkOf: Int? = nil, forkAt: Int? = nil) {
         guard self.create(requestId) == nil else {
             return
         }
-        self.creates.append(PendingCreate(requestId: requestId, title: title, provider: agent?.provider, modelId: agent?.modelId, thinkingLevel: agent?.thinkingLevel, forkOf: forkOf, forkAt: forkAt))
+        self.creates.append(PendingCreate(requestId: requestId, title: title, provider: agent?.provider, modelId: agent?.modelId, thinkingLevel: agent?.thinkingLevel, memory: memory, forkOf: forkOf, forkAt: forkAt))
         self.save()
         self.pump()
     }
@@ -1118,6 +1120,9 @@ final class Outbox {
         }
         if !agent.isEmpty {
             params["agent"] = agent
+        }
+        if let memory = create.memory {
+            params["memory"] = memory
         }
         self.inFlight.insert(key)
         self.sendingCreate = create.requestId

@@ -24,6 +24,7 @@ import type { Dialog, EntrySummary } from "./protocol.ts";
 import { onCommit } from "./commits.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
 import { COMMAND_STATE_KIND, reportPreview } from "./reports.ts";
+import { selectsMemory } from "./memory/extension.ts";
 
 const PREVIEW_CHARS = 200;
 /** Unread counts stop here; a badge shows 99 at most. */
@@ -51,7 +52,7 @@ export type SubmissionListener = (record: SubmissionRecord) => void;
 type DialogState = {
 	conversation: ConversationRecord;
 	meta: MetaState | undefined;
-	agent: { model?: { provider: string; modelId: string } } | undefined;
+	agent: { model?: { provider: string; modelId: string }; memory?: true } | undefined;
 	cache: CacheState | undefined;
 	busy: boolean;
 	last: EntrySummary | undefined;
@@ -275,7 +276,7 @@ export class Dialogs {
 		const state: DialogState = {
 			conversation,
 			meta,
-			agent: agent === undefined ? undefined : { ...(agent.model === undefined ? {} : { model: agent.model }) },
+			agent: agent === undefined ? undefined : { ...(agent.model === undefined ? {} : { model: agent.model }), ...(selectsMemory(agent) ? { memory: true as const } : {}) },
 			cache,
 			busy: live?.run !== undefined,
 			last: undefined,
@@ -323,6 +324,7 @@ export class Dialogs {
 			...(meta?.createdAt === undefined ? {} : { createdAt: meta.createdAt }),
 			...(meta?.channel === undefined ? {} : { channel: meta.channel, members: meta.members ?? [] }),
 			...(state.last === undefined ? {} : { last: state.last }),
+			...(agent?.memory === true ? { memory: true as const } : {}),
 			agent: {
 				...(agent?.model === undefined ? {} : { model: agent.model }),
 			},

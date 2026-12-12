@@ -4,13 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ModelThinkingLevel, MutableModels } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, type ModelThinkingLevel, type MutableModels } from "@earendil-works/pi-ai";
 import { Accounts, AccountsService } from "./accounts.ts";
 import { DEV_ACCOUNT_PROVIDER, devAccountIdentity, devAccountKeyUsage, devAccountProvider, devAccountUsage } from "./dev-accounts.ts";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { builtinProviders, getBuiltinModelDataGeneratedAt } from "@earendil-works/pi-ai/providers/all";
 import { CatalogStore, catalogProvider, ModelCatalogs, type ModelCatalogOptions } from "./model-catalog.ts";
 import {
+	AgentDoc,
 	createRegistry,
 	defineDoc,
 	defineExtension,
@@ -47,6 +48,9 @@ import { CommandScopes } from "./scopes.ts";
 import { FileStore } from "./files.ts";
 import { sendFileExtension } from "./send-file.ts";
 import { Channels } from "./channels.ts";
+import { MemoryStore } from "./memory/store.ts";
+import { MEMORY_EXTENSION, memoryExtension, selectsMemory } from "./memory/extension.ts";
+import { Dreamer, type DreamScope } from "./memory/dream.ts";
 
 /** Per-conversation metadata the chat list shows. */
 export type MetaState = {
@@ -121,6 +125,11 @@ export const SettingsDoc = defineDoc<{
 	subagentDepth?: number;
 	/** The time zone the model reads times in (src/time.ts), an IANA name; the machine's until a client names one. */
 	timeZone?: string;
+	/**
+	 * Memory (docs/memory.md): off until a client turns it on; dreams on the default model until a client names one, over
+	 * the chats with memory on until a client widens them to every chat.
+	 */
+	memory?: { enabled?: boolean; enabledAt?: number; dreamModel?: ModelRef; dreamScope?: DreamScope };
 }>({
 	kind: "tau.settings",
 	version: 1,
@@ -217,6 +226,18 @@ export type Host = {
 	readonly images: ImageProcessor;
 	/** history_read and history_search (src/history.ts); search once a server gives it the index. */
 	readonly history: History;
+	/** Memory (docs/memory.md): the store, the dreams, and the server's switch. */
+	readonly memory: {
+		readonly store: MemoryStore;
+		readonly dreamer: Dreamer;
+		readonly enabled: boolean;
+		/** The model dreams run on when Settings name one. */
+		readonly dreamModel: ModelRef | undefined;
+		/** Which chats dreams read. */
+		readonly dreamScope: DreamScope;
+	};
+	/** Turns memory on or off, names the dream model (null: the default model's again), widens or narrows what dreams read. */
+	setMemory(change: { enabled?: boolean; dreamModel?: ModelRef | null; dreamScope?: DreamScope }): Promise<void>;
 	close(): Promise<void>;
 };
 
@@ -308,10 +329,10 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	registry.install(sendFileExtension(files));
 	registry.install(Channels);
 	// history_read and history_search (docs/history.md), over the Harness once it is open.
-	let opened: { harness: Harness; serverId: string } | undefined;
+	let opened: { harness: Harness; serverId: string; dreamer: Dreamer } | undefined;
 	const history = new History(() => {
 		if (opened === undefined) throw new Error("The server is still starting");
-		return { harness: opened.harness, storage, serverId: opened.serverId };
+		return { harness: opened.harness, storage, serverId: opened.serverId, outOfScope: (caller, readContext) => opened!.dreamer.outOfScope(caller, readContext) };
 	});
 	registry.install(historyExtension(history));
 	registry.install(contextFilesExtension(options.contextFilesAgentDir));
@@ -320,17 +341,28 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	// the server has logins or keys for.
 	const sandbox = new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 });
 	registry.install(createCodemodeExtension({ sandbox }));
-	registry.install(
-		defineExtension({
-			name: "tau",
-			sections: [
-				section("preamble", () => PREAMBLE, { tag: false }),
-				section("cwd", (input) => input.env?.cwd),
-				skillsSection(options.skillsHome),
-			],
-			hooks: [cache.hook, compaction.hook, timeHook(() => timeZone ?? systemTimeZone())],
-		}),
-	);
+	const tauExtension = defineExtension({
+		name: "tau",
+		sections: [
+			section("preamble", () => PREAMBLE, { tag: false }),
+			section("cwd", (input) => input.env?.cwd),
+			skillsSection(options.skillsHome),
+		],
+		hooks: [cache.hook, compaction.hook, timeHook(() => timeZone ?? systemTimeZone())],
+	});
+	registry.install(tauExtension);
+	// Memory (docs/memory.md): selected only by chats created with it, so not in the default selection below.
+	const memoryStore = new MemoryStore(options.database === undefined ? undefined : `${options.database.replace(/\.db$/, "")}.memory.db`);
+	let memoryEnabled = false;
+	let dreamModel: ModelRef | undefined;
+	let dreamScope: DreamScope = "memory";
+	const memory = memoryExtension({
+		store: memoryStore,
+		enabled: () => memoryEnabled,
+		storage: () => storage,
+	});
+	registry.install(memory);
+	const historyTools = registry.snapshot().extension("history")!;
 
 	// A dev server's (the app's tests): a provider to sign in to without a browser, with usage.
 	const devAccounts = options.devTokensPerSecond !== undefined;
@@ -363,10 +395,12 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 
 	// The dev model's chats are short: a manual compaction there keeps little verbatim, so it has something to summarize.
 	const ownOverrides = { [`${DEV_MODEL.provider}/${DEV_MODEL.modelId}`]: { keepRecentTokens: 200 } };
+	// Every extension but memory, which a chat selects when it is created with it.
+	const defaultExtensions = registry.snapshot().installed().filter((extension) => extension.name !== MEMORY_EXTENSION);
 	// Read by the harness at each use; the per-model thresholds are worked out again only when the setting changes.
 	let settings: HarnessSettings = {};
 	const updateSettings = () => {
-		settings = { toolExecution: "parallel", retry, compaction: { modelOverrides: compactionOverrides(models, compactionThreshold, ownOverrides) } };
+		settings = { extensions: defaultExtensions, toolExecution: "parallel", retry, compaction: { modelOverrides: compactionOverrides(models, compactionThreshold, ownOverrides) } };
 	};
 	updateSettings();
 	const harness = await Harness.open(
@@ -406,7 +440,32 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		compactionThreshold = savedSettings.compaction;
 		updateSettings();
 	}
-	opened = { harness, serverId };
+	memoryEnabled = savedSettings?.memory?.enabled === true;
+	dreamModel = savedSettings?.memory?.dreamModel;
+	dreamScope = savedSettings?.memory?.dreamScope ?? "memory";
+	let memoryEnabledAt = savedSettings?.memory?.enabledAt;
+	const dreamer = new Dreamer({
+		store: memoryStore,
+		harness: () => harness,
+		storage: () => storage,
+		enabled: () => memoryEnabled,
+		enabledSince: () => memoryEnabledAt,
+		scope: () => dreamScope,
+		hasMemory: async (record, readContext) => selectsMemory(await harness.snapshot(AgentDoc, record.id, readContext)),
+		timeZone: () => timeZone ?? systemTimeZone(),
+		model: () => {
+			const model = dreamModel ?? defaultModel;
+			const found = models.getModel(model.provider, model.modelId);
+			return { model, thinkingLevel: found === undefined ? defaultThinkingLevel : clampThinkingLevel(found, defaultThinkingLevel) };
+		},
+		extensions: () => [tauExtension, historyTools, memory],
+		init: async (tx, id) => {
+			const meta = await tx.doc(MetaDoc, id);
+			meta.title = `Dream ${new Date().toISOString().slice(0, 10)}`;
+			meta.hidden = true;
+		},
+	});
+	opened = { harness, serverId, dreamer };
 	accounts.start();
 	if (options.modelCatalog !== false) modelCatalogs.start();
 	// Continue runs the last process left unfinished.
@@ -416,6 +475,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	// Subagents' failed runs, told to their leaders; those a stop of the server came between at once.
 	const subagentFailures = new SubagentFailures(harness);
 	void subagentFailures.sweep().catch((error) => console.error("[tau] subagent failures not checked:", error));
+	dreamer.start();
 
 	return {
 		harness,
@@ -497,7 +557,41 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		files,
 		images,
 		history,
+		memory: {
+			store: memoryStore,
+			dreamer,
+			get enabled() {
+				return memoryEnabled;
+			},
+			get dreamModel() {
+				return dreamModel;
+			},
+			get dreamScope() {
+				return dreamScope;
+			},
+		},
+		async setMemory(change) {
+			const turnedOn = change.enabled === true && !memoryEnabled;
+			if (change.dreamScope !== undefined && change.dreamScope !== "memory" && change.dreamScope !== "all") throw new Error(`Unknown dream scope ${change.dreamScope}`);
+			await harness.commit(async (tx) => {
+				const settings = await tx.doc(SettingsDoc);
+				const next = { ...settings.memory };
+				if (change.enabled !== undefined) next.enabled = change.enabled;
+				if (turnedOn) next.enabledAt = Date.now();
+				if (change.dreamModel === null) delete next.dreamModel;
+				else if (change.dreamModel !== undefined) next.dreamModel = change.dreamModel;
+				if (change.dreamScope !== undefined) next.dreamScope = change.dreamScope;
+				settings.memory = next;
+			}, context);
+			if (change.enabled !== undefined) memoryEnabled = change.enabled;
+			if (turnedOn) memoryEnabledAt = (await harness.snapshot(SettingsDoc, context))?.memory?.enabledAt;
+			if (change.dreamModel === null) dreamModel = undefined;
+			else if (change.dreamModel !== undefined) dreamModel = change.dreamModel;
+			if (change.dreamScope !== undefined) dreamScope = change.dreamScope;
+			if (turnedOn) dreamer.plan();
+		},
 		close: async () => {
+			dreamer.close();
 			stopCatalogFollowing();
 			await modelCatalogs.close();
 			accounts.close();
@@ -510,6 +604,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			scopes?.close();
 			commandFacts.close();
 			commands.close();
+			memoryStore.close();
 			if (options.database === undefined) rmSync(commandsDir, { recursive: true, force: true });
 		},
 	};

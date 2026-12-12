@@ -12,9 +12,11 @@ final class NewChatCardNode: ASDisplayNode {
         var server: (name: String, address: String)?
         var model: String
         var modelDetail: String
+        /// Memory for this chat (docs/memory.md), chosen here before the first message; nil while the server's is off.
+        var memory: Bool?
 
         static func == (lhs: Content, rhs: Content) -> Bool {
-            return lhs.server?.name == rhs.server?.name && lhs.server?.address == rhs.server?.address && lhs.model == rhs.model && lhs.modelDetail == rhs.modelDetail
+            return lhs.server?.name == rhs.server?.name && lhs.server?.address == rhs.server?.address && lhs.model == rhs.model && lhs.modelDetail == rhs.modelDetail && lhs.memory == rhs.memory
         }
     }
 
@@ -31,10 +33,13 @@ final class NewChatCardNode: ASDisplayNode {
     private let titleNode = ImmediateTextNode()
     private let footerNode = ImmediateTextNode()
     private let separatorNode = ASDisplayNode()
-    private let rows = [Row(), Row()]
+    private let rows = [Row(), Row(), Row()]
+    private let memorySwitch = SwitchNode()
+    private let memorySeparatorNode = ASDisplayNode()
     /// The server row, with the row's view to anchor a menu.
     var serverTapped: ((UIView) -> Void)?
     var modelTapped: (() -> Void)?
+    var memoryToggled: ((Bool) -> Void)?
     private var content: Content?
     private var theme: TauTheme?
 
@@ -43,6 +48,7 @@ final class NewChatCardNode: ASDisplayNode {
         self.addSubnode(self.backgroundNode)
         self.addSubnode(self.titleNode)
         self.addSubnode(self.separatorNode)
+        self.addSubnode(self.memorySeparatorNode)
         self.addSubnode(self.footerNode)
         self.titleNode.textAlignment = .center
         self.footerNode.textAlignment = .center
@@ -71,9 +77,9 @@ final class NewChatCardNode: ASDisplayNode {
                     row.button.layer.animateAlpha(from: 0.55, to: 1.0, duration: 0.2)
                 }
             }
-            row.button.addTarget(self, action: index == 0 ? #selector(self.serverPressed) : #selector(self.modelPressed), forControlEvents: .touchUpInside)
+            row.button.addTarget(self, action: [#selector(self.serverPressed), #selector(self.modelPressed), #selector(self.memoryPressed)][index], forControlEvents: .touchUpInside)
             row.button.isAccessibilityElement = true
-            row.button.accessibilityIdentifier = index == 0 ? "newChatServer" : "newChatModel"
+            row.button.accessibilityIdentifier = ["newChatServer", "newChatModel", "newChatMemory"][index]
             row.button.accessibilityTraits = .button
         }
     }
@@ -86,19 +92,34 @@ final class NewChatCardNode: ASDisplayNode {
         self.modelTapped?()
     }
 
+    /// The row, as its switch: a tap anywhere on it flips memory.
+    @objc private func memoryPressed() {
+        guard let on = self.content?.memory else {
+            return
+        }
+        (self.memorySwitch.view as? UISwitch)?.setOn(!on, animated: true)
+        self.memoryToggled?(!on)
+    }
+
     /// Lays the card out for `content` and returns its size.
     func update(content: Content, theme: TauTheme, width: CGFloat) -> CGSize {
         let presentationTheme = theme.presentationTheme
-        let serviceColor = presentationTheme.chat.serviceMessage.components.withDefaultWallpaper
-        let textColor = serviceColor.primaryText
+        // A list card's colors, not the service message's: light text on a translucent gray fill was hard to read.
+        let textColor = theme.list.itemPrimaryTextColor
         if self.theme !== theme {
             self.theme = theme
-            self.backgroundNode.updateColor(color: selectDateFillStaticColor(theme: presentationTheme, wallpaper: theme.wallpaper), enableBlur: dateFillNeedsBlur(theme: presentationTheme, wallpaper: theme.wallpaper), transition: .immediate)
-            self.separatorNode.backgroundColor = textColor.withAlphaComponent(0.2)
-            let arrow = generateTintedImage(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.0, weight: .semibold)), color: textColor.withAlphaComponent(0.6))
+            self.backgroundNode.updateColor(color: theme.list.itemBlocksBackgroundColor, enableBlur: false, transition: .immediate)
+            self.separatorNode.backgroundColor = theme.list.itemBlocksSeparatorColor
+            self.memorySeparatorNode.backgroundColor = theme.list.itemBlocksSeparatorColor
+            let switchColors = presentationTheme.list.itemSwitchColors
+            self.memorySwitch.frameColor = switchColors.frameColor
+            self.memorySwitch.contentColor = switchColors.contentColor
+            self.memorySwitch.handleColor = switchColors.handleColor
+            let arrow = generateTintedImage(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.0, weight: .semibold)), color: theme.list.itemSecondaryTextColor)
             for (index, row) in self.rows.enumerated() {
                 row.arrow.image = arrow
-                row.icon.image = generateTintedImage(image: UIImage(bundleImageName: index == 0 ? "Chat/Context Menu/Message" : "Chat/Context Menu/Settings"), color: textColor)
+                let image = index == 2 ? UIImage(systemName: "brain", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .regular)) : UIImage(bundleImageName: index == 0 ? "Chat/Context Menu/Message" : "Chat/Context Menu/Settings")
+                row.icon.image = generateTintedImage(image: image, color: textColor)
             }
         }
         self.content = content
@@ -108,11 +129,11 @@ final class NewChatCardNode: ASDisplayNode {
         let innerWidth = maxWidth - insets.left - insets.right
 
         self.titleNode.attributedText = NSAttributedString(string: "New Chat", font: Font.semibold(15.0), textColor: textColor)
-        self.footerNode.attributedText = NSAttributedString(string: "Send a message to start.", font: Font.regular(13.0), textColor: textColor.withAlphaComponent(0.7))
+        self.footerNode.attributedText = NSAttributedString(string: "Send a message to start.", font: Font.regular(13.0), textColor: theme.list.itemSecondaryTextColor)
         let titleSize = self.titleNode.updateLayout(CGSize(width: innerWidth, height: 40.0))
         let footerSize = self.footerNode.updateLayout(CGSize(width: innerWidth, height: 40.0))
 
-        let values: [(String, String, String)?] = [content.server.map { ("Server", $0.name, $0.address) }, ("Model", content.model, content.modelDetail)]
+        let values: [(String, String, String)?] = [content.server.map { ("Server", $0.name, $0.address) }, ("Model", content.model, content.modelDetail), content.memory.map { ("Memory", $0 ? "On" : "Off", "") }]
         var y = insets.top + titleSize.height + 12.0
         var rowFrames: [CGRect] = []
         for (index, row) in self.rows.enumerated() {
@@ -120,9 +141,9 @@ final class NewChatCardNode: ASDisplayNode {
             guard let (caption, value, detail) = values[index] else {
                 continue
             }
-            row.caption.attributedText = NSAttributedString(string: caption.uppercased(), font: Font.medium(11.0), textColor: textColor.withAlphaComponent(0.6))
+            row.caption.attributedText = NSAttributedString(string: caption.uppercased(), font: Font.medium(11.0), textColor: theme.list.itemSecondaryTextColor)
             row.value.attributedText = NSAttributedString(string: value, font: Font.semibold(15.0), textColor: textColor)
-            row.detail.attributedText = NSAttributedString(string: detail, font: Font.regular(13.0), textColor: textColor.withAlphaComponent(0.7))
+            row.detail.attributedText = NSAttributedString(string: detail, font: Font.regular(13.0), textColor: theme.list.itemSecondaryTextColor)
             let iconInset: CGFloat = 34.0
             let textWidth = innerWidth - 18.0 - iconInset
             let captionSize = row.caption.updateLayout(CGSize(width: textWidth, height: 20.0))
@@ -142,17 +163,40 @@ final class NewChatCardNode: ASDisplayNode {
             textY += valueSize.height + 1.0
             row.detail.frame = CGRect(origin: CGPoint(x: textX, y: textY), size: detailSize)
             row.detail.isHidden = detail.isEmpty
+            row.arrow.isHidden = index == 2
+            if index == 2 {
+                if self.memorySwitch.supernode == nil {
+                    self.memorySwitch.isUserInteractionEnabled = true
+                    self.memorySwitch.valueUpdated = { [weak self] value in
+                        self?.memoryToggled?(value)
+                    }
+                    row.button.addSubnode(self.memorySwitch)
+                }
+                if let switchView = self.memorySwitch.view as? UISwitch {
+                    if self.memorySwitch.bounds.width.isZero {
+                        switchView.sizeToFit()
+                    }
+                    let switchSize = switchView.bounds.size
+                    self.memorySwitch.frame = CGRect(x: rowFrame.width - 8.0 - switchSize.width, y: floor((rowHeight - switchSize.height) / 2.0), width: switchSize.width, height: switchSize.height)
+                    if switchView.isOn != (content.memory ?? false) {
+                        switchView.setOn(content.memory ?? false, animated: true)
+                    }
+                }
+            }
             if let image = row.arrow.image {
                 row.arrow.frame = CGRect(x: rowFrame.width - 8.0 - image.size.width, y: floor((rowHeight - image.size.height) / 2.0), width: image.size.width, height: image.size.height)
             }
             rowFrames.append(rowFrame)
             y += rowHeight
-            if index == 0 {
+            if index < 2 {
                 y += 1.0
             }
         }
+        // A line between each pair of rows shown.
         self.separatorNode.isHidden = rowFrames.count < 2
         self.separatorNode.frame = CGRect(x: insets.left + 34.0, y: rowFrames.first?.maxY ?? 0.0, width: innerWidth - 34.0, height: UIScreenPixel)
+        self.memorySeparatorNode.isHidden = rowFrames.count < 3
+        self.memorySeparatorNode.frame = CGRect(x: insets.left + 34.0, y: rowFrames.count > 1 ? rowFrames[1].maxY : 0.0, width: innerWidth - 34.0, height: UIScreenPixel)
         y += 10.0
         let size = CGSize(width: maxWidth, height: y + footerSize.height + insets.bottom)
         self.titleNode.frame = CGRect(origin: CGPoint(x: floor((size.width - titleSize.width) / 2.0), y: insets.top), size: titleSize)

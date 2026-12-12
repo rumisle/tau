@@ -252,6 +252,8 @@ export class Notifier {
 		const record = await storage.conversation(id, context);
 		if (record === undefined || record.owner !== undefined) return;
 		const meta = await harness.snapshot(MetaDoc, id, context);
+		// A hidden chat (a memory review, docs/memory.md) tells no one.
+		if (meta?.hidden === true) return;
 		const title = meta?.title ?? "tau";
 		const failed = message.stopReason === "error" || message.stopReason === "aborted";
 		const text = failed ? `Failed: ${message.errorMessage ?? "the model stopped"}` : textOf(message);

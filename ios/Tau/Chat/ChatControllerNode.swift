@@ -345,6 +345,7 @@ final class ChatControllerNode: ASDisplayNode {
     private var newChatCardNode: NewChatCardNode?
     var newChatServerTapped: ((UIView) -> Void)?
     var newChatModelTapped: (() -> Void)?
+    var newChatMemoryToggled: ((Bool) -> Void)?
 
     private func layoutNewChatCard(size: CGSize, top: CGFloat, bottom: CGFloat, transition: ContainedViewLayoutTransition) {
         let isEmpty = (self.state?.messages.isEmpty ?? true) && self.state?.streaming == nil
@@ -370,6 +371,9 @@ final class ChatControllerNode: ASDisplayNode {
             }
             node.modelTapped = { [weak self] in
                 self?.newChatModelTapped?()
+            }
+            node.memoryToggled = { [weak self] value in
+                self?.newChatMemoryToggled?(value)
             }
             self.newChatCardNode = node
             self.insertSubnode(node, aboveSubnode: self.historyNode)

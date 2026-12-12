@@ -3691,6 +3691,63 @@ func toolCardContent(name: String, tool: ToolCallInfo?, fallbackText: String, is
             body.append(NSAttributedString(string: "\n" + output, font: codeFont, textColor: removed))
         }
         return ("Edit", shortPath(path, isExpanded: isExpanded) + "  +\(addedCount) −\(removedCount)", body)
+    case let .memory(command, path, removed, added):
+        // What it did to which file: a change as a diff, a new file as its text, a read or a refusal as what came back.
+        let verb: String
+        switch command {
+        case "view":
+            verb = "Read"
+        case "create":
+            verb = "Write"
+        case "str_replace", "insert":
+            verb = "Change"
+        case "delete":
+            verb = "Delete"
+        case "rename":
+            verb = "Rename"
+        default:
+            verb = command
+        }
+        let refused = output.hasPrefix("Refused:") || tool?.status == .failed
+        let addedColor = isDark ? diffAddedDark : diffAddedLight
+        let removedColor = isDark ? diffRemovedDark : diffRemovedLight
+        if refused {
+            body.append(NSAttributedString(string: clippedLines(output, count: isExpanded ? limit : 3, fromStart: true, cuts: isExpanded ? cuts : nil), font: codeFont, textColor: removedColor))
+        } else if !removed.isEmpty || !added.isEmpty {
+            // Memory is Markdown, whose lines start with "-" themselves: what goes is struck through, what comes is green.
+            var lines: [(String, UIColor, Bool)] = []
+            if command != "create" {
+                lines += removed.isEmpty ? [] : removed.components(separatedBy: "\n").map { ($0, removedColor, true) }
+                lines += added.components(separatedBy: "\n").map { ($0, addedColor, false) }
+            } else {
+                lines += memoryFrontMatter(added).body.components(separatedBy: "\n").map { ($0, textColor, false) }
+            }
+            let shown = lines.prefix(isExpanded ? limit : 6)
+            for (index, line) in shown.enumerated() {
+                var attributes: [NSAttributedString.Key: Any] = [.font: codeFont, .foregroundColor: line.1]
+                if line.2 {
+                    attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                }
+                body.append(NSAttributedString(string: (index > 0 ? "\n" : "") + line.0, attributes: attributes))
+            }
+            if shown.count < lines.count {
+                body.append(NSAttributedString(string: "\n…", font: codeFont, textColor: textColor))
+                if isExpanded {
+                    cuts?.clipped = true
+                }
+            }
+        } else if command == "view", !output.isEmpty {
+            // Without the line numbers the model reads.
+            let text = output.components(separatedBy: "\n").dropFirst().map { line -> String in
+                guard let tab = line.firstIndex(of: "\t") else {
+                    return line
+                }
+                return String(line[line.index(after: tab)...])
+            }.joined(separator: "\n")
+            let shownText = memoryFrontMatter(text).body
+            body.append(NSAttributedString(string: clippedLines(shownText, count: isExpanded ? limit : 4, fromStart: true, cuts: isExpanded ? cuts : nil), font: codeFont, textColor: textColor))
+        }
+        return ("Memory", verb + "  " + path, body)
     case .code, .history:
         // Made above.
         return (name, "", body)

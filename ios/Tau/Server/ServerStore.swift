@@ -54,6 +54,8 @@ final class ServerStore: ConversationStore, TauServer {
         var title: String?
         /// Named by the user: the create asks for no automatic title.
         var titleIsManual = false
+        /// Memory chosen before the first message (docs/memory.md); nil for on, while the server's is.
+        var memory: Bool?
     }
     /// Each conversation's model as the chat list reports it, for one whose replica is not loaded yet.
     private var dialogAgents: [Int: AgentSettings] = [:]
@@ -515,6 +517,110 @@ final class ServerStore: ConversationStore, TauServer {
         self.infoChanged?()
     }
 
+    // MARK: - Memory (docs/memory.md)
+
+    private var memoryOverride: MemorySettings?
+
+    var memory: MemorySettings {
+        return self.memoryOverride ?? self.connection.hello?.memory ?? .off
+    }
+
+    private func configureMemory(_ change: JSONObject, _ apply: (inout MemorySettings) -> Void) {
+        var next = self.memory
+        apply(&next)
+        self.memoryOverride = next
+        self.connection.request("settings.configure", ["memory": change]) { _ in }
+        self.infoChanged?()
+    }
+
+    func setMemoryEnabled(_ enabled: Bool) {
+        self.configureMemory(["enabled": enabled]) { $0.enabled = enabled }
+    }
+
+    func setMemoryDreamModel(_ model: ModelInfo?) {
+        self.configureMemory(["dreamModel": model.map { ["provider": $0.provider, "modelId": $0.id] as JSONObject } ?? NSNull()]) { $0.dreamModel = model.map { "\($0.provider)/\($0.id)" } }
+    }
+
+    func setMemoryDreamScope(_ scope: String) {
+        self.configureMemory(["dreamScope": scope]) { $0.dreamScope = scope }
+    }
+
+    private func memoryRequest<T>(_ method: String, _ params: JSONObject, _ parse: @escaping (JSONObject) -> T?) -> Signal<T, RequestError> {
+        return self.connection.request(method, params)
+        |> mapToSignal { value -> Signal<T, RequestError> in
+            guard let parsed = parse(value) else {
+                return .fail(RequestError(code: "internal", message: "The server's answer was not understood"))
+            }
+            return .single(parsed)
+        }
+        |> deliverOnMainQueue
+    }
+
+    func memoryOverview() -> Signal<MemoryOverview, RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("memory.files", [:]) { value in
+            let dream = value.object("dream").flatMap { MemoryDream(json: $0, globalId: { MultiStore.global(slot, $0) }) }
+            return MemoryOverview(files: value.objects("files").compactMap(MemoryFile.init(json:)), dream: dream)
+        }
+    }
+
+    func memoryFile(_ path: String) -> Signal<MemoryFileDetail, RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("memory.file", ["path": path]) { value in
+            guard let path = value.string("path"), let seq = value.int("seq") else {
+                return nil
+            }
+            return MemoryFileDetail(path: path, content: value.string("content") ?? "", seq: seq, versions: value.objects("versions").compactMap { MemoryChange(json: $0, globalId: { MultiStore.global(slot, $0) }) })
+        }
+    }
+
+    func memoryVersion(_ seq: Int, path: String) -> Signal<String?, RequestError> {
+        return self.memoryRequest("memory.version", ["seq": seq]) { value in
+            return .some(value.string("content"))
+        }
+    }
+
+    func memoryChanges(before: Int?) -> Signal<[MemoryChange], RequestError> {
+        let slot = self.slot
+        var params: JSONObject = ["limit": 50]
+        if let before {
+            params["before"] = before
+        }
+        return self.memoryRequest("memory.changes", params) { value in
+            return value.objects("changes").compactMap { MemoryChange(json: $0, globalId: { MultiStore.global(slot, $0) }) }
+        }
+    }
+
+    func writeMemory(path: String, content: String, seq: Int?) -> Signal<Int, RequestError> {
+        var params: JSONObject = ["path": path, "content": content]
+        if let seq {
+            params["seq"] = seq
+        }
+        return self.memoryRequest("memory.write", params) { $0.int("seq") }
+    }
+
+    func deleteMemory(path: String, seq: Int) -> Signal<Int, RequestError> {
+        return self.memoryRequest("memory.delete", ["path": path, "seq": seq]) { $0.int("seq") }
+    }
+
+    func redactMemory(seq: Int) -> Signal<Void, RequestError> {
+        return self.memoryRequest("memory.redact", ["seq": seq]) { _ in () }
+    }
+
+    func dreamNow() -> Signal<Int, RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("memory.dream", [:]) { value in
+            return value.int("conversationId").map { MultiStore.global(slot, $0) }
+        }
+    }
+
+    func memoryDreams() -> Signal<[MemoryDream], RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("memory.dreams", [:]) { value in
+            return value.objects("dreams").compactMap { MemoryDream(json: $0, globalId: { MultiStore.global(slot, $0) }) }
+        }
+    }
+
     // MARK: - Accounts (docs/accounts.md)
 
     private let accountsPromise = ValuePromise<AccountsState?>(nil, ignoreRepeated: true)
@@ -629,6 +735,7 @@ final class ServerStore: ConversationStore, TauServer {
         self.compactionOverride = nil
         self.subagentDepthOverride = nil
         self.timeZoneOverride = nil
+        self.memoryOverride = nil
         self.sendPresence()
         self.registerDevice()
         self.sendLiveActivity()
@@ -875,6 +982,7 @@ final class ServerStore: ConversationStore, TauServer {
             markedUnread: raw.bool("markedUnread") ?? false,
             archived: raw.bool("archived") ?? false
         )
+        dialog.memory = raw.bool("memory") ?? false
         dialog.hidden = self.pendingHides[id] ?? raw.bool("hidden") ?? false
         dialog.pinned = raw.double("pinned")
         dialog.spentBefore = raw.double("spentBefore")
@@ -1449,6 +1557,29 @@ final class ServerStore: ConversationStore, TauServer {
         return id
     }
 
+    func chatMemory(_ id: Int) -> ChatMemory {
+        let serverOn = self.memory.enabled
+        if let draft = self.drafts[id], draft.realId == nil {
+            // A fork (an edit, Continue with Full Context) has its chat's, which the server copies.
+            if let forkOf = draft.forkOf {
+                let on = self.dialogs[forkOf]?.memory ?? false
+                return ChatMemory(on: on, choosable: false, shown: on || serverOn)
+            }
+            return ChatMemory(on: serverOn && (draft.memory ?? true), choosable: serverOn && draft.createRequestId == nil, shown: serverOn)
+        }
+        let on = self.resolve(id).flatMap { self.dialogs[$0]?.memory } ?? false
+        return ChatMemory(on: on, choosable: false, shown: on || serverOn)
+    }
+
+    func setChatMemory(_ id: Int, _ on: Bool) {
+        guard var draft = self.drafts[id], draft.realId == nil, draft.createRequestId == nil else {
+            return
+        }
+        draft.memory = on
+        self.drafts[id] = draft
+        self.statePromises[id]?.set(self.state(for: id))
+    }
+
     func discardIfDraft(_ id: Int) {
         guard let draft = self.drafts[id], draft.realId == nil else {
             return
@@ -1503,7 +1634,7 @@ final class ServerStore: ConversationStore, TauServer {
                     // A copy made before its message (Continue with Full Context): the fork, then the message.
                     self.outbox.enqueueCreate(requestId: createRequestId, title: draft.title ?? title, agent: draft.agent, forkOf: forkOf, forkAt: forkAt)
                 } else {
-                    self.outbox.enqueueCreate(requestId: createRequestId, title: title, agent: draft.agent)
+                    self.outbox.enqueueCreate(requestId: createRequestId, title: title, agent: draft.agent, memory: draft.memory)
                 }
                 if draft.titleIsManual {
                     _ = self.outbox.renameCreate(createRequestId, title: title)

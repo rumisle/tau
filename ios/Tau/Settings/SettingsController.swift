@@ -211,6 +211,12 @@ final class SettingsController: SettingsListController {
                 }
                 self.push(ChatFoldersController(context: self.context))
             }),
+            SettingsRowItem(theme: theme, icon: SettingsIcon.memory, title: "Memory", accessory: .disclosure(label: servers.count == 1 ? memorySummary(servers[0]) : ""), position: middle, action: { [weak self] in
+                guard let self else {
+                    return
+                }
+                openMemory(from: self, context: self.context)
+            }),
             SettingsRowItem(theme: theme, icon: SettingsIcon.usage, title: "Usage", accessory: .disclosure(label: ""), position: middle, action: { [weak self] in
                 guard let self else {
                     return

@@ -25,7 +25,13 @@ import { Subagents } from "./subagent.ts";
 import { COMMAND_REPORT_KIND, isSubagentReport, SUBAGENT_REPORT_KIND } from "./reports.ts";
 
 /** What history reads from: the Harness for documents and contexts, the storage for entries, the server's ID for links. */
-export type HistoryHost = { readonly harness: Harness; readonly storage: Storage; readonly serverId: string };
+export type HistoryHost = {
+	readonly harness: Harness;
+	readonly storage: Storage;
+	readonly serverId: string;
+	/** Chats the caller can neither find nor read: a dream's, those out of its scope (docs/memory.md). */
+	outOfScope?(caller: ConversationId, context: Context): Promise<ReadonlySet<number> | undefined>;
+};
 
 export class HistoryError extends Error {}
 
@@ -80,7 +86,8 @@ export type SearchResult = { hits: SearchHitOut[]; total: number; complete?: fal
 
 /** The search index, as history_search reads it (src/search/service.ts). */
 export type HistoryIndex = {
-	hits(query: string, options: Omit<HitOptions, "exclude">, context: Context): Promise<HitResponse>;
+	/** `also`: chats left out besides the hidden ones. */
+	hits(query: string, options: Omit<HitOptions, "exclude"> & { also?: ReadonlySet<number> }, context: Context): Promise<HitResponse>;
 	title(conversationId: number): string | undefined;
 };
 
@@ -193,6 +200,7 @@ export class History {
 	async read(caller: ConversationId, args: ReadArgs, context: Context): Promise<ReadResult> {
 		const target = await this.address(args.link ?? "this", caller, context);
 		const id = target.conversation;
+		if ((await this.#host.outOfScope?.(caller, context))?.has(id)) throw new HistoryError(`${this.link(id)} is out of this dream's scope: it has no memory.`);
 		const kinds = new Set<HistoryKind>((args.kinds ?? HISTORY_KINDS).filter((kind) => kind !== "title"));
 		if (kinds.size === 0) throw new HistoryError("kinds names nothing an entry has: title is a chat's, not an entry's.");
 		const whole = args.truncate === false;
@@ -322,6 +330,7 @@ export class History {
 				return false;
 			}, context);
 		}
+		const outOfScope = await this.#host.outOfScope?.(caller, context);
 		const response = await index.hits(
 			args.query ?? "",
 			{
@@ -335,6 +344,7 @@ export class History {
 				now: cursor.n,
 				...(args.truncate === false ? { context: 10_000_000 } : {}),
 				...(skip === undefined ? {} : { skip }),
+				...(outOfScope === undefined ? {} : { also: outOfScope }),
 			},
 			context,
 		);

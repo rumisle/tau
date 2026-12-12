@@ -235,6 +235,13 @@ final class ServerController: SettingsListController {
             self.push(SubagentDepthController(context: self.context, slot: self.slot))
         }))
         items.append(SettingsTextItem(theme: theme, text: "How many levels of subagents a chat may have below it. At the last level, a subagent can't start its own.", kind: .footer))
+        items.append(SettingsTextItem(theme: theme, text: "Memory", kind: .header))
+        items.append(SettingsRowItem(theme: theme, icon: SettingsIcon.memory, title: "Memory", accessory: .disclosure(label: memorySummary(server)), position: SettingsRowPosition(isFirst: true, isLast: true), action: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.push(MemoryController(context: self.context, slot: self.slot))
+        }))
         items.append(SettingsTextItem(theme: theme, text: "Time", kind: .header))
         items.append(SettingsRowItem(theme: theme, icon: SettingsIcon.timeZone, title: "Time Zone", accessory: .disclosure(label: timeZoneCity(server.timeZone ?? server.systemTimeZone)), position: SettingsRowPosition(isFirst: true, isLast: true), action: { [weak self] in
             guard let self else {
