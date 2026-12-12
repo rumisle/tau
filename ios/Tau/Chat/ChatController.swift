@@ -1228,11 +1228,11 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                     rows.append(.action(ContextMenuActionItem(text: on ? "On" : "Off", icon: checkIcon(memory.on == on), action: { [weak self] _, f in
                         f(.default)
                         store.setChatMemory(id, on)
-                        self?.presentToast(.succeed(text: on ? "This chat will remember" : "This chat won't read or change memory", timeout: nil, customUndoText: nil))
+                        self?.presentToast(.succeed(text: on ? "Memory turned on for this chat" : "Memory turned off for this chat", timeout: nil, customUndoText: nil))
                     })))
                 }
                 rows.append(.separator)
-                rows.append(.action(ContextMenuActionItem(text: "Chosen once, before the first message. A chat with memory reads what it knows about you and keeps it current.", textLayout: .multiline, textFont: .small, icon: { _ in nil }, action: nil as ((ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void)?)))
+                rows.append(.action(ContextMenuActionItem(text: "You can change this only before the first message. With memory on, this chat reads what tau knows about you and saves what it learns.", textLayout: .multiline, textFont: .small, icon: { _ in nil }, action: nil as ((ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void)?)))
                 controller?.pushItems(items: .single(ContextController.Items(content: .list(rows))))
             })))
         }
