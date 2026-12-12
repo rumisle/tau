@@ -320,6 +320,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         if defaults.object(forKey: "scrollTo") != nil, defaults.object(forKey: "openChat") != nil {
             context.store.setScrollState(ChatScrollState(messageId: defaults.integer(forKey: "scrollTo"), offset: 0.0), for: defaults.integer(forKey: "openChat"))
         }
+        // -memory YES: Settings > Memory of the first server; -memoryFile /path: and that file (docs/memory.md).
+        if defaults.bool(forKey: "memory") || defaults.string(forKey: "memoryFile") != nil {
+            Queue.mainQueue().after(0.8) {
+                let slot = context.store.servers.first?.slot ?? 0
+                navigationController.pushViewController(MemoryController(context: context, slot: slot), animated: false)
+                if let path = defaults.string(forKey: "memoryFile") {
+                    navigationController.pushViewController(MemoryFileController(context: context, slot: slot, path: path), animated: false)
+                }
+            }
+        }
         // -pushChat N: open a chat from the list with the push animation, as a tap does.
         if defaults.object(forKey: "pushChat") != nil {
             let id = defaults.integer(forKey: "pushChat")
@@ -339,6 +349,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         let chat = ChatController(context: context, conversationId: conversationId)
         navigationController.pushViewController(chat, animated: false)
+        if defaults.bool(forKey: "chatMenu") {
+            Queue.mainQueue().after(1.5) {
+                chat.openChatMenuForTesting()
+            }
+        }
         if let draft = defaults.string(forKey: "draft") {
             Queue.mainQueue().after(0.6) {
                 chat.setDraft(draft)

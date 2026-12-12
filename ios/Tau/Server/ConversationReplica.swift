@@ -1041,6 +1041,19 @@ enum ToolSummary {
             return .edit(path: path, diff: lines.joined(separator: "\n"))
         case "codemode":
             return .code(script: arguments.string("code") ?? "", error: nil)
+        case "memory":
+            let command = arguments.string("command") ?? "view"
+            let path = command == "rename" ? "\(arguments.string("old_path") ?? "") → \(arguments.string("new_path") ?? "")" : path
+            switch command {
+            case "create":
+                return .memory(command: command, path: path, removed: "", added: arguments.string("file_text") ?? "")
+            case "str_replace":
+                return .memory(command: command, path: path, removed: arguments.string("old_str") ?? "", added: arguments.string("new_str") ?? "")
+            case "insert":
+                return .memory(command: command, path: path, removed: "", added: arguments.string("insert_text") ?? "")
+            default:
+                return .memory(command: command, path: path, removed: "", added: "")
+            }
         case HistoryCard.searchName, HistoryCard.readName:
             let call = HistoryCard.call(name: name, arguments: arguments)
             return .history(code: call.code, plain: call.plain, words: call.words)

@@ -1280,6 +1280,13 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         self.presentInGlobalOverlay(controller)
     }
 
+    /// The bar's ⋯ menu, opened by a launch argument (`-chatMenu YES`) for screenshots.
+    func openChatMenuForTesting() {
+        if let buttons = self.headerButtons {
+            self.openChatMenu(sourceView: buttons.moreNode.view, gesture: nil)
+        }
+    }
+
     /// Settings > Memory of the chat's server, pushed over the chat.
     private func openMemorySettings() {
         guard let dialog = self.context.store.dialog(self.conversationId) else {

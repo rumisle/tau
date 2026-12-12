@@ -330,6 +330,8 @@ func toolCardTitle(_ name: String) -> String {
         return "Send"
     case "subagent":
         return "Subagent"
+    case "memory":
+        return "Memory"
     case HistoryCard.searchName:
         return "History search"
     case HistoryCard.readName:
