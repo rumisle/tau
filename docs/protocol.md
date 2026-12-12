@@ -114,7 +114,7 @@ device's activity, or starts one with its push-to-start token.
 `{ defaultModel?: ModelRef, defaultThinkingLevel?: string, cacheWarming?: "off" | "streaming" | "idle", compaction?: { enabled?: boolean, ratio?: number, maxTokens?: number }, subagentDepth?: number, timeZone?: string | null, memory?: { enabled?: boolean, dreamModel?: ModelRef | null, dreamScope?: "memory" | "all" } }` -> `{ defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming, compaction, subagentDepth, timeZone, systemTimeZone, memory }`
 
 `memory` is memory (docs/memory.md): `enabled` the server's switch, off until turned on; `dreamModel` the model memory
-reviews run on, `null` back to the default model; `dreamScope` which chats reviews read: those with memory on
+dreams run on, `null` back to the default model; `dreamScope` which chats dreams read: those with memory on
 (default) or every chat.
 
 `timeZone` is the zone the model reads times in (docs/time-sense.md), an IANA name (`Asia/Shanghai`); `null` or `""`
@@ -473,19 +473,19 @@ is in flight safe (docs/sending.md).
 Settings > Memory (docs/memory.md). Paths start at `/`. A change is the user's: no chat, no entry.
 
 ```ts
-type Change = { seq: number; path: string; deleted?: true; redacted?: true; time: number; conversationId?: number; entryId?: number; review?: true };
+type Change = { seq: number; path: string; deleted?: true; redacted?: true; time: number; conversationId?: number; entryId?: number; dream?: true };
 ```
 
-- `memory.files` -> `{ files: { path, description?, bytes, seq, time }[], review?: { conversationId, started, ended?, ok? } }`: the
-  files, and the last review (running while it has no `ended`)
+- `memory.files` -> `{ files: { path, description?, bytes, seq, time }[], dream?: { conversationId, started, ended?, ok? } }`: the
+  files, and the last dream (running while it has no `ended`)
 - `memory.file { path }` -> `{ path, content, seq, versions: Change[] }` (newest first)
 - `memory.version { seq }` -> `Change & { content? }`: one version, with its content unless it is a delete or redacted
 - `memory.changes { before?: seq, limit? }` -> `{ changes: Change[] }`, newest first: the store's history, each linking to
-  the chat that made it (a memory review's chat too)
+  the chat that made it (a dream's chat too)
 - `memory.write { path, content, seq? }`, `memory.delete { path, seq }` -> `{ seq }`: `seq` is the version the change
   was based on, absent for a new file; `busy` when the file is at another version, exists for a new one, or is gone
 - `memory.redact { seq }` -> `{}`: blanks a past version's content; `bad_request` for a file's current version
-- `memory.dream` -> `{ conversationId }`: starts a memory review now; `bad_request` while memory is off or one runs
+- `memory.dream` -> `{ conversationId }`: starts a dream now; `bad_request` while memory is off or one runs
 
 ## Ops
 

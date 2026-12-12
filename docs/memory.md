@@ -4,7 +4,7 @@ Status: server built (`server/src/memory/`); the apps' Settings > Memory, the ch
 switch are being built.
 
 What the model knows about the user across chats: a small tree of Markdown files the model reads and writes with one
-tool, the top of it in every memory chat's system prompt, reviewed every night by a hidden chat ("dreaming"). It is
+tool, the top of it in every memory chat's system prompt, tidied every night by a hidden chat: dreaming. It is
 not searching past chats: `history_search` and `history_read` (docs/history.md) do that in every chat, memory or
 not, and that is a feature. Memory is the part put in front of the model without its asking.
 
@@ -108,11 +108,11 @@ server's default model), its prompt the same policy plus what dreaming is for.
 - `settings.configure`, `hello`: `memory: { enabled: boolean, dreamModel?: ModelRef, dreamScope: "memory" | "all" }`.
 - `conversation.create`: `memory?: boolean`, default true; ignored while the server's switch is off.
 - A Dialog: `memory?: true` for a chat with the switch on.
-- `memory.files` → `{ files: { path, description?, bytes, seq, time }[], review?: { conversationId, started, ended?, ok? } }`
+- `memory.files` → `{ files: { path, description?, bytes, seq, time }[], dream?: { conversationId, started, ended?, ok? } }`
 - `memory.file { path }` → `{ path, content, seq, versions: Change[] }`
 - `memory.version { seq }` → `Change & { content? }`
 - `memory.changes { before?, limit? }` → `{ changes: Change[] }`, newest first;
-  `Change = { seq, path, deleted?, redacted?, time, conversationId?, entryId?, review? }` (`review`: made by a review)
+  `Change = { seq, path, deleted?, redacted?, time, conversationId?, entryId?, dream? }` (`dream`: made by a dream)
 - `memory.write { path, content, seq? }`, `memory.delete { path, seq }`: as the user; `seq` the version the change
   is based on, absent for a new file; refused as the tool's changes are (`busy`).
 - `memory.redact { seq }`
@@ -120,7 +120,7 @@ server's default model), its prompt the same policy plus what dreaming is for.
 
 ## The apps
 
-- Settings > Memory: the switch, the dream model and scope, Review Now, the files (path and description, open to read,
+- Settings > Memory: the switch, the dreaming model and scope, Dream Now, the files (path and description, open to read,
   edit and see versions), and the changes, each linking to the chat that made it.
 - A chat's ⋯ menu: Memory with the model and thinking level; before the first message, a switch. A mark by the title
   while memory is in effect. Neither shows on a server with memory off and a chat without it.

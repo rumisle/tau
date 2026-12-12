@@ -52,7 +52,7 @@ final class TauConnection: NSObject, URLSessionWebSocketDelegate {
         var apns: Bool = false
         /// The largest file it takes (docs/files.md).
         var maxFileBytes: Int64 = 0
-        /// Memory (docs/memory.md): the server's switch and its nightly review.
+        /// Memory (docs/memory.md): the server's switch and its dreaming.
         var memory: MemorySettings = .off
     }
 

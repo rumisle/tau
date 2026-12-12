@@ -3,7 +3,7 @@
 
 export const POLICY = `Memory: what you know about the user across chats, kept as files that you read and change with the memory tool. The
 files at the top of the tree are below whole; every other file is listed by its path and description: view one when
-its description bears on what you are doing. Other chats and a background review change
+its description bears on what you are doing. Other chats and dreaming change
 these files too.
 
 What to keep
@@ -33,8 +33,8 @@ How to write
   last saw it: the prompt shows the top files' versions, view shows any file's. A refused change shows the file as it
   is now: make the change again on that.`;
 
-export const DREAM_INSTRUCTIONS = `You are reviewing the user's chats to keep their memory accurate and small; the user is not in this chat.
-The message says when the last review was. Find what the chats said since then with history_search (newest first, no
+export const DREAM_INSTRUCTIONS = `You are dreaming: reading the user's chats to keep their memory accurate and small; the user is not in this chat.
+The message says when the last dream was. Find what the chats said since then with history_search (newest first, no
 query, lists the latest messages) and read what matters with history_read; go further back when it helps. Then:
 - Add what the chats show that memory lacks and the policy keeps; correct what they show to be wrong or out of date.
 - Merge duplicates, settle contradictions (the newer fact wins; keep the older one as history only when it still

@@ -11,7 +11,7 @@ import ComponentFlow
 import ComponentDisplayAdapters
 
 // Settings > Memory (docs/memory.md): a server's memory, as files the user reads, edits and traces to the chats that
-// wrote them; the switch; the nightly review.
+// wrote them; the switch; dreaming.
 
 /// "Today at 5:12 AM", "Yesterday at 14:02", "Dec 10, 2026 at 9:30 AM".
 func memoryTimeText(_ date: Date) -> String {
@@ -22,13 +22,13 @@ func memoryTimeText(_ date: Date) -> String {
     return formatter.string(from: date)
 }
 
-/// Who made a change: the user, a review, or a chat by its title.
+/// Who made a change: the user, a dream, or a chat by its title.
 func memoryAuthorText(_ change: MemoryChange, store: TauStore) -> String {
     guard let id = change.conversationId else {
         return "You"
     }
-    if change.review {
-        return "Nightly review"
+    if change.dream {
+        return "Dreaming"
     }
     return store.dialog(id)?.title ?? "A chat"
 }
@@ -98,14 +98,14 @@ final class MemoryServersController: SettingsListController {
     }
 }
 
-/// One server's memory: the switch, the files by where they sit, the nightly review, and the history of changes.
+/// One server's memory: the switch, the files by where they sit, dreaming, and the history of changes.
 final class MemoryController: SettingsListController {
     private let slot: Int
     private var overview: MemoryOverview?
     private var failure: String?
     private var loadDisposable: Disposable?
     private var serversDisposable: Disposable?
-    private var reviewing = false
+    private var dreaming = false
 
     init(context: AppContext, slot: Int) {
         self.slot = slot
@@ -130,7 +130,7 @@ final class MemoryController: SettingsListController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        // A file edited, a review run: read it all again.
+        // A file edited, a dream: read it all again.
         self.load()
     }
 
@@ -161,46 +161,46 @@ final class MemoryController: SettingsListController {
         }))
         items.append(SettingsTextItem(theme: theme, text: settings.enabled
             ? "Chats remember what they learn about you in the files below, and read them in every chat with memory. A new chat has memory unless you turn it off in its menu before the first message."
-            : "Off, chats neither read nor change memory, and no review runs. What is kept stays here.", kind: .footer))
+            : "Off, chats neither read nor change memory, and no dreaming happens. What is kept stays here.", kind: .footer))
 
         if settings.enabled {
-            items.append(contentsOf: self.reviewItems(theme: theme, server: server))
+            items.append(contentsOf: self.dreamingItems(theme: theme, server: server))
         }
         items.append(contentsOf: self.fileItems(theme: theme))
         return items
     }
 
-    private func reviewItems(theme: TauTheme, server: TauServer) -> [ListViewItem] {
+    private func dreamingItems(theme: TauTheme, server: TauServer) -> [ListViewItem] {
         let settings = server.memory
-        var items: [ListViewItem] = [SettingsTextItem(theme: theme, text: "Nightly Review", kind: .header)]
+        var items: [ListViewItem] = [SettingsTextItem(theme: theme, text: "Dreaming", kind: .header)]
         let model = settings.dreamModel.map { $0.components(separatedBy: "/").last ?? $0 } ?? "Default"
         items.append(SettingsRowItem(theme: theme, icon: nil, title: "Model", accessory: .disclosure(label: model), position: SettingsRowPosition(isFirst: true, isLast: false), action: { [weak self] in
             guard let self else {
                 return
             }
-            self.push(MemoryReviewModelController(context: self.context, slot: self.slot))
+            self.push(MemoryDreamModelController(context: self.context, slot: self.slot))
         }))
-        items.append(SettingsRowItem(theme: theme, icon: nil, title: "Reads", accessory: .disclosure(label: settings.dreamScope == "all" ? "All Chats" : "Chats with Memory"), position: SettingsRowPosition(isFirst: false, isLast: false), action: { [weak self] in
+        items.append(SettingsRowItem(theme: theme, icon: nil, title: "Scope", accessory: .disclosure(label: settings.dreamScope == "all" ? "All Chats" : "Chats with Memory"), position: SettingsRowPosition(isFirst: false, isLast: false), action: { [weak self] in
             guard let self else {
                 return
             }
             self.push(MemoryScopeController(context: self.context, slot: self.slot))
         }))
-        let review = self.overview?.review
-        if let review {
-            let label = review.isRunning ? "Running" : (review.ok ? memoryTimeText(review.started) : "Failed")
-            items.append(SettingsRowItem(theme: theme, icon: nil, title: "Last Review", accessory: .disclosure(label: label), position: SettingsRowPosition(isFirst: false, isLast: false), action: {
+        let dream = self.overview?.dream
+        if let dream {
+            let label = dream.isRunning ? "Dreaming" : (dream.ok ? memoryTimeText(dream.started) : "Failed")
+            items.append(SettingsRowItem(theme: theme, icon: nil, title: "Last Dream", accessory: .disclosure(label: label), position: SettingsRowPosition(isFirst: false, isLast: false), action: {
                 // Its chat: what it read and what it changed, and why.
-                if let url = TauLink.chat(review.conversationId, store: self.context.store) {
+                if let url = TauLink.chat(dream.conversationId, store: self.context.store) {
                     UIApplication.shared.open(url)
                 }
             }))
         }
-        let running = self.reviewing || review?.isRunning == true
-        items.append(SettingsRowItem(theme: theme, icon: nil, title: running ? "Reviewing…" : "Review Now", titleColor: running ? theme.list.itemSecondaryTextColor : theme.accentColor, accessory: .none, position: SettingsRowPosition(isFirst: false, isLast: true), action: running ? nil : { [weak self] in
-            self?.reviewNow()
+        let running = self.dreaming || dream?.isRunning == true
+        items.append(SettingsRowItem(theme: theme, icon: nil, title: running ? "Dreaming…" : "Dream Now", titleColor: running ? theme.list.itemSecondaryTextColor : theme.accentColor, accessory: .none, position: SettingsRowPosition(isFirst: false, isLast: true), action: running ? nil : { [weak self] in
+            self?.dreamNow()
         }))
-        items.append(SettingsTextItem(theme: theme, text: "Every night at 5:12, server time, a review reads what your chats said since the last one, adds what memory lacks, fixes what is out of date and merges what repeats.", kind: .footer))
+        items.append(SettingsTextItem(theme: theme, text: "Every night at 5:12, server time, memory dreams: it reads what your chats said since the last dream, adds what it lacks, fixes what is out of date and merges what repeats.", kind: .footer))
         return items
     }
 
@@ -262,18 +262,18 @@ final class MemoryController: SettingsListController {
         return items
     }
 
-    private func reviewNow() {
+    private func dreamNow() {
         guard let server = self.server else {
             return
         }
-        self.reviewing = true
+        self.dreaming = true
         self.reload()
-        let _ = server.reviewMemoryNow().start(next: { [weak self] _ in
-            self?.reviewing = false
+        let _ = server.dreamNow().start(next: { [weak self] _ in
+            self?.dreaming = false
             self?.load()
-            self?.presentToast(.succeed(text: "Review started", timeout: nil, customUndoText: nil))
+            self?.presentToast(.succeed(text: "Dreaming started", timeout: nil, customUndoText: nil))
         }, error: { [weak self] error in
-            self?.reviewing = false
+            self?.dreaming = false
             self?.reload()
             self?.presentToast(.info(title: nil, text: error.message, timeout: nil, customUndoText: nil))
         })
@@ -309,13 +309,13 @@ final class MemoryController: SettingsListController {
     }
 }
 
-/// Settings > Memory > Reads: which chats the nightly review finds.
+/// Settings > Memory > Scope: which chats dreaming finds.
 final class MemoryScopeController: SettingsListController {
     private let slot: Int
 
     init(context: AppContext, slot: Int) {
         self.slot = slot
-        super.init(context: context, title: "Reads")
+        super.init(context: context, title: "Dreaming Scope")
     }
 
     required init(coder aDecoder: NSCoder) {
@@ -328,7 +328,7 @@ final class MemoryScopeController: SettingsListController {
         }
         let scope = server.memory.dreamScope
         return [
-            SettingsTextItem(theme: theme, text: "The Review Reads", kind: .header),
+            SettingsTextItem(theme: theme, text: "Dreaming Reads", kind: .header),
             SettingsRowItem(theme: theme, icon: nil, title: "Chats with Memory", accessory: .checkmark(scope != "all"), position: SettingsRowPosition(isFirst: true, isLast: false), action: { [weak self] in
                 server.setMemoryDreamScope("memory")
                 self?.reload()
@@ -342,13 +342,13 @@ final class MemoryScopeController: SettingsListController {
     }
 }
 
-/// Settings > Memory > Model: the review's model, or the server's default.
-final class MemoryReviewModelController: SettingsListController {
+/// Settings > Memory > Model: dreaming's model, or the server's default.
+final class MemoryDreamModelController: SettingsListController {
     private let slot: Int
 
     init(context: AppContext, slot: Int) {
         self.slot = slot
-        super.init(context: context, title: "Review Model")
+        super.init(context: context, title: "Dreaming Model")
     }
 
     required init(coder aDecoder: NSCoder) {
@@ -376,13 +376,13 @@ final class MemoryReviewModelController: SettingsListController {
                 guard let self else {
                     return
                 }
-                let picker = ModelPickerController(context: self.context, server: server, title: "Review Model", current: current, select: { [weak self] model in
+                let picker = ModelPickerController(context: self.context, server: server, title: "Dreaming Model", current: current, select: { [weak self] model in
                     server.setMemoryDreamModel(model)
                     self?.reload()
                 })
                 (self.navigationController as? NavigationController)?.pushViewController(picker)
             }),
-            SettingsTextItem(theme: theme, text: "Default is the model new chats get. A review reads a lot and writes a little: a strong model with a large window does it best.", kind: .footer),
+            SettingsTextItem(theme: theme, text: "Default is the model new chats get. Dreaming reads a lot and writes a little: a strong model with a large window does it best.", kind: .footer),
         ]
     }
 }
@@ -800,7 +800,7 @@ final class MemoryFileController: MemoryTextController {
             self.push(MemoryHistoryController(context: self.context, slot: self.slot, path: detail.path))
         })))
         if let latest = detail.versions.first, latest.conversationId != nil {
-            items.append(.action(ContextMenuActionItem(text: latest.review ? "Open Review" : "Open Chat", textLayout: .secondLineWithValue(memoryAuthorText(latest, store: self.context.store)), icon: self.menuIcon("Chat/Context Menu/Message"), action: { [weak self] _, f in
+            items.append(.action(ContextMenuActionItem(text: latest.dream ? "Open Dream" : "Open Chat", textLayout: .secondLineWithValue(memoryAuthorText(latest, store: self.context.store)), icon: self.menuIcon("Chat/Context Menu/Message"), action: { [weak self] _, f in
                 f(.default)
                 self?.openChat(latest)
             })))
@@ -884,7 +884,7 @@ final class MemoryVersionController: MemoryTextController {
     override func menuItems() -> [ContextMenuItem] {
         var items: [ContextMenuItem] = []
         if self.change.conversationId != nil {
-            items.append(.action(ContextMenuActionItem(text: self.change.review ? "Open Review" : "Open Chat", textLayout: .secondLineWithValue(memoryAuthorText(self.change, store: self.context.store)), icon: self.menuIcon("Chat/Context Menu/Message"), action: { [weak self] _, f in
+            items.append(.action(ContextMenuActionItem(text: self.change.dream ? "Open Dream" : "Open Chat", textLayout: .secondLineWithValue(memoryAuthorText(self.change, store: self.context.store)), icon: self.menuIcon("Chat/Context Menu/Message"), action: { [weak self] _, f in
                 f(.default)
                 guard let self, let id = self.change.conversationId, let url = TauLink.chat(id, entry: self.change.entryId, store: self.context.store) else {
                     return

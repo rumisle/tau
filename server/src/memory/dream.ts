@@ -156,7 +156,7 @@ export class Dreamer {
 		// One at a time: the day's dream and one from Settings may come together.
 		while (this.#starting !== undefined) await this.#starting.catch(() => undefined);
 		const running = this.#host.store.dreams()[0];
-		if (running !== undefined && running.ended === undefined) throw new DreamError("A memory review is running");
+		if (running !== undefined && running.ended === undefined) throw new DreamError("A dream is running");
 		const started = (async () => {
 			const { model, thinkingLevel } = this.#host.model();
 			const since = this.#host.store.lastGoodDream();
@@ -170,7 +170,7 @@ export class Dreamer {
 			);
 			this.#host.store.addDream(conversation.id, this.#now());
 			this.#outOfScope.set(conversation.id, this.#scan(context));
-			const content = since === undefined ? "There was no review before this one." : `The last review was at ${formatTime(since, this.#host.timeZone())}.`;
+			const content = since === undefined ? "There was no dream before this one." : `The last dream was at ${formatTime(since, this.#host.timeZone())}.`;
 			await conversation.submit({ type: "input", content, requestId: `memory-dream:${conversation.id}` }, context);
 			void this.#follow(conversation.id);
 			return conversation.id;
@@ -183,7 +183,7 @@ export class Dreamer {
 		}
 	}
 
-	/** Until the dream is idle; it counts as a review when its last answer did not fail. Then the next is planned. */
+	/** Until the dream is idle; it counts when its last answer did not fail. Then the next is planned. */
 	async #follow(id: ConversationId): Promise<void> {
 		try {
 			const conversation = await this.#host.harness().conversation(id, BACKGROUND_CONTEXT);

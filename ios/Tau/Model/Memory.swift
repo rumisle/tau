@@ -1,12 +1,12 @@
 import Foundation
 import SwiftSignalKit
 
-/// A server's memory switch and how its nightly review runs (docs/memory.md).
+/// A server's memory switch and how it dreams (docs/memory.md).
 struct MemorySettings: Equatable {
     var enabled: Bool
-    /// The review's model as `provider/id`; nil for the server's default model.
+    /// Dreaming's model as `provider/id`; nil for the server's default model.
     var dreamModel: String?
-    /// Which chats the review finds: "memory" (those with memory on) or "all".
+    /// Which chats dreaming finds: "memory" (those with memory on) or "all".
     var dreamScope: String
 
     static let off = MemorySettings(enabled: false, dreamModel: nil, dreamScope: "memory")
@@ -73,8 +73,8 @@ struct MemoryChange: Equatable {
     /// The chat that made it (a global ID), with the entry of its call; nil for the user's own, from Settings.
     var conversationId: Int?
     var entryId: Int?
-    /// Made by a nightly review.
-    var review: Bool
+    /// Made by a dream.
+    var dream: Bool
 
     init?(json: JSONObject, globalId: (Int) -> Int) {
         guard let seq = json.int("seq"), let path = json.string("path") else {
@@ -87,7 +87,7 @@ struct MemoryChange: Equatable {
         self.time = Date(timeIntervalSince1970: (json.double("time") ?? 0.0) / 1000.0)
         self.conversationId = json.int("conversationId").map(globalId)
         self.entryId = json.int("entryId")
-        self.review = json.bool("review") ?? false
+        self.dream = json.bool("dream") ?? false
     }
 }
 
@@ -113,8 +113,8 @@ struct MemoryFileDetail: Equatable {
     var versions: [MemoryChange]
 }
 
-/// The last nightly review (a hidden chat).
-struct MemoryReview: Equatable {
+/// The last dream (a hidden chat).
+struct MemoryDream: Equatable {
     var conversationId: Int
     var started: Date
     var ended: Date?
@@ -127,7 +127,7 @@ struct MemoryReview: Equatable {
 
 struct MemoryOverview: Equatable {
     var files: [MemoryFile]
-    var review: MemoryReview?
+    var dream: MemoryDream?
 }
 
 /// What Settings > Memory asks a server for (the `memory.*` methods).
@@ -146,6 +146,6 @@ protocol MemoryService: AnyObject {
     func writeMemory(path: String, content: String, seq: Int?) -> Signal<Int, RequestError>
     func deleteMemory(path: String, seq: Int) -> Signal<Int, RequestError>
     func redactMemory(seq: Int) -> Signal<Void, RequestError>
-    /// A review now; gives its chat (a global ID).
-    func reviewMemoryNow() -> Signal<Int, RequestError>
+    /// A dream now; gives its chat (a global ID).
+    func dreamNow() -> Signal<Int, RequestError>
 }

@@ -259,7 +259,7 @@ describe("memory in chats", () => {
 		assert.equal(dialog.memory, true);
 	});
 
-	test("a dream is told when the last review was; its search finds chats in its scope; widened, every chat", async () => {
+	test("a dream is told when the last one was; its search finds chats in its scope; widened, every chat", async () => {
 		const plain = await chat({ memory: false });
 		await say(plain.replica, "kumquat without memory");
 		const withMemory = await chat();
@@ -279,7 +279,7 @@ describe("memory in chats", () => {
 			return new Set(found.hits.map((hit) => hit.chat.link));
 		};
 		const first = await dream();
-		assert.match(JSON.stringify((await entries(first)).find((entry) => entry.kind === "pi.user")!.model), /There was no review before this one/);
+		assert.match(JSON.stringify((await entries(first)).find((entry) => entry.kind === "pi.user")!.model), /There was no dream before this one/);
 		const inScope = await chats(first);
 		assert.ok(inScope.has(host.history.link(withMemory.replica.id)));
 		assert.ok(!inScope.has(host.history.link(plain.replica.id)), "a chat without memory is out of the scope");
@@ -287,7 +287,7 @@ describe("memory in chats", () => {
 
 		await client.request("settings.configure", { memory: { dreamScope: "all" } });
 		const second = await dream();
-		assert.match(JSON.stringify((await entries(second)).find((entry) => entry.kind === "pi.user")!.model), /The last review was at/);
+		assert.match(JSON.stringify((await entries(second)).find((entry) => entry.kind === "pi.user")!.model), /The last dream was at/);
 		assert.ok((await chats(second)).has(host.history.link(plain.replica.id)), "every chat, once widened");
 		await client.request("settings.configure", { memory: { dreamScope: "memory" } });
 	});

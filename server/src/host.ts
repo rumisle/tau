@@ -461,7 +461,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		extensions: () => [tauExtension, historyTools, memory],
 		init: async (tx, id) => {
 			const meta = await tx.doc(MetaDoc, id);
-			meta.title = `Memory review ${new Date().toISOString().slice(0, 10)}`;
+			meta.title = `Dream ${new Date().toISOString().slice(0, 10)}`;
 			meta.hidden = true;
 		},
 	});

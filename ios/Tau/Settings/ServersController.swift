@@ -242,7 +242,7 @@ final class ServerController: SettingsListController {
             }
             self.push(MemoryController(context: self.context, slot: self.slot))
         }))
-        items.append(SettingsTextItem(theme: theme, text: "What chats on this server remember about you, and the nightly review that keeps it tidy.", kind: .footer))
+        items.append(SettingsTextItem(theme: theme, text: "What chats on this server remember about you, and the dreaming that keeps it tidy.", kind: .footer))
         items.append(SettingsTextItem(theme: theme, text: "Time", kind: .header))
         items.append(SettingsRowItem(theme: theme, icon: SettingsIcon.timeZone, title: "Time Zone", accessory: .disclosure(label: timeZoneCity(server.timeZone ?? server.systemTimeZone)), position: SettingsRowPosition(isFirst: true, isLast: true), action: { [weak self] in
             guard let self else {

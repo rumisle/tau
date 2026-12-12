@@ -559,13 +559,13 @@ final class ServerStore: ConversationStore, TauServer {
     func memoryOverview() -> Signal<MemoryOverview, RequestError> {
         let slot = self.slot
         return self.memoryRequest("memory.files", [:]) { value in
-            let review = value.object("review").flatMap { review -> MemoryReview? in
-                guard let id = review.int("conversationId"), let started = review.double("started") else {
+            let dream = value.object("dream").flatMap { dream -> MemoryDream? in
+                guard let id = dream.int("conversationId"), let started = dream.double("started") else {
                     return nil
                 }
-                return MemoryReview(conversationId: MultiStore.global(slot, id), started: Date(timeIntervalSince1970: started / 1000.0), ended: review.double("ended").map { Date(timeIntervalSince1970: $0 / 1000.0) }, ok: review.bool("ok") ?? false)
+                return MemoryDream(conversationId: MultiStore.global(slot, id), started: Date(timeIntervalSince1970: started / 1000.0), ended: dream.double("ended").map { Date(timeIntervalSince1970: $0 / 1000.0) }, ok: dream.bool("ok") ?? false)
             }
-            return MemoryOverview(files: value.objects("files").compactMap(MemoryFile.init(json:)), review: review)
+            return MemoryOverview(files: value.objects("files").compactMap(MemoryFile.init(json:)), dream: dream)
         }
     }
 
@@ -612,7 +612,7 @@ final class ServerStore: ConversationStore, TauServer {
         return self.memoryRequest("memory.redact", ["seq": seq]) { _ in () }
     }
 
-    func reviewMemoryNow() -> Signal<Int, RequestError> {
+    func dreamNow() -> Signal<Int, RequestError> {
         let slot = self.slot
         return self.memoryRequest("memory.dream", [:]) { value in
             return value.int("conversationId").map { MultiStore.global(slot, $0) }

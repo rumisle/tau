@@ -235,7 +235,7 @@ final class MockStore: TauStore, TauServer {
         "/profile.md": ("Ada, a software engineer in Shanghai.\nWorks on tau: its server in TypeScript, its iOS app in Swift.", 3, Date().addingTimeInterval(-86_400)),
         "/preferences.md": ("- Short answers; tables for comparisons.\n- Chinese for conversation, English for code and commits.", 5, Date().addingTimeInterval(-7_200)),
         "/topics/diet.md": ("---\ndescription: Diet and food constraints; read before suggesting food or restaurants\n---\n- 2026-12: vegetarian", 8, Date().addingTimeInterval(-3_600)),
-        "/projects/tau.md": ("---\ndescription: tau's design decisions; read when working on tau\n---\n- Memory: files with versions, a nightly review at 5:12.", 9, Date().addingTimeInterval(-600)),
+        "/projects/tau.md": ("---\ndescription: tau's design decisions; read when working on tau\n---\n- Memory: files with versions, dreaming at 5:12.", 9, Date().addingTimeInterval(-600)),
     ]
     private var memorySeq = 9
     private var chatMemories: [Int: Bool] = [:]
@@ -256,7 +256,7 @@ final class MockStore: TauStore, TauServer {
         let files = self.memoryFiles.sorted { $0.key < $1.key }.compactMap { path, file in
             MemoryFile(json: ["path": path, "seq": file.seq, "bytes": file.content.utf8.count, "time": file.time.timeIntervalSince1970 * 1000.0, "description": descriptionOf(file.content) as Any])
         }
-        return .single(MemoryOverview(files: files, review: MemoryReview(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5), ended: Date().addingTimeInterval(-3_600 * 5 + 95), ok: true)))
+        return .single(MemoryOverview(files: files, dream: MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5), ended: Date().addingTimeInterval(-3_600 * 5 + 95), ok: true)))
     }
 
     func memoryFile(_ path: String) -> Signal<MemoryFileDetail, RequestError> {
@@ -302,7 +302,7 @@ final class MockStore: TauStore, TauServer {
         return .single(())
     }
 
-    func reviewMemoryNow() -> Signal<Int, RequestError> {
+    func dreamNow() -> Signal<Int, RequestError> {
         return .single(1)
     }
 

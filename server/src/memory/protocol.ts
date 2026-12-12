@@ -7,7 +7,7 @@ import { description, MemoryPathError, type MemoryStore, normalizePath, type Ver
 
 export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.version", "memory.changes", "memory.write", "memory.delete", "memory.redact", "memory.dream"]);
 
-/** A version as the apps show it: no content, who made it (a review: a dream). */
+/** A version as the apps show it: no content, who made it (a dream says so). */
 function change(version: Version, store: MemoryStore) {
 	return {
 		seq: version.seq,
@@ -15,7 +15,7 @@ function change(version: Version, store: MemoryStore) {
 		...(version.deleted ? { deleted: true as const } : {}),
 		...(version.redacted ? { redacted: true as const } : {}),
 		time: version.time,
-		...(version.conversation === undefined ? {} : { conversationId: version.conversation, ...(store.isDream(version.conversation) ? { review: true as const } : {}) }),
+		...(version.conversation === undefined ? {} : { conversationId: version.conversation, ...(store.isDream(version.conversation) ? { dream: true as const } : {}) }),
 		...(version.entry === undefined ? {} : { entryId: version.entry }),
 	};
 }
@@ -35,14 +35,14 @@ export async function memoryRequest(host: Host, method: string, params: Record<s
 	const { store, dreamer } = host.memory;
 	switch (method) {
 		case "memory.files": {
-			// The last review too, for Settings to say when it was and whether one runs.
-			const review = store.dreams()[0];
+			// The last dream too, for Settings to say when it was and whether one runs.
+			const dream = store.dreams()[0];
 			return {
 				files: store.files().map((file) => {
 					const about = description(file.content ?? "");
 					return { path: file.path, ...(about === undefined ? {} : { description: about }), bytes: Buffer.byteLength(file.content ?? ""), seq: file.seq, time: file.time };
 				}),
-				...(review === undefined ? {} : { review: { conversationId: review.conversation, started: review.started, ...(review.ended === undefined ? {} : { ended: review.ended, ok: review.ok === true }) } }),
+				...(dream === undefined ? {} : { dream: { conversationId: dream.conversation, started: dream.started, ...(dream.ended === undefined ? {} : { ended: dream.ended, ok: dream.ok === true }) } }),
 			};
 		}
 		case "memory.file": {
