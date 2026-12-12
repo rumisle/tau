@@ -343,9 +343,12 @@ export class Connection {
 				if (memory !== undefined) {
 					if (memory.enabled !== undefined && typeof memory.enabled !== "boolean") throw new ProtocolError("bad_request", "memory.enabled must be a boolean");
 					const dream = memory.dreamModel === null ? null : obj(memory, "dreamModel");
+					const scope = str(memory, "dreamScope", true);
+					if (scope !== undefined && scope !== "memory" && scope !== "all") throw new ProtocolError("bad_request", "memory.dreamScope must be memory or all");
 					await this.#host.setMemory({
 						...(memory.enabled === undefined ? {} : { enabled: memory.enabled as boolean }),
 						...(dream === undefined ? {} : { dreamModel: dream === null ? null : { provider: str(dream, "provider"), modelId: str(dream, "modelId") } }),
+						...(scope === undefined ? {} : { dreamScope: scope }),
 					});
 				}
 				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#host.subagentDepth, ...this.#timeZones(), memory: this.#memorySettings() };
@@ -829,9 +832,9 @@ export class Connection {
 	}
 
 	/** The time zone Settings name (null: none, the machine's is used) and the machine's. */
-	#memorySettings(): { enabled: boolean; dreamModel?: ModelRef } {
-		const { enabled, dreamModel } = this.#host.memory;
-		return { enabled, ...(dreamModel === undefined ? {} : { dreamModel }) };
+	#memorySettings(): { enabled: boolean; dreamModel?: ModelRef; dreamScope: string } {
+		const { enabled, dreamModel, dreamScope } = this.#host.memory;
+		return { enabled, ...(dreamModel === undefined ? {} : { dreamModel }), dreamScope };
 	}
 
 	#timeZones(): { timeZone: string | null; systemTimeZone: string } {

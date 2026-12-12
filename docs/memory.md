@@ -15,9 +15,8 @@ injected changes by editing one prompt.
 ## Switches
 
 - **The server's switch** (Settings, `settings.configure { memory: { enabled } }`), off until turned on. Off: the
-  tool answers that memory is off, no prompt gets memory it did not already have, no dream starts, and no chat's
-  activity while it is off is material for a later dream. The store is not touched; Settings still shows, edits and
-  deletes it.
+  tool answers that memory is off, no prompt gets memory it did not already have, and no dream starts. The store is
+  not touched; Settings still shows, edits and redacts it. Turned on again, everything goes on where it was.
 - **The chat's switch**, chosen when the chat is created (`conversation.create { memory }`, default on while the
   server's is on) and never changed after: it is the `memory` extension in the chat's agent selection, so it fixes
   the tool list and the prompt for the chat's whole life. A chat created while the server's switch is off, and every
@@ -50,7 +49,8 @@ version(seq, path, content | null for a delete, conversation, entry, time, redac
 
 - **Every change is a version**: the tool's, a dream's (a dream is a chat), and the user's from Settings (no
   conversation). `seq` orders the whole store. The current tree is each path's newest version.
-- **Attribution** is the conversation and the entry it was in when the change was made: a tau link.
+- **Attribution** is the conversation and the entry with the model's call (a code mode script's, for its calls): a tau
+  link.
 - **Undo** is writing an old version's content again.
 - **Redact** (`memory.redact`) blanks one past version, as Anthropic's memory store does: the history keeps that it was
   there and who made it, not what it said. Forgetting something is changing the file (it is gone from now on), then
@@ -80,10 +80,13 @@ top small), then the tree:
 - every file at the top of `/memories`, whole;
 - every other file as its path and description.
 
+A fork starts with its source's section but has seen nothing itself: its first change to a file is refused once, with
+the file as it is now. Copying what the source had seen would be wrong for a fork from an older message.
+
 It is rendered when the chat's prompt is built and then kept: while the section is in the context, the renderer
 returns it unchanged, so writes elsewhere never move a running chat's prompt (and its cache). After a compaction cuts
 it out, the next request renders it again from the store as it is then. Rendering records the top files as seen by the
-chat (above), and the chat as material for dreams.
+chat (above).
 
 Only what is in the prompt costs tokens every turn, so only it has a budget: past it (8,000 tokens, counted roughly)
 the section is cut with a line saying how much was left out, which tells the model in the chat and the dream alike that
@@ -93,20 +96,24 @@ the top needs to shrink. Files below the top are read when needed and have no li
 
 A dream is a hidden chat (`MetaDoc.hidden`) with the `memory`, `history` and `tau` extensions only, on the model
 Settings choose (`settings.configure { memory: { dreamModel } }`, default the server's default model), its prompt the
-same policy plus what dreaming is for. Its message lists the chats to review, each as a tau link from the entry the
-last dream reached; it reads them with `history_read`.
+same policy plus what dreaming is for.
 
-- **Material**: chats that rendered the memory section (memory on, the server's switch on), not subagents (their work
-  reaches their chat as reports) and not dreams.
-- **When**: at most once a day, when a material chat has entries the last dream did not cover; `memory.dream` starts one
-  now. What a dream covered counts once it ends without error; a failed or cut dream leaves it for the next.
-- Turning the server's switch on marks every material chat as covered up to now: what they did while it was off is
-  not material.
+- **Once a day**, a day after the last one started (at once on a server that never dreamed, and when memory is turned
+  on), while memory is on. `memory.dream` starts one now.
+- **It reads every chat with something new**: its message lists each as a tau link to the first entry no dream has
+  reviewed, and the dream reads them with `history_read`. However many there are: a long list is a long dream, and
+  compaction is there for it.
+- **Which chats**: the user's own (no subagent, whose work reaches its chat as reports; no channel; no hidden chat, so
+  no dream). With memory on, until Settings widen it to every chat (`dreamScope: "all"`): turning chats from before
+  memory, or without it, into memory.
+- **How far each chat was reviewed** is one number per chat, its last entry a dream read. A dream that ends well moves
+  each of its chats' number to the entry it was told to read up to; a failed or cut one moves none, so the next dream
+  reads them again.
 - Dreams are reached from Settings > Memory's changes: each change a dream made links to its chat.
 
 ## Protocol
 
-- `settings.configure`, `hello`: `memory: { enabled: boolean, dreamModel?: ModelRef }`.
+- `settings.configure`, `hello`: `memory: { enabled: boolean, dreamModel?: ModelRef, dreamScope: "memory" | "all" }`.
 - `conversation.create`: `memory?: boolean`, default true; ignored while the server's switch is off.
 - A Dialog: `memory?: true` for a chat with the switch on.
 - `memory.files` → `{ files: { path, description?, bytes, seq, time }[] }`

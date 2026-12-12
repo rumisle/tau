@@ -54,7 +54,7 @@ socket, so a client must not send one (content limits below are far under it).
 ## Methods
 
 ### `hello`
-`{ protocol: 1 }` -> `{ protocol: 1, serverId: string, defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming: string, compaction: { enabled: boolean, ratio: number, maxTokens: number }, subagentDepth: number, timeZone: string | null, systemTimeZone: string, memory: { enabled: boolean, dreamModel?: ModelRef }, hostname: string, piRevision: string, uptime: number, apns: boolean, maxFileBytes: number }`
+`{ protocol: 1 }` -> `{ protocol: 1, serverId: string, defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming: string, compaction: { enabled: boolean, ratio: number, maxTokens: number }, subagentDepth: number, timeZone: string | null, systemTimeZone: string, memory: { enabled: boolean, dreamModel?: ModelRef, dreamScope: "memory" | "all" }, hostname: string, piRevision: string, uptime: number, apns: boolean, maxFileBytes: number }`
 
 Where a conversation runs is the server's: every chat starts in its user's home directory (`--cwd` for tests), and the agent goes where the work is. Clients do not pick a directory.
 `hostname` is the computer's name, `piRevision` the pi commit the server links, `uptime` seconds since it started.
@@ -111,11 +111,11 @@ From an app that cannot start an activity (in the background, for a notification
 device's activity, or starts one with its push-to-start token.
 
 ### `settings.configure`
-`{ defaultModel?: ModelRef, defaultThinkingLevel?: string, cacheWarming?: "off" | "streaming" | "idle", compaction?: { enabled?: boolean, ratio?: number, maxTokens?: number }, subagentDepth?: number, timeZone?: string | null, memory?: { enabled?: boolean, dreamModel?: ModelRef | null } }` -> `{ defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming, compaction, subagentDepth, timeZone, systemTimeZone, memory }`
+`{ defaultModel?: ModelRef, defaultThinkingLevel?: string, cacheWarming?: "off" | "streaming" | "idle", compaction?: { enabled?: boolean, ratio?: number, maxTokens?: number }, subagentDepth?: number, timeZone?: string | null, memory?: { enabled?: boolean, dreamModel?: ModelRef | null, dreamScope?: "memory" | "all" } }` -> `{ defaultModel: ModelRef, defaultThinkingLevel: string, cacheWarming, compaction, subagentDepth, timeZone, systemTimeZone, memory }`
 
 `memory` is memory (docs/memory.md): `enabled` the server's switch, off until turned on; `dreamModel` the model memory
-reviews run on, `null` back to the default model. Turning it on counts what memory chats did while it was off as
-reviewed.
+reviews run on, `null` back to the default model; `dreamScope` which chats reviews read: those with memory on
+(default) or every chat.
 
 `timeZone` is the zone the model reads times in (docs/time-sense.md), an IANA name (`Asia/Shanghai`); `null` or `""`
 goes back to the machine's, `systemTimeZone`, which is the zone while `timeZone` is `null`. An unknown name is

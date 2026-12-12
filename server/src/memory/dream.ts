@@ -1,19 +1,24 @@
-// Dreaming (docs/memory.md): a hidden chat, now and then, that reads the chats with memory that moved since the last
-// dream and tidies the memory store with the same tool and policy. What a dream covered counts once it ends well.
+// Dreaming (docs/memory.md): once a day, a hidden chat that reads every chat with something new since the last dream and
+// tidies the memory store with the same tool and policy. What a dream reviewed counts once it ends well.
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { ConversationId, EntryId, Extension, Harness, ModelRef, Storage } from "@earendil-works/pi-durable";
+import { type ConversationId, type ConversationRecord, type Cursor, type EntryId, type Extension, type Harness, type ModelRef, type Storage } from "@earendil-works/pi-durable";
 import { DREAM_INSTRUCTIONS } from "./policy.ts";
 import type { MemoryStore } from "./store.ts";
 
 export const DREAM_EVERY_MS = 24 * 60 * 60 * 1000;
-const CHECK_EVERY_MS = 60 * 60 * 1000;
+
+/** Which chats dreams read: those with memory on, or every chat of the user's. */
+export type DreamScope = "memory" | "all";
 
 export type DreamHost = {
 	readonly store: MemoryStore;
 	harness(): Harness;
 	storage(): Storage;
 	enabled(): boolean;
+	scope(): DreamScope;
+	/** Whether a chat is one dreams read under the scope: the user's own (no subagent, channel or hidden chat). */
+	readable(record: ConversationRecord, scope: DreamScope, context: Context): Promise<boolean>;
 	/** The model and thinking level a dream runs on. */
 	model(): { model: ModelRef; thinkingLevel: ModelThinkingLevel };
 	/** The extensions a dream selects: tau's own, history and memory. */
@@ -26,10 +31,12 @@ export type DreamHost = {
 
 export class DreamError extends Error {}
 
+type Work = { conversation: number; from: number; to: number };
+
 export class Dreamer {
 	readonly #host: DreamHost;
 	readonly #now: () => number;
-	#timer: ReturnType<typeof setInterval> | undefined;
+	#timer: ReturnType<typeof setTimeout> | undefined;
 	#closed = false;
 	#starting: Promise<unknown> | undefined;
 
@@ -38,65 +45,81 @@ export class Dreamer {
 		this.#now = now;
 	}
 
-	/** Watches dreams a previous run left going, and looks for one to start every hour. */
+	/** Follows a dream a previous run left going, and plans the next. */
 	start(): void {
-		for (const dream of this.#host.store.dreams()) if (dream.ended === undefined) void this.#watch(dream.conversation as ConversationId, dream.covers);
-		this.#timer = setInterval(() => void this.maybe().catch((error) => console.error("[tau] memory dream not started:", error)), CHECK_EVERY_MS);
-		this.#timer.unref();
+		const last = this.#host.store.dreams()[0];
+		if (last !== undefined && last.ended === undefined) void this.#follow(last.conversation as ConversationId, last.covers);
+		else this.plan();
 	}
 
 	close(): void {
 		this.#closed = true;
-		if (this.#timer !== undefined) clearInterval(this.#timer);
+		if (this.#timer !== undefined) clearTimeout(this.#timer);
 	}
 
-	/** Starts a dream when memory is on, none ran in the last day, none runs, and a chat has something new. */
-	async maybe(context: Context = BACKGROUND_CONTEXT): Promise<ConversationId | undefined> {
-		if (!this.#host.enabled()) return undefined;
+	/** Plans the next dream: a day after the last one started, or now when there was none; again when memory is turned on. */
+	plan(): void {
+		if (this.#closed) return;
+		if (this.#timer !== undefined) clearTimeout(this.#timer);
 		const last = this.#host.store.dreams()[0];
-		if (last !== undefined && (last.ended === undefined || this.#now() - last.started < DREAM_EVERY_MS)) return undefined;
-		const work = await this.#material(context);
-		if (work.length === 0) return undefined;
-		return this.#begin(work, context);
+		const at = last === undefined ? this.#now() : last.started + DREAM_EVERY_MS;
+		// setTimeout holds at most about 24.8 days; a later time is planned again when that fires.
+		this.#timer = setTimeout(() => void this.#due(), Math.min(Math.max(0, at - this.#now()), 2 ** 31 - 1));
+		this.#timer.unref();
 	}
 
-	/** Starts a dream now (Settings' "now"); refused while memory is off, one runs, or nothing is new. */
+	async #due(): Promise<void> {
+		const last = this.#host.store.dreams()[0];
+		if (last !== undefined && this.#now() < last.started + DREAM_EVERY_MS) return this.plan();
+		try {
+			if (this.#host.enabled()) {
+				const work = await this.#work(BACKGROUND_CONTEXT);
+				if (work.length > 0) {
+					await this.#begin(work, BACKGROUND_CONTEXT);
+					return;
+				}
+			}
+		} catch (error) {
+			console.error("[tau] memory dream not started:", error);
+		}
+		// Nothing to do (or memory off): look again in a day.
+		if (this.#closed) return;
+		this.#timer = setTimeout(() => void this.#due(), DREAM_EVERY_MS);
+		this.#timer.unref();
+	}
+
+	/** A dream now, from Settings; refused while memory is off, one runs, or nothing is new. */
 	async now(context: Context = BACKGROUND_CONTEXT): Promise<ConversationId> {
 		if (!this.#host.enabled()) throw new DreamError("Memory is off");
-		const work = await this.#material(context);
-		if (work.length === 0) throw new DreamError("No chat with memory has anything new to review");
+		const work = await this.#work(context);
+		if (work.length === 0) throw new DreamError("No chat has anything new to review");
 		return this.#begin(work, context);
 	}
 
-	/** Every material chat counts as covered up to now: what they did while memory was off is not material. */
-	async coverAll(context: Context = BACKGROUND_CONTEXT): Promise<void> {
-		const covers: Record<string, number> = {};
-		for (const { conversation } of this.#host.store.material()) {
-			const latest = await this.#latest(conversation as ConversationId, context);
-			if (latest !== undefined) covers[conversation] = latest;
-		}
-		this.#host.store.cover(covers);
-	}
-
-	async #latest(conversation: ConversationId, context: Context): Promise<number | undefined> {
-		return (await this.#host.storage().scanEntries({ conversationId: conversation }, 1, undefined, context)).items[0]?.id;
-	}
-
-	/** Material chats with entries past what dreams covered: from the first such entry to the newest. */
-	async #material(context: Context): Promise<{ conversation: number; from: number; to: number }[]> {
-		const work: { conversation: number; from: number; to: number }[] = [];
-		for (const { conversation, covered } of this.#host.store.material()) {
-			const page = await this.#host.storage().scanEntries({ conversationId: conversation as ConversationId, minEntryId: (covered + 1) as EntryId, order: "ascending" }, 1, undefined, context);
-			const from = page.items[0]?.id;
-			if (from === undefined) continue;
-			const to = (await this.#latest(conversation as ConversationId, context))!;
-			work.push({ conversation, from, to });
-		}
+	/** Every chat the scope reads with entries past what dreams reviewed: from the first such entry to the newest. */
+	async #work(context: Context): Promise<Work[]> {
+		const storage = this.#host.storage();
+		const scope = this.#host.scope();
+		const work: Work[] = [];
+		let cursor: Cursor | undefined;
+		do {
+			const page = await storage.scanConversations({}, 200, cursor, context);
+			for (const record of page.items) {
+				if (this.#host.store.isDream(record.id)) continue;
+				if (!(await this.#host.readable(record, scope, context))) continue;
+				const reviewed = this.#host.store.reviewed(record.id);
+				const first = (await storage.scanEntries({ conversationId: record.id, minEntryId: (reviewed + 1) as EntryId, order: "ascending" }, 1, undefined, context)).items[0];
+				if (first === undefined) continue;
+				const last = (await storage.scanEntries({ conversationId: record.id }, 1, undefined, context)).items[0]!;
+				work.push({ conversation: record.id, from: first.id, to: last.id });
+			}
+			cursor = page.next;
+		} while (cursor !== undefined);
 		return work;
 	}
 
-	async #begin(work: { conversation: number; from: number; to: number }[], context: Context): Promise<ConversationId> {
-		// One at a time: the timer and a request from Settings may come together.
+	async #begin(work: Work[], context: Context): Promise<ConversationId> {
+		// One at a time: the day's dream and one from Settings may come together.
 		while (this.#starting !== undefined) await this.#starting.catch(() => undefined);
 		const running = this.#host.store.dreams()[0];
 		if (running !== undefined && running.ended === undefined) throw new DreamError("A memory review is running");
@@ -114,7 +137,7 @@ export class Dreamer {
 			this.#host.store.addDream({ conversation: conversation.id, started: this.#now(), covers });
 			const lines = work.map((each) => `- ${this.#host.link(each.conversation, each.from)} (entries ${each.from} to ${each.to})`);
 			await conversation.submit({ type: "input", content: `Chats to review, each from the entry linked:\n${lines.join("\n")}`, requestId: `memory-dream:${conversation.id}` }, context);
-			void this.#watch(conversation.id, covers);
+			void this.#follow(conversation.id, covers);
 			return conversation.id;
 		})();
 		this.#starting = started;
@@ -125,22 +148,19 @@ export class Dreamer {
 		}
 	}
 
-	/** Until the dream is idle; what it covered counts when its last answer did not fail. */
-	async #watch(id: ConversationId, covers: Record<string, number>): Promise<void> {
+	/** Until the dream is idle; what it reviewed counts when its last answer did not fail. Then the next is planned. */
+	async #follow(id: ConversationId, covers: Record<string, number>): Promise<void> {
 		try {
 			const conversation = await this.#host.harness().conversation(id, BACKGROUND_CONTEXT);
-			if (conversation === undefined) {
-				this.#host.store.endDream(id, false);
-				return;
-			}
-			await conversation.waitForIdle(BACKGROUND_CONTEXT);
+			if (conversation !== undefined) await conversation.waitForIdle(BACKGROUND_CONTEXT);
 			if (this.#closed) return;
-			const ok = await this.#endedWell(id);
+			const ok = conversation !== undefined && (await this.#endedWell(id));
 			this.#host.store.endDream(id, ok);
 			if (ok) this.#host.store.cover(covers);
 		} catch (error) {
 			if (!this.#closed) console.error(`[tau] memory dream ${id} not followed:`, error);
 		}
+		this.plan();
 	}
 
 	async #endedWell(id: ConversationId): Promise<boolean> {

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AgentDoc, type ConversationId, SystemEntry } from "@earendil-works/pi-durable";
 import { ConversationReplica, TauClient } from "../src/client.ts";
+import { DEV_MODEL } from "../src/dev-model.ts";
 import { MetaDoc, type Host, openHost } from "../src/host.ts";
 import { estimateTokens, renderTree, selectsMemory } from "../src/memory/extension.ts";
 import { description, MemoryStore, normalizePath } from "../src/memory/store.ts";
@@ -164,14 +167,14 @@ describe("memory in chats", () => {
 
 	test("off until Settings turn it on; a chat takes its switch when it is created", async () => {
 		const hello = await client.request("settings.configure", {});
-		assert.deepEqual(hello.memory, { enabled: false });
+		assert.deepEqual(hello.memory, { enabled: false, dreamScope: "memory" });
 		const before = await chat();
 		assert.equal(before.memory, false, "the server's switch is off");
 		await say(before.replica, "!tool memory command=view path=/memories");
 		assert.match(await lastResult(before.replica.id), /not|unknown|available/i, "no memory tool in a chat without memory");
 
 		const on = await client.request("settings.configure", { memory: { enabled: true } });
-		assert.deepEqual(on.memory, { enabled: true });
+		assert.deepEqual(on.memory, { enabled: true, dreamScope: "memory" });
 		assert.equal((await chat()).memory, true, "on by default while the server's switch is on");
 		assert.equal((await chat({ memory: false })).memory, false);
 	});
@@ -183,7 +186,8 @@ describe("memory in chats", () => {
 		const { changes } = await client.request("memory.changes", {});
 		assert.equal(changes[0].path, "/memories/profile.md");
 		assert.equal(changes[0].conversationId, a.id);
-		assert.equal(typeof changes[0].entryId, "number");
+		const call = (await entries(a.id)).findLast((entry) => entry.kind === "pi.assistant" && JSON.stringify(entry.model).includes("toolCall"))!;
+		assert.equal(changes[0].entryId, call.id, "the entry with the call");
 
 		const { replica: b } = await chat();
 		await say(b, "hello");
@@ -250,22 +254,29 @@ describe("memory in chats", () => {
 		assert.equal(dialog.memory, true);
 	});
 
-	test("a dream reviews the chats with something new, hidden, and counts what it covered once it ends well", async () => {
+	test("a dream reviews every chat with memory that has something new, hidden; widened, every chat; what it reviewed counts once it ends well", async () => {
+		const plain = await chat({ memory: false });
+		await say(plain.replica, "a chat without memory");
 		// The subagents' reports and their chats' answers to them are in.
 		await host.harness.waitForIdle(BACKGROUND_CONTEXT);
-		const { conversationId } = await client.request("memory.dream", {});
-		const meta = await host.harness.snapshot(MetaDoc, conversationId as ConversationId, BACKGROUND_CONTEXT);
-		assert.equal(meta?.hidden, true);
-		const dream = await host.harness.conversation(conversationId as ConversationId, BACKGROUND_CONTEXT);
-		await dream!.waitForIdle(BACKGROUND_CONTEXT);
-		const first = (await entries(conversationId)).find((entry) => entry.kind === "pi.user")!;
-		assert.match(JSON.stringify(first.model), /Chats to review/);
-		// Its answer is in; its end is counted a moment later.
-		for (let tries = 0; tries < 50 && host.memory.store.dreams()[0]?.ended === undefined; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
-		assert.equal(host.memory.store.dreams()[0]?.ok, true);
-		assert.ok(host.memory.store.material().length > 0);
-		assert.ok(!host.memory.store.material().some((each) => each.conversation === conversationId), "a dream is no material");
-		await assert.rejects(client.request("memory.dream", {}), /No chat with memory has anything new/);
+		const dream = async (): Promise<string> => {
+			const { conversationId } = await client.request("memory.dream", {});
+			assert.equal((await host.harness.snapshot(MetaDoc, conversationId as ConversationId, BACKGROUND_CONTEXT))?.hidden, true);
+			await (await host.harness.conversation(conversationId as ConversationId, BACKGROUND_CONTEXT))!.waitForIdle(BACKGROUND_CONTEXT);
+			// Its answer is in; its end is counted a moment later.
+			for (let tries = 0; tries < 50 && host.memory.store.dreams()[0]?.ended === undefined; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.equal(host.memory.store.dreams()[0]?.ok, true);
+			return JSON.stringify((await entries(conversationId)).find((entry) => entry.kind === "pi.user")!.model);
+		};
+		const first = await dream();
+		assert.match(first, /Chats to review/);
+		assert.doesNotMatch(first, new RegExp(`/${plain.replica.id}/`), "a chat without memory is not read");
+		await assert.rejects(client.request("memory.dream", {}), /No chat has anything new/);
+		await client.request("settings.configure", { memory: { dreamScope: "all" } });
+		const widened = await dream();
+		assert.match(widened, new RegExp(`/${plain.replica.id}/`), "every chat, once widened");
+		assert.doesNotMatch(widened, /Memory review/);
+		await client.request("settings.configure", { memory: { dreamScope: "memory" } });
 	});
 
 	test("with the server's switch off the tool says so; Settings still change the store", async () => {
@@ -282,4 +293,26 @@ describe("memory in chats", () => {
 		assert.equal((await client.request("memory.file", { path: "/memories/notes.md" })).versions[1].redacted, true);
 		await client.request("settings.configure", { memory: { enabled: true } });
 	});
+});
+
+test("a dream left going by a stopped server is followed after the restart", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tau-memory-"));
+	try {
+		let host = await openHost({ database: join(dir, "tau.db"), devTokensPerSecond: 20_000, cwd: tmpdir(), modelCatalog: false });
+		const conversation = await host.harness.createConversation({ ownership: { kind: "ownerless" }, agent: { model: DEV_MODEL } }, BACKGROUND_CONTEXT);
+		await conversation.submit({ type: "input", content: "reviewed" }, BACKGROUND_CONTEXT);
+		await conversation.waitForIdle(BACKGROUND_CONTEXT);
+		host.memory.store.addDream({ conversation: conversation.id, started: Date.now(), covers: { "5": 42 } });
+		await host.close();
+		host = await openHost({ database: join(dir, "tau.db"), devTokensPerSecond: 20_000, cwd: tmpdir(), modelCatalog: false });
+		try {
+			for (let tries = 0; tries < 100 && host.memory.store.dreams()[0]?.ended === undefined; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
+			assert.equal(host.memory.store.dreams()[0]?.ok, true);
+			assert.equal(host.memory.store.reviewed(5), 42);
+		} finally {
+			await host.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

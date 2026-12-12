@@ -11,6 +11,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { builtinProviders, getBuiltinModelDataGeneratedAt } from "@earendil-works/pi-ai/providers/all";
 import { CatalogStore, catalogProvider, ModelCatalogs, type ModelCatalogOptions } from "./model-catalog.ts";
 import {
+	AgentDoc,
 	createRegistry,
 	defineDoc,
 	defineExtension,
@@ -48,8 +49,8 @@ import { FileStore } from "./files.ts";
 import { sendFileExtension } from "./send-file.ts";
 import { Channels } from "./channels.ts";
 import { MemoryStore } from "./memory/store.ts";
-import { MEMORY_EXTENSION, memoryExtension } from "./memory/extension.ts";
-import { Dreamer } from "./memory/dream.ts";
+import { MEMORY_EXTENSION, memoryExtension, selectsMemory } from "./memory/extension.ts";
+import { Dreamer, type DreamScope } from "./memory/dream.ts";
 
 /** Per-conversation metadata the chat list shows. */
 export type MetaState = {
@@ -124,8 +125,11 @@ export const SettingsDoc = defineDoc<{
 	subagentDepth?: number;
 	/** The time zone the model reads times in (src/time.ts), an IANA name; the machine's until a client names one. */
 	timeZone?: string;
-	/** Memory (docs/memory.md): off until a client turns it on; dreams on the default model until a client names one. */
-	memory?: { enabled?: boolean; dreamModel?: ModelRef };
+	/**
+	 * Memory (docs/memory.md): off until a client turns it on; dreams on the default model until a client names one, over
+	 * the chats with memory on until a client widens them to every chat.
+	 */
+	memory?: { enabled?: boolean; dreamModel?: ModelRef; dreamScope?: DreamScope };
 }>({
 	kind: "tau.settings",
 	version: 1,
@@ -229,9 +233,11 @@ export type Host = {
 		readonly enabled: boolean;
 		/** The model dreams run on when Settings name one. */
 		readonly dreamModel: ModelRef | undefined;
+		/** Which chats dreams read. */
+		readonly dreamScope: DreamScope;
 	};
-	/** Turns memory on or off, names the dream model (null: the default model's again). */
-	setMemory(change: { enabled?: boolean; dreamModel?: ModelRef | null }): Promise<void>;
+	/** Turns memory on or off, names the dream model (null: the default model's again), widens or narrows what dreams read. */
+	setMemory(change: { enabled?: boolean; dreamModel?: ModelRef | null; dreamScope?: DreamScope }): Promise<void>;
 	close(): Promise<void>;
 };
 
@@ -349,6 +355,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	const memoryStore = new MemoryStore(options.database === undefined ? undefined : `${options.database.replace(/\.db$/, "")}.memory.db`);
 	let memoryEnabled = false;
 	let dreamModel: ModelRef | undefined;
+	let dreamScope: DreamScope = "memory";
 	const memory = memoryExtension({
 		store: memoryStore,
 		enabled: () => memoryEnabled,
@@ -435,11 +442,20 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	}
 	memoryEnabled = savedSettings?.memory?.enabled === true;
 	dreamModel = savedSettings?.memory?.dreamModel;
+	dreamScope = savedSettings?.memory?.dreamScope ?? "memory";
 	const dreamer = new Dreamer({
 		store: memoryStore,
 		harness: () => harness,
 		storage: () => storage,
 		enabled: () => memoryEnabled,
+		scope: () => dreamScope,
+		// The user's own chats: no subagent, channel or hidden chat; with memory on, unless dreams read every chat.
+		readable: async (record, scope, readContext) => {
+			if (record.owner !== undefined) return false;
+			const meta = await harness.snapshot(MetaDoc, record.id, readContext);
+			if (meta?.hidden === true || meta?.channel !== undefined) return false;
+			return scope === "all" || selectsMemory(await harness.snapshot(AgentDoc, record.id, readContext));
+		},
 		model: () => {
 			const model = dreamModel ?? defaultModel;
 			const found = models.getModel(model.provider, model.modelId);
@@ -554,22 +570,27 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			get dreamModel() {
 				return dreamModel;
 			},
+			get dreamScope() {
+				return dreamScope;
+			},
 		},
 		async setMemory(change) {
 			const turnedOn = change.enabled === true && !memoryEnabled;
+			if (change.dreamScope !== undefined && change.dreamScope !== "memory" && change.dreamScope !== "all") throw new Error(`Unknown dream scope ${change.dreamScope}`);
 			await harness.commit(async (tx) => {
 				const settings = await tx.doc(SettingsDoc);
 				const next = { ...settings.memory };
 				if (change.enabled !== undefined) next.enabled = change.enabled;
 				if (change.dreamModel === null) delete next.dreamModel;
 				else if (change.dreamModel !== undefined) next.dreamModel = change.dreamModel;
+				if (change.dreamScope !== undefined) next.dreamScope = change.dreamScope;
 				settings.memory = next;
 			}, context);
 			if (change.enabled !== undefined) memoryEnabled = change.enabled;
 			if (change.dreamModel === null) dreamModel = undefined;
 			else if (change.dreamModel !== undefined) dreamModel = change.dreamModel;
-			// What memory chats did while it was off is not material for dreams.
-			if (turnedOn) await dreamer.coverAll(context);
+			if (change.dreamScope !== undefined) dreamScope = change.dreamScope;
+			if (turnedOn) dreamer.plan();
 		},
 		close: async () => {
 			dreamer.close();

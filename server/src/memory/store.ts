@@ -1,6 +1,6 @@
 // The memory store (docs/memory.md): every change to a file under /memories is a version in one table that only grows,
 // with who made it; the current tree is each path's newest version. Beside it, what each chat last saw of each file
-// (for optimistic concurrency), the chats that are material for dreams and how far dreams covered them, and the dreams.
+// (for optimistic concurrency), how far dreams reviewed each chat, and the dreams.
 // One SQLite file beside the database, apart from durable's.
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { parse as parseYaml } from "yaml";
@@ -115,9 +115,9 @@ export class MemoryStore {
 				seq INTEGER NOT NULL,
 				PRIMARY KEY (conversation, path)
 			) WITHOUT ROWID;
-			CREATE TABLE IF NOT EXISTS material (
+			CREATE TABLE IF NOT EXISTS reviewed (
 				conversation INTEGER PRIMARY KEY,
-				covered INTEGER NOT NULL DEFAULT 0
+				upto INTEGER NOT NULL
 			);
 			CREATE TABLE IF NOT EXISTS dream (
 				conversation INTEGER PRIMARY KEY,
@@ -249,20 +249,15 @@ export class MemoryStore {
 		for (const listener of this.#listeners) listener();
 	}
 
-	/** The chat is material for dreams from now on (covered from its start). */
-	addMaterial(conversation: number): void {
-		this.#statement("INSERT OR IGNORE INTO material (conversation) VALUES (?)").run(conversation);
+	/** The entry dreams reviewed the chat up to; 0 before any. */
+	reviewed(conversation: number): number {
+		return (this.#statement("SELECT upto FROM reviewed WHERE conversation = ?").get(conversation) as { upto: number } | undefined)?.upto ?? 0;
 	}
 
-	/** Every material chat and the entry dreams covered it to. */
-	material(): { conversation: number; covered: number }[] {
-		return this.#statement("SELECT conversation, covered FROM material ORDER BY conversation").all() as { conversation: number; covered: number }[];
-	}
-
-	/** Dreams covered these chats up to these entries. */
+	/** Dreams reviewed these chats up to these entries. */
 	cover(covers: Readonly<Record<string, number>>): void {
-		const update = this.#statement("UPDATE material SET covered = MAX(covered, ?) WHERE conversation = ?");
-		for (const [conversation, entry] of Object.entries(covers)) update.run(entry, Number(conversation));
+		const update = this.#statement("INSERT INTO reviewed (conversation, upto) VALUES (?, ?) ON CONFLICT DO UPDATE SET upto = MAX(upto, excluded.upto)");
+		for (const [conversation, entry] of Object.entries(covers)) update.run(Number(conversation), entry);
 	}
 
 	isDream(conversation: number): boolean {

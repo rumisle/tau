@@ -3,6 +3,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, defineExtension, defineTool, type Extension, section, type Storage } from "@earendil-works/pi-durable";
 import { arr, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { modelCallId } from "../shown.ts";
 import { overBudget, POLICY } from "./policy.ts";
 import { type Change, description, isTop, MemoryPathError, type MemoryStore, normalizePath, type Refusal, ROOT, within } from "./store.ts";
 
@@ -224,8 +225,16 @@ function refusal(store: MemoryStore, conversation: number, refused: Refusal): st
 	return `Refused: ${why}. Nothing changed. It is now:\n${numbered(current.content ?? "")}\nMake the change against this.`;
 }
 
-async function latestEntry(storage: Storage, conversation: ConversationId, context: Context): Promise<number | undefined> {
-	return (await storage.scanEntries({ conversationId: conversation }, 1, undefined, context)).items[0]?.id;
+/** The entry with the model's call: what a change links to. A script's call is the script's (code mode). */
+async function callingEntry(storage: Storage, conversation: ConversationId, callId: string, context: Context): Promise<number | undefined> {
+	const id = modelCallId(callId);
+	const page = await storage.scanEntries({ conversationId: conversation }, 50, undefined, context);
+	for (const entry of page.items) {
+		for (const message of entry.model ?? []) {
+			if (message.role === "assistant" && message.content.some((block) => block.type === "toolCall" && block.id === id)) return entry.id;
+		}
+	}
+	return undefined;
 }
 
 export function memoryExtension(host: MemoryHost): Extension {
@@ -248,7 +257,7 @@ export function memoryExtension(host: MemoryHost): Extension {
 			const fail = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
 			if (!host.enabled()) return fail("Memory is turned off in this server's Settings.");
 			try {
-				const entry = args.command === "view" ? undefined : await latestEntry(host.storage(), api.conversationId, context);
+				const entry = args.command === "view" ? undefined : await callingEntry(host.storage(), api.conversationId, api.callId, context);
 				return { output: [{ type: "text" as const, text: runCommand(host.store, api.conversationId, entry, args as Args) }] };
 			} catch (error) {
 				if (error instanceof MemoryToolError || error instanceof MemoryPathError) return fail(error.message);
@@ -262,14 +271,8 @@ export function memoryExtension(host: MemoryHost): Extension {
 		sections: [
 			section(
 				"memory",
-				async (input, context) => {
+				async (input) => {
 					const id = input.conversationId;
-					if (host.enabled()) {
-						// Material for dreams: a chat of the user's (no subagent, no dream) that runs with memory on; a fork too,
-						// which shows the section it was forked with.
-						const record = await host.storage().conversation(id, context);
-						if (record !== undefined && record.owner === undefined && !host.store.isDream(id)) host.store.addMaterial(id);
-					}
 					// Kept as the chat first saw it while it is in the context: writes elsewhere never move a running chat's prompt.
 					const shown = input.shown.memory;
 					if (shown !== undefined) return shown;
