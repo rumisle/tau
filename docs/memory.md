@@ -98,9 +98,10 @@ server's default model), its prompt the same policy plus what dreaming is for.
 - **What it is told**: when the last dream that ended well started, or that there was none. It finds what the chats
   said since then with `history_search` and reads what matters with `history_read`, going further back when it helps.
   A dream ends well when its last answer is no error and was not stopped.
-- **What it finds** is the dream scope (`dreamScope`): its `history_search` finds the chats with memory on, or, widened
-  in Settings to `"all"`, every chat: turning chats from before memory, or without it, into memory. Past dreams are
-  hidden, so search never finds them.
+- **What it sees** is the dream scope (`dreamScope`): its `history_search` finds, and its `history_read` reads, the chats
+  with memory on, or, widened in Settings to `"all"`, every chat: turning chats from before memory, or without it, into
+  memory. A link to a chat out of scope, found in some tool's output, does not open it. Past dreams are hidden, so
+  search never finds them.
 - Dreams are reached from Settings > Memory's changes: each change a dream made links to its chat.
 
 ## Protocol

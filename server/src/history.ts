@@ -29,7 +29,7 @@ export type HistoryHost = {
 	readonly harness: Harness;
 	readonly storage: Storage;
 	readonly serverId: string;
-	/** Chats the caller's search leaves out: a memory review's, those out of its scope (docs/memory.md). */
+	/** Chats the caller can neither find nor read: a dream's, those out of its scope (docs/memory.md). */
 	outOfScope?(caller: ConversationId, context: Context): Promise<ReadonlySet<number> | undefined>;
 };
 
@@ -200,6 +200,7 @@ export class History {
 	async read(caller: ConversationId, args: ReadArgs, context: Context): Promise<ReadResult> {
 		const target = await this.address(args.link ?? "this", caller, context);
 		const id = target.conversation;
+		if ((await this.#host.outOfScope?.(caller, context))?.has(id)) throw new HistoryError(`${this.link(id)} is out of this dream's scope: it has no memory.`);
 		const kinds = new Set<HistoryKind>((args.kinds ?? HISTORY_KINDS).filter((kind) => kind !== "title"));
 		if (kinds.size === 0) throw new HistoryError("kinds names nothing an entry has: title is a chat's, not an entry's.");
 		const whole = args.truncate === false;
