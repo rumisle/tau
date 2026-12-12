@@ -91,6 +91,21 @@ struct MemoryChange: Equatable {
     }
 }
 
+/// A YAML scalar's text: a quoted one without its quotes ("..." with JSON's escapes, '...' with '' for '), as the
+/// server's YAML parser reads it; a plain one as it is.
+private func unquotedYAML(_ value: String) -> String {
+    if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+        if let data = value.data(using: .utf8), let decoded = try? JSONDecoder().decode(String.self, from: data) {
+            return decoded
+        }
+        return String(value.dropFirst().dropLast())
+    }
+    if value.count >= 2, value.hasPrefix("'"), value.hasSuffix("'") {
+        return String(value.dropFirst().dropLast()).replacingOccurrences(of: "''", with: "'")
+    }
+    return value
+}
+
 /// A file's text split as the server reads it: the front matter's description, and the text after it.
 func memoryFrontMatter(_ content: String) -> (description: String?, body: String) {
     guard content.hasPrefix("---\n"), let end = content.range(of: "\n---", range: content.index(content.startIndex, offsetBy: 3) ..< content.endIndex) else {
@@ -98,7 +113,7 @@ func memoryFrontMatter(_ content: String) -> (description: String?, body: String
     }
     var description: String?
     for line in content[content.index(content.startIndex, offsetBy: 4) ..< end.lowerBound].split(separator: "\n") where line.hasPrefix("description:") {
-        let value = line.dropFirst("description:".count).trimmingCharacters(in: .whitespaces)
+        let value = unquotedYAML(line.dropFirst("description:".count).trimmingCharacters(in: .whitespaces))
         description = value.isEmpty ? nil : value
     }
     let rest = content[end.upperBound...].drop(while: { $0 == "\n" })
