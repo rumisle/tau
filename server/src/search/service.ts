@@ -342,11 +342,11 @@ export class Search {
 	}
 
 	/** Every matching part, for history_search (docs/history.md): hidden conversations left out. */
-	async hits(query: string, options: Omit<HitOptions, "exclude">, context: Context): Promise<HitResponse> {
+	async hits(query: string, options: Omit<HitOptions, "exclude"> & { also?: ReadonlySet<number> }, context: Context): Promise<HitResponse> {
 		await this.ready;
-		const { storage } = this.#host;
+		const { also, ...rest } = options;
 		const load = this.#loader(context);
-		return this.index.hits(query, load, { ...options, exclude: this.#hidden });
+		return this.index.hits(query, load, { ...rest, exclude: also === undefined ? this.#hidden : new Set([...this.#hidden, ...also]) });
 	}
 
 	/** The requests that are no answers (prompt cache refreshes, compactions), newest first. */

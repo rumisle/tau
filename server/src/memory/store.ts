@@ -1,59 +1,58 @@
-// The memory store (docs/memory.md): every change to a file under /memories is a version in one table that only grows,
-// with who made it; the current tree is each path's newest version. Beside it, what each chat last saw of each file
-// (for optimistic concurrency), how far dreams reviewed each chat, and the dreams.
-// One SQLite file beside the database, apart from durable's.
+// The memory store (docs/memory.md): every change to a memory file is a version in one table that only grows, with who
+// made it; the current tree is each path's newest version. Beside it, the dreams. One SQLite file beside the
+// database, apart from durable's.
+//
+// Concurrency is HTTP's conditional requests: a change to a file names the version it was based on (If-Match), and a
+// new file names none (If-None-Match: *). The store keeps no state about who saw what.
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { parse as parseYaml } from "yaml";
 
-export const ROOT = "/memories";
-
-/** A change's author: a chat and the entry it was at, or the user (from Settings) when both are absent. */
-export type Actor = { conversation?: number; entry?: number };
+/** A change's author: a chat, the model's call and the entry it is in; or the user (from Settings) when all are absent. */
+export type Actor = { conversation?: number; call?: string; entry?: number };
 
 export type Version = {
 	seq: number;
 	path: string;
-	/** Absent for a delete, and for a forgotten version. */
+	/** Absent for a delete, and for a redacted version. */
 	content?: string;
 	deleted: boolean;
 	redacted: boolean;
 	time: number;
 	conversation?: number;
+	call?: string;
 	entry?: number;
 };
 
-/** A change to one path: new content, or `null` to delete it. */
-export type Change = { path: string; content: string | null };
+/** New content for `path`, or `null` to delete it; `version` the one it was based on, absent for a new file. */
+export type Change = { path: string; content: string | null; version?: number };
 
-export type Refusal = {
-	path: string;
-	/** What is there now; absent when the path does not exist. */
-	current?: Version;
-	reason: "changed" | "unseen";
-};
+/**
+ * Why a change was refused: the file changed since `version` (`stale`), it exists and the change named no version
+ * (`exists`), or it does not exist and the change named one (`missing`).
+ */
+export type Refusal = { path: string; reason: "stale" | "exists" | "missing"; current?: Version };
 
 export class MemoryPathError extends Error {}
 
-/** `path` as stored: under /memories, no empty, `.` or `..` parts, no trailing slash. The root itself is `/memories`. */
+/** `path` as stored: from `/`, no empty, `.` or `..` parts, no trailing slash; `/` itself is the root. */
 export function normalizePath(path: string): string {
 	const trimmed = path.trim();
-	if (trimmed.includes("\\") || trimmed.includes("\0")) throw new MemoryPathError(`Not a memory path: ${path}`);
+	if (trimmed[0] !== "/" || trimmed.includes("\\") || trimmed.includes("\0")) throw new MemoryPathError(`Memory paths start with /: ${path}`);
 	const parts = trimmed.split("/").filter((part) => part !== "");
-	if (parts[0] !== "memories" || trimmed[0] !== "/") throw new MemoryPathError(`Memory paths start with ${ROOT}/: ${path}`);
 	if (parts.some((part) => part === "." || part === "..")) throw new MemoryPathError(`No . or .. in memory paths: ${path}`);
 	const normalized = `/${parts.join("/")}`;
 	if (normalized.length > 300) throw new MemoryPathError("Memory paths are at most 300 characters");
 	return normalized;
 }
 
-/** Whether `path` is `dir` or inside it. */
+/** Whether `path` is inside the directory `dir` (`/` holds every path). */
 export function within(path: string, dir: string): boolean {
-	return path === dir || path.startsWith(`${dir}/`);
+	return dir === "/" ? path !== "/" : path.startsWith(`${dir}/`);
 }
 
-/** A file at the top of /memories: in every memory chat's prompt whole. */
+/** A file at the top of the tree: in every memory chat's prompt whole. */
 export function isTop(path: string): boolean {
-	return path.lastIndexOf("/") === ROOT.length;
+	return path.lastIndexOf("/") === 0;
 }
 
 /** The front matter's `description`, when the file starts with one. */
@@ -68,7 +67,17 @@ export function description(content: string): string | undefined {
 	}
 }
 
-type Row = { seq: number; path: string; content: string | null; deleted: number; redacted: number; time: number; conversation: number | null; entry: number | null };
+type Row = {
+	seq: number;
+	path: string;
+	content: string | null;
+	deleted: number;
+	redacted: number;
+	time: number;
+	conversation: number | null;
+	call: string | null;
+	entry: number | null;
+};
 
 function version(row: Row): Version {
 	return {
@@ -79,17 +88,17 @@ function version(row: Row): Version {
 		redacted: row.redacted === 1,
 		time: row.time,
 		...(row.conversation === null ? {} : { conversation: row.conversation }),
+		...(row.call === null ? {} : { call: row.call }),
 		...(row.entry === null ? {} : { entry: row.entry }),
 	};
 }
 
-export type Dream = { conversation: number; started: number; covers: Record<string, number>; ended?: number; ok?: boolean };
+export type Dream = { conversation: number; started: number; ended?: number; ok?: boolean };
 
 export class MemoryStore {
 	readonly db: DatabaseSync;
 	readonly #now: () => number;
 	readonly #statements: Record<string, StatementSync> = {};
-	readonly #listeners = new Set<() => void>();
 
 	/** `file` omitted: in memory. */
 	constructor(file?: string, now: () => number = Date.now) {
@@ -106,23 +115,13 @@ export class MemoryStore {
 				redacted INTEGER NOT NULL DEFAULT 0,
 				time INTEGER NOT NULL,
 				conversation INTEGER,
+				call TEXT,
 				entry INTEGER
 			);
 			CREATE INDEX IF NOT EXISTS version_path ON version (path, seq);
-			CREATE TABLE IF NOT EXISTS seen (
-				conversation INTEGER NOT NULL,
-				path TEXT NOT NULL,
-				seq INTEGER NOT NULL,
-				PRIMARY KEY (conversation, path)
-			) WITHOUT ROWID;
-			CREATE TABLE IF NOT EXISTS reviewed (
-				conversation INTEGER PRIMARY KEY,
-				upto INTEGER NOT NULL
-			);
 			CREATE TABLE IF NOT EXISTS dream (
 				conversation INTEGER PRIMARY KEY,
 				started INTEGER NOT NULL,
-				covers TEXT NOT NULL,
 				ended INTEGER,
 				ok INTEGER
 			);
@@ -131,12 +130,6 @@ export class MemoryStore {
 
 	#statement(sql: string): StatementSync {
 		return (this.#statements[sql] ??= this.db.prepare(sql));
-	}
-
-	/** Called after every change to the tree. */
-	onChange(listener: () => void): () => void {
-		this.#listeners.add(listener);
-		return () => this.#listeners.delete(listener);
 	}
 
 	close(): void {
@@ -155,12 +148,12 @@ export class MemoryStore {
 		return latest === undefined || latest.deleted ? undefined : latest;
 	}
 
-	/** Every file that exists, by path; under `dir` when given. */
-	files(dir: string = ROOT): Version[] {
+	/** Every file that exists, by path; inside `dir` when given. */
+	files(dir = "/"): Version[] {
 		const rows = this.#statement(
 			"SELECT v.* FROM version v JOIN (SELECT path, MAX(seq) AS seq FROM version GROUP BY path) h ON v.seq = h.seq WHERE v.deleted = 0 ORDER BY v.path",
 		).all() as Row[];
-		return rows.map(version).filter((each) => within(each.path, dir) && each.path !== dir);
+		return rows.map(version).filter((each) => within(each.path, dir));
 	}
 
 	/** Every version of `path`, newest first. */
@@ -173,60 +166,34 @@ export class MemoryStore {
 		return (this.#statement("SELECT * FROM version WHERE seq < ? ORDER BY seq DESC LIMIT ?").all(before ?? Number.MAX_SAFE_INTEGER, limit) as Row[]).map(version);
 	}
 
-	/** The version of `path` the chat last saw. */
-	seen(conversation: number, path: string): number | undefined {
-		return (this.#statement("SELECT seq FROM seen WHERE conversation = ? AND path = ?").get(conversation, path) as { seq: number } | undefined)?.seq;
-	}
-
-	/** The chat has seen `path` as of its newest version. */
-	see(conversation: number, path: string): void {
-		const latest = this.latest(path);
-		if (latest !== undefined) this.#see(conversation, path, latest.seq);
-	}
-
-	#see(conversation: number, path: string, seq: number): void {
-		this.#statement("INSERT INTO seen (conversation, path, seq) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET seq = excluded.seq").run(conversation, path, seq);
-	}
-
-	/**
-	 * Changes several paths at once, or none. A chat's change to a path is refused when the path has a version the chat
-	 * has not seen: it exists and the chat never saw it, or it changed since. The user's (from Settings) is checked only
-	 * against the versions `expected` names, by path.
-	 */
-	change(actor: Actor, changes: readonly Change[], expected?: ReadonlyMap<string, number | undefined>): { seqs: number[] } | { refused: Refusal } {
+	/** Makes every change, or none: each checked against the version it names. */
+	change(actor: Actor, changes: readonly Change[]): { versions: number[] } | { refused: Refusal } {
 		this.db.exec("BEGIN IMMEDIATE");
 		try {
-			for (const { path } of changes) {
-				const latest = this.latest(path);
-				let base: number | undefined;
-				if (actor.conversation !== undefined) base = this.seen(actor.conversation, path);
-				else if (expected?.has(path) === true) base = expected.get(path);
-				else continue;
-				const exists = latest !== undefined && !latest.deleted;
-				const ok = exists ? base === latest.seq : base === undefined || base === latest?.seq;
-				if (!ok) {
+			for (const change of changes) {
+				const current = this.file(change.path);
+				const reason = current === undefined ? (change.version === undefined ? undefined : "missing") : change.version === undefined ? "exists" : change.version !== current.seq ? "stale" : undefined;
+				if (reason !== undefined) {
 					this.db.exec("ROLLBACK");
-					return { refused: { path, ...(exists ? { current: latest } : {}), reason: exists && base === undefined ? "unseen" : "changed" } };
+					return { refused: { path: change.path, reason, ...(current === undefined ? {} : { current }) } };
 				}
 			}
 			const time = this.#now();
-			const seqs: number[] = [];
+			const versions: number[] = [];
 			for (const { path, content } of changes) {
-				const result = this.#statement("INSERT INTO version (path, content, deleted, time, conversation, entry) VALUES (?, ?, ?, ?, ?, ?)").run(
+				const result = this.#statement("INSERT INTO version (path, content, deleted, time, conversation, call, entry) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
 					path,
 					content,
 					content === null ? 1 : 0,
 					time,
 					actor.conversation ?? null,
+					actor.call ?? null,
 					actor.entry ?? null,
 				);
-				const seq = Number(result.lastInsertRowid);
-				seqs.push(seq);
-				if (actor.conversation !== undefined) this.#see(actor.conversation, path, seq);
+				versions.push(Number(result.lastInsertRowid));
 			}
 			this.db.exec("COMMIT");
-			this.#changed();
-			return { seqs };
+			return { versions };
 		} catch (error) {
 			if (this.db.isTransaction) this.db.exec("ROLLBACK");
 			throw error;
@@ -235,7 +202,7 @@ export class MemoryStore {
 
 	/**
 	 * Blanks one past version's content, as Anthropic's memory store redacts: the history keeps that it was there and
-	 * who made it, not what it said. The current version of a file is changed instead (it would leave the file unknown).
+	 * who made it, not what it said. A file's current version is changed instead (it would leave the file unknown).
 	 */
 	redact(seq: number): "redacted" | "missing" | "current" {
 		const row = this.#statement("SELECT * FROM version WHERE seq = ?").get(seq) as Row | undefined;
@@ -245,41 +212,31 @@ export class MemoryStore {
 		return "redacted";
 	}
 
-	#changed(): void {
-		for (const listener of this.#listeners) listener();
-	}
-
-	/** The entry dreams reviewed the chat up to; 0 before any. */
-	reviewed(conversation: number): number {
-		return (this.#statement("SELECT upto FROM reviewed WHERE conversation = ?").get(conversation) as { upto: number } | undefined)?.upto ?? 0;
-	}
-
-	/** Dreams reviewed these chats up to these entries. */
-	cover(covers: Readonly<Record<string, number>>): void {
-		const update = this.#statement("INSERT INTO reviewed (conversation, upto) VALUES (?, ?) ON CONFLICT DO UPDATE SET upto = MAX(upto, excluded.upto)");
-		for (const [conversation, entry] of Object.entries(covers)) update.run(Number(conversation), entry);
-	}
-
 	isDream(conversation: number): boolean {
 		return this.#statement("SELECT 1 FROM dream WHERE conversation = ?").get(conversation) !== undefined;
 	}
 
-	addDream(dream: Dream): void {
-		this.#statement("INSERT INTO dream (conversation, started, covers) VALUES (?, ?, ?)").run(dream.conversation, dream.started, JSON.stringify(dream.covers));
+	addDream(conversation: number, started: number): void {
+		this.#statement("INSERT INTO dream (conversation, started) VALUES (?, ?)").run(conversation, started);
 	}
 
 	endDream(conversation: number, ok: boolean): void {
 		this.#statement("UPDATE dream SET ended = ?, ok = ? WHERE conversation = ?").run(this.#now(), ok ? 1 : 0, conversation);
 	}
 
+	/** Newest first. */
 	dreams(): Dream[] {
-		const rows = this.#statement("SELECT * FROM dream ORDER BY started DESC").all() as { conversation: number; started: number; covers: string; ended: number | null; ok: number | null }[];
+		const rows = this.#statement("SELECT * FROM dream ORDER BY started DESC").all() as { conversation: number; started: number; ended: number | null; ok: number | null }[];
 		return rows.map((row) => ({
 			conversation: row.conversation,
 			started: row.started,
-			covers: JSON.parse(row.covers) as Record<string, number>,
 			...(row.ended === null ? {} : { ended: row.ended }),
 			...(row.ok === null ? {} : { ok: row.ok === 1 }),
 		}));
+	}
+
+	/** When the last dream that ended well started. */
+	lastGoodDream(): number | undefined {
+		return (this.#statement("SELECT started FROM dream WHERE ok = 1 ORDER BY started DESC LIMIT 1").get() as { started: number } | undefined)?.started;
 	}
 }

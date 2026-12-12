@@ -470,7 +470,7 @@ is in flight safe (docs/sending.md).
 `{ conversationId, handoff? }` -> `{}`
 
 ### `memory.*`
-Settings > Memory (docs/memory.md). Paths are under `/memories`. A change is the user's: no chat, no entry.
+Settings > Memory (docs/memory.md). Paths start at `/`. A change is the user's: no chat, no entry.
 
 ```ts
 type Change = { seq: number; path: string; deleted?: true; redacted?: true; time: number; conversationId?: number; entryId?: number };
@@ -480,11 +480,10 @@ type Change = { seq: number; path: string; deleted?: true; redacted?: true; time
 - `memory.file { path }` -> `{ path, content, seq, versions: Change[] }` (newest first)
 - `memory.changes { before?: seq, limit? }` -> `{ changes: Change[] }`, newest first: the store's history, each linking to
   the chat that made it (a memory review's chat too)
-- `memory.write { path, content, seq? }`, `memory.delete { path, seq? }` -> `{ seq }`: `seq` is the version the change
-  was based on; when the file has a newer one, `busy`
+- `memory.write { path, content, seq? }`, `memory.delete { path, seq }` -> `{ seq }`: `seq` is the version the change
+  was based on, absent for a new file; `busy` when the file is at another version, exists for a new one, or is gone
 - `memory.redact { seq }` -> `{}`: blanks a past version's content; `bad_request` for a file's current version
-- `memory.dream` -> `{ conversationId }`: starts a memory review now; `bad_request` while memory is off, one runs, or no
-  chat has anything new
+- `memory.dream` -> `{ conversationId }`: starts a memory review now; `bad_request` while memory is off or one runs
 
 ## Ops
 

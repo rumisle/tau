@@ -25,7 +25,13 @@ import { Subagents } from "./subagent.ts";
 import { COMMAND_REPORT_KIND, isSubagentReport, SUBAGENT_REPORT_KIND } from "./reports.ts";
 
 /** What history reads from: the Harness for documents and contexts, the storage for entries, the server's ID for links. */
-export type HistoryHost = { readonly harness: Harness; readonly storage: Storage; readonly serverId: string };
+export type HistoryHost = {
+	readonly harness: Harness;
+	readonly storage: Storage;
+	readonly serverId: string;
+	/** Chats the caller's search leaves out: a memory review's, those out of its scope (docs/memory.md). */
+	outOfScope?(caller: ConversationId, context: Context): Promise<ReadonlySet<number> | undefined>;
+};
 
 export class HistoryError extends Error {}
 
@@ -80,7 +86,8 @@ export type SearchResult = { hits: SearchHitOut[]; total: number; complete?: fal
 
 /** The search index, as history_search reads it (src/search/service.ts). */
 export type HistoryIndex = {
-	hits(query: string, options: Omit<HitOptions, "exclude">, context: Context): Promise<HitResponse>;
+	/** `also`: chats left out besides the hidden ones. */
+	hits(query: string, options: Omit<HitOptions, "exclude"> & { also?: ReadonlySet<number> }, context: Context): Promise<HitResponse>;
 	title(conversationId: number): string | undefined;
 };
 
@@ -322,6 +329,7 @@ export class History {
 				return false;
 			}, context);
 		}
+		const outOfScope = await this.#host.outOfScope?.(caller, context);
 		const response = await index.hits(
 			args.query ?? "",
 			{
@@ -335,6 +343,7 @@ export class History {
 				now: cursor.n,
 				...(args.truncate === false ? { context: 10_000_000 } : {}),
 				...(skip === undefined ? {} : { skip }),
+				...(outOfScope === undefined ? {} : { also: outOfScope }),
 			},
 			context,
 		);

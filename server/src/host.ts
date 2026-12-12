@@ -129,7 +129,7 @@ export const SettingsDoc = defineDoc<{
 	 * Memory (docs/memory.md): off until a client turns it on; dreams on the default model until a client names one, over
 	 * the chats with memory on until a client widens them to every chat.
 	 */
-	memory?: { enabled?: boolean; dreamModel?: ModelRef; dreamScope?: DreamScope };
+	memory?: { enabled?: boolean; enabledAt?: number; dreamModel?: ModelRef; dreamScope?: DreamScope };
 }>({
 	kind: "tau.settings",
 	version: 1,
@@ -329,10 +329,10 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	registry.install(sendFileExtension(files));
 	registry.install(Channels);
 	// history_read and history_search (docs/history.md), over the Harness once it is open.
-	let opened: { harness: Harness; serverId: string } | undefined;
+	let opened: { harness: Harness; serverId: string; dreamer: Dreamer } | undefined;
 	const history = new History(() => {
 		if (opened === undefined) throw new Error("The server is still starting");
-		return { harness: opened.harness, storage, serverId: opened.serverId };
+		return { harness: opened.harness, storage, serverId: opened.serverId, outOfScope: (caller, readContext) => opened!.dreamer.outOfScope(caller, readContext) };
 	});
 	registry.install(historyExtension(history));
 	registry.install(contextFilesExtension(options.contextFilesAgentDir));
@@ -443,33 +443,29 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	memoryEnabled = savedSettings?.memory?.enabled === true;
 	dreamModel = savedSettings?.memory?.dreamModel;
 	dreamScope = savedSettings?.memory?.dreamScope ?? "memory";
+	let memoryEnabledAt = savedSettings?.memory?.enabledAt;
 	const dreamer = new Dreamer({
 		store: memoryStore,
 		harness: () => harness,
 		storage: () => storage,
 		enabled: () => memoryEnabled,
+		enabledSince: () => memoryEnabledAt,
 		scope: () => dreamScope,
-		// The user's own chats: no subagent, channel or hidden chat; with memory on, unless dreams read every chat.
-		readable: async (record, scope, readContext) => {
-			if (record.owner !== undefined) return false;
-			const meta = await harness.snapshot(MetaDoc, record.id, readContext);
-			if (meta?.hidden === true || meta?.channel !== undefined) return false;
-			return scope === "all" || selectsMemory(await harness.snapshot(AgentDoc, record.id, readContext));
-		},
+		hasMemory: async (record, readContext) => selectsMemory(await harness.snapshot(AgentDoc, record.id, readContext)),
+		timeZone: () => timeZone ?? systemTimeZone(),
 		model: () => {
 			const model = dreamModel ?? defaultModel;
 			const found = models.getModel(model.provider, model.modelId);
 			return { model, thinkingLevel: found === undefined ? defaultThinkingLevel : clampThinkingLevel(found, defaultThinkingLevel) };
 		},
 		extensions: () => [tauExtension, historyTools, memory],
-		link: (conversation, entry) => history.link(conversation, entry),
 		init: async (tx, id) => {
 			const meta = await tx.doc(MetaDoc, id);
 			meta.title = `Memory review ${new Date().toISOString().slice(0, 10)}`;
 			meta.hidden = true;
 		},
 	});
-	opened = { harness, serverId };
+	opened = { harness, serverId, dreamer };
 	accounts.start();
 	if (options.modelCatalog !== false) modelCatalogs.start();
 	// Continue runs the last process left unfinished.
@@ -581,12 +577,14 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 				const settings = await tx.doc(SettingsDoc);
 				const next = { ...settings.memory };
 				if (change.enabled !== undefined) next.enabled = change.enabled;
+				if (turnedOn) next.enabledAt = Date.now();
 				if (change.dreamModel === null) delete next.dreamModel;
 				else if (change.dreamModel !== undefined) next.dreamModel = change.dreamModel;
 				if (change.dreamScope !== undefined) next.dreamScope = change.dreamScope;
 				settings.memory = next;
 			}, context);
 			if (change.enabled !== undefined) memoryEnabled = change.enabled;
+			if (turnedOn) memoryEnabledAt = (await harness.snapshot(SettingsDoc, context))?.memory?.enabledAt;
 			if (change.dreamModel === null) dreamModel = undefined;
 			else if (change.dreamModel !== undefined) dreamModel = change.dreamModel;
 			if (change.dreamScope !== undefined) dreamScope = change.dreamScope;

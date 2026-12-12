@@ -8,17 +8,17 @@ import { AgentDoc, type ConversationId, SystemEntry } from "@earendil-works/pi-d
 import { ConversationReplica, TauClient } from "../src/client.ts";
 import { DEV_MODEL } from "../src/dev-model.ts";
 import { MetaDoc, type Host, openHost } from "../src/host.ts";
+import { dreamTimes } from "../src/memory/dream.ts";
 import { estimateTokens, renderTree, selectsMemory } from "../src/memory/extension.ts";
 import { description, MemoryStore, normalizePath } from "../src/memory/store.ts";
 import { type Server, serve } from "../src/server.ts";
 
 describe("memory store", () => {
-	test("paths live under /memories", () => {
-		assert.equal(normalizePath("/memories//topics/diet.md/"), "/memories/topics/diet.md");
-		assert.equal(normalizePath("/memories"), "/memories");
-		assert.throws(() => normalizePath("/etc/passwd"));
-		assert.throws(() => normalizePath("/memories/../x"));
-		assert.throws(() => normalizePath("memories/x"));
+	test("paths start at /", () => {
+		assert.equal(normalizePath("//topics/diet.md/"), "/topics/diet.md");
+		assert.equal(normalizePath("/"), "/");
+		assert.throws(() => normalizePath("topics/diet.md"));
+		assert.throws(() => normalizePath("/topics/../x"));
 	});
 
 	test("a description is the front matter's", () => {
@@ -27,45 +27,29 @@ describe("memory store", () => {
 		assert.equal(description("---\nnot: [valid\n---\n"), undefined);
 	});
 
-	test("a chat's change to a file it has not seen, or that changed since, is refused", () => {
+	test("a change names the version it was based on; a new file names none", () => {
 		const store = new MemoryStore();
-		const a = { conversation: 1, entry: 10 };
-		const b = { conversation: 2, entry: 20 };
-		const path = "/memories/topics/diet.md";
-		const first = store.change(a, [{ path, content: "eats meat" }]);
-		assert.ok("seqs" in first);
-		// B never saw it.
-		const unseen = store.change(b, [{ path, content: "vegetarian" }]);
-		assert.ok("refused" in unseen && unseen.refused.reason === "unseen" && unseen.refused.current?.content === "eats meat");
-		store.see(2, path);
-		assert.ok("seqs" in store.change(b, [{ path, content: "vegetarian" }]));
-		// A saw the version before B's.
-		const stale = store.change(a, [{ path, content: "eats meat, no eggs" }]);
-		assert.ok("refused" in stale && stale.refused.reason === "changed" && stale.refused.current?.content === "vegetarian");
-		// The user's change is checked only against the version it names.
-		assert.ok("refused" in store.change({}, [{ path, content: "x" }], new Map([[path, first.seqs[0]]])));
-		assert.ok("seqs" in store.change({}, [{ path, content: "vegan" }]));
-		assert.equal(store.file(path)?.content, "vegan");
-		assert.deepEqual(store.history(path).map((each) => [each.content, each.conversation ?? null]), [["vegan", null], ["vegetarian", 2], ["eats meat", 1]]);
-		store.close();
-	});
-
-	test("a new file needs nothing seen; one deleted since it was seen is refused", () => {
-		const store = new MemoryStore();
-		const path = "/memories/profile.md";
-		assert.ok("seqs" in store.change({ conversation: 1 }, [{ path, content: "one" }]));
-		store.see(2, path);
-		assert.ok("seqs" in store.change({ conversation: 1 }, [{ path, content: null }]));
-		const refused = store.change({ conversation: 2 }, [{ path, content: "two" }]);
-		assert.ok("refused" in refused && refused.refused.current === undefined);
+		const path = "/topics/diet.md";
+		const created = store.change({ conversation: 1 }, [{ path, content: "eats meat" }]);
+		assert.ok("versions" in created);
+		const v1 = created.versions[0]!;
+		const exists = store.change({ conversation: 2 }, [{ path, content: "x" }]);
+		assert.ok("refused" in exists && exists.refused.reason === "exists" && exists.refused.current?.seq === v1);
+		assert.ok("versions" in store.change({ conversation: 2 }, [{ path, content: "vegetarian", version: v1 }]));
+		const stale = store.change({ conversation: 1 }, [{ path, content: "eats meat, no eggs", version: v1 }]);
+		assert.ok("refused" in stale && stale.refused.reason === "stale" && stale.refused.current?.content === "vegetarian");
+		const missing = store.change({}, [{ path: "/nothing.md", content: "x", version: 3 }]);
+		assert.ok("refused" in missing && missing.refused.reason === "missing");
+		assert.deepEqual(store.history(path).map((each) => [each.content, each.conversation ?? null]), [["vegetarian", 2], ["eats meat", 1]]);
 		store.close();
 	});
 
 	test("a past version is redacted alone; the file as it is now is not", () => {
 		const store = new MemoryStore();
-		const path = "/memories/profile.md";
-		store.change({ conversation: 1 }, [{ path, content: "Ada\ndiagnosis X" }]);
-		store.change({ conversation: 1 }, [{ path, content: "Ada" }]);
+		const path = "/profile.md";
+		const first = store.change({ conversation: 1 }, [{ path, content: "Ada\ndiagnosis X" }]);
+		assert.ok("versions" in first);
+		store.change({ conversation: 1 }, [{ path, content: "Ada", version: first.versions[0] }]);
 		const [now, past] = store.history(path);
 		assert.equal(store.redact(now!.seq), "current");
 		assert.equal(store.redact(past!.seq), "redacted");
@@ -77,26 +61,40 @@ describe("memory store", () => {
 		store.close();
 	});
 
-	test("the prompt has the top files whole, the others by description, cut at the budget", () => {
+	test("the prompt has the top files whole with their versions, the others by description, cut at the budget", () => {
 		const store = new MemoryStore();
 		store.change({}, [
-			{ path: "/memories/profile.md", content: "Name: Ada" },
-			{ path: "/memories/topics/diet.md", content: "---\ndescription: Diet; read before food\n---\n- vegetarian" },
-			{ path: "/memories/people/bob.md", content: "Bob" },
+			{ path: "/profile.md", content: "Name: Ada" },
+			{ path: "/topics/diet.md", content: "---\ndescription: Diet; read before food\n---\n- vegetarian" },
+			{ path: "/people/bob.md", content: "Bob" },
 		]);
-		const tree = renderTree(store, 7);
-		assert.match(tree, /<file path="\/memories\/profile.md">\nName: Ada\n<\/file>/);
-		assert.match(tree, /- \/memories\/topics\/diet.md: Diet; read before food/);
-		assert.match(tree, /- \/memories\/people\/bob.md\n/);
+		const tree = renderTree(store);
+		assert.match(tree, new RegExp(`<file path="/profile.md" version="${store.file("/profile.md")!.seq}">\nName: Ada\n</file>`));
+		assert.match(tree, /- \/topics\/diet.md: Diet; read before food/);
+		assert.match(tree, /- \/people\/bob.md\n/);
 		assert.doesNotMatch(tree, /vegetarian/);
-		assert.equal(store.seen(7, "/memories/profile.md"), store.file("/memories/profile.md")!.seq, "the top files shown count as seen");
-		assert.equal(store.seen(7, "/memories/topics/diet.md"), undefined);
-		store.change({}, [{ path: "/memories/preferences.md", content: Array.from({ length: 200 }, (_, index) => `line ${index} of a long file`).join("\n") }]);
-		const cut = renderTree(store, 8, 300);
+		store.change({}, [{ path: "/preferences.md", content: Array.from({ length: 200 }, (_, index) => `line ${index} of a long file`).join("\n") }]);
+		const cut = renderTree(store, 300);
 		assert.ok(estimateTokens(cut) < 340);
-		assert.match(cut, /more lines not shown: the top of \/memories is over its budget/);
-		assert.equal(store.seen(8, "/memories/preferences.md"), undefined, "a file cut short is not seen");
+		assert.match(cut, /more lines not shown: the top of the tree is over its budget/);
 		store.close();
+	});
+
+	test("dreams are at 5:12 in the server's time zone", () => {
+		const zone = "Asia/Shanghai";
+		// 2026-12-12 10:00 in Shanghai.
+		const now = Date.UTC(2026, 11, 12, 2, 0);
+		const { last, next } = dreamTimes(now, zone);
+		assert.equal(last, Date.UTC(2026, 11, 11, 21, 12));
+		assert.equal(next, Date.UTC(2026, 11, 12, 21, 12));
+		// Before 5:12: yesterday's and today's.
+		const early = dreamTimes(Date.UTC(2026, 11, 11, 20, 0), zone);
+		assert.equal(early.last, Date.UTC(2026, 11, 10, 21, 12));
+		assert.equal(early.next, Date.UTC(2026, 11, 11, 21, 12));
+		// A zone with daylight saving: 5:12 is 5:12 on either side of it.
+		const spring = dreamTimes(Date.UTC(2026, 2, 9, 12, 0), "America/New_York");
+		assert.equal(spring.last, Date.UTC(2026, 2, 9, 9, 12));
+		assert.equal(spring.next, Date.UTC(2026, 2, 10, 9, 12));
 	});
 });
 
@@ -164,13 +162,14 @@ describe("memory in chats", () => {
 	}
 
 	const tool = (replica: ConversationReplica, args: Record<string, unknown>) => say(replica, `!tool memory ${JSON.stringify(args)}`);
+	const version = (path: string) => host.memory.store.file(path)!.seq;
 
 	test("off until Settings turn it on; a chat takes its switch when it is created", async () => {
 		const hello = await client.request("settings.configure", {});
 		assert.deepEqual(hello.memory, { enabled: false, dreamScope: "memory" });
 		const before = await chat();
 		assert.equal(before.memory, false, "the server's switch is off");
-		await say(before.replica, "!tool memory command=view path=/memories");
+		await say(before.replica, "!tool memory command=view path=/");
 		assert.match(await lastResult(before.replica.id), /not|unknown|available/i, "no memory tool in a chat without memory");
 
 		const on = await client.request("settings.configure", { memory: { enabled: true } });
@@ -179,12 +178,13 @@ describe("memory in chats", () => {
 		assert.equal((await chat({ memory: false })).memory, false);
 	});
 
-	test("a chat writes memory, with attribution; its prompt shows the top and keeps it while writes go on elsewhere", async () => {
+	test("a chat writes memory, linked to the entry with its call; its prompt shows the top and keeps it while writes go on elsewhere", async () => {
 		const { replica: a } = await chat();
-		await tool(a, { command: "create", path: "/memories/profile.md", file_text: "Name: Ada" });
-		assert.equal(await lastResult(a.id), "Created /memories/profile.md.");
+		await tool(a, { command: "create", path: "/profile.md", file_text: "Name: Ada" });
+		const v1 = version("/profile.md");
+		assert.equal(await lastResult(a.id), `Created /profile.md (version ${v1}).`);
 		const { changes } = await client.request("memory.changes", {});
-		assert.equal(changes[0].path, "/memories/profile.md");
+		assert.equal(changes[0].path, "/profile.md");
 		assert.equal(changes[0].conversationId, a.id);
 		const call = (await entries(a.id)).findLast((entry) => entry.kind === "pi.assistant" && JSON.stringify(entry.model).includes("toolCall"))!;
 		assert.equal(changes[0].entryId, call.id, "the entry with the call");
@@ -192,21 +192,24 @@ describe("memory in chats", () => {
 		const { replica: b } = await chat();
 		await say(b, "hello");
 		const [shown] = await memorySections(b.id);
-		assert.match(shown!, /<file path="\/memories\/profile.md">\nName: Ada\n<\/file>/);
+		assert.match(shown!, new RegExp(`<file path="/profile.md" version="${v1}">\nName: Ada\n</file>`));
 		assert.match(shown!, /What to keep/);
 
 		// A writes again; B's prompt does not move.
-		await tool(a, { command: "str_replace", path: "/memories/profile.md", old_str: "Ada", new_str: "Ada Lovelace" });
-		assert.equal(await lastResult(a.id), "Changed /memories/profile.md.");
+		await tool(a, { command: "str_replace", path: "/profile.md", version: v1, old_str: "Ada", new_str: "Ada Lovelace" });
+		const v2 = version("/profile.md");
+		assert.equal(await lastResult(a.id), `Changed /profile.md (version ${v2}).`);
 		await say(b, "again");
 		assert.equal((await memorySections(b.id)).length, 1, "no memory delta in a running chat");
 
-		// B saw the old version in its prompt: its change is refused with the file as it is now, then goes through.
-		await tool(b, { command: "str_replace", path: "/memories/profile.md", old_str: "Name", new_str: "Full name" });
-		assert.match(await lastResult(b.id), /^Refused: \/memories\/profile.md changed since you last saw it[\s\S]*Ada Lovelace/);
-		await tool(b, { command: "str_replace", path: "/memories/profile.md", old_str: "Name", new_str: "Full name" });
-		assert.equal(await lastResult(b.id), "Changed /memories/profile.md.");
-		const file = await client.request("memory.file", { path: "/memories/profile.md" });
+		// B changes the version its prompt showed: refused with the file as it is now, then made on that.
+		await tool(b, { command: "str_replace", path: "/profile.md", version: v1, old_str: "Name", new_str: "Full name" });
+		assert.match(await lastResult(b.id), new RegExp(`^Refused: /profile.md is at version ${v2} now, not ${v1}[\\s\\S]*Ada Lovelace[\\s\\S]*version: ${v2}`));
+		await tool(b, { command: "str_replace", path: "/profile.md", old_str: "Name", new_str: "Full name" });
+		assert.match(await lastResult(b.id), /^Refused: \/profile.md exists, at version/, "a change to a file names its version");
+		await tool(b, { command: "str_replace", path: "/profile.md", version: v2, old_str: "Name", new_str: "Full name" });
+		assert.equal(await lastResult(b.id), `Changed /profile.md (version ${version("/profile.md")}).`);
+		const file = await client.request("memory.file", { path: "/profile.md" });
 		assert.equal(file.content, "Full name: Ada Lovelace");
 		assert.equal(file.versions.length, 3);
 	});
@@ -214,7 +217,7 @@ describe("memory in chats", () => {
 	test("after a compaction cuts the section out, the next request shows the store as it is then", async () => {
 		const { replica } = await chat();
 		for (const word of ["alpha", "beta", "gamma", "delta"]) await say(replica, `${word} ${"filler ".repeat(60)}`);
-		await client.request("memory.write", { path: "/memories/preferences.md", content: "Short answers" });
+		await client.request("memory.write", { path: "/preferences.md", content: "Short answers" });
 		await say(replica, "epsilon");
 		assert.equal((await memorySections(replica.id)).length, 1);
 		assert.doesNotMatch((await memorySections(replica.id))[0]!, /Short answers/);
@@ -226,17 +229,19 @@ describe("memory in chats", () => {
 		assert.match(sections[1]!, /Short answers/);
 	});
 
-	test("view, rename and delete; the tree as Settings list it", async () => {
+	test("view, rename and delete, file by file; the tree as Settings list it", async () => {
 		const { replica } = await chat();
-		await tool(replica, { command: "create", path: "/memories/topics/diet.md", file_text: "---\ndescription: Diet; read before food\n---\n- vegetarian" });
-		await tool(replica, { command: "view", path: "/memories" });
-		assert.match(await lastResult(replica.id), /\/memories\/topics\/diet.md\tDiet; read before food/);
-		await tool(replica, { command: "rename", old_path: "/memories/topics", new_path: "/memories/areas" });
-		assert.equal(await lastResult(replica.id), "Renamed /memories/topics to /memories/areas.");
+		await tool(replica, { command: "create", path: "/topics/diet.md", file_text: "---\ndescription: Diet; read before food\n---\n- vegetarian" });
+		await tool(replica, { command: "view", path: "/" });
+		assert.match(await lastResult(replica.id), new RegExp(`\\t${version("/topics/diet.md")}\\t/topics/diet.md\\tDiet; read before food`));
+		await tool(replica, { command: "rename", old_path: "/topics", new_path: "/areas", version: 1 });
+		assert.match(await lastResult(replica.id), /is a directory: rename its files one by one/);
+		await tool(replica, { command: "rename", old_path: "/topics/diet.md", new_path: "/areas/diet.md", version: version("/topics/diet.md") });
+		assert.match(await lastResult(replica.id), /^Renamed \/topics\/diet.md to \/areas\/diet.md/);
 		const { files } = await client.request("memory.files", {});
-		assert.ok(files.some((each: { path: string; description?: string }) => each.path === "/memories/areas/diet.md" && each.description === "Diet; read before food"));
-		await tool(replica, { command: "delete", path: "/memories/areas" });
-		assert.equal(await lastResult(replica.id), "Deleted /memories/areas and its 1 file.");
+		assert.ok(files.some((each: { path: string; description?: string }) => each.path === "/areas/diet.md" && each.description === "Diet; read before food"));
+		await tool(replica, { command: "delete", path: "/areas/diet.md", version: version("/areas/diet.md") });
+		assert.equal(await lastResult(replica.id), "Deleted /areas/diet.md.");
 	});
 
 	test("a subagent and a fork keep the chat's memory", async () => {
@@ -254,43 +259,51 @@ describe("memory in chats", () => {
 		assert.equal(dialog.memory, true);
 	});
 
-	test("a dream reviews every chat with memory that has something new, hidden; widened, every chat; what it reviewed counts once it ends well", async () => {
+	test("a dream is told when the last review was; its search finds chats in its scope; widened, every chat", async () => {
 		const plain = await chat({ memory: false });
-		await say(plain.replica, "a chat without memory");
-		// The subagents' reports and their chats' answers to them are in.
+		await say(plain.replica, "kumquat without memory");
+		const withMemory = await chat();
+		await say(withMemory.replica, "kumquat with memory");
 		await host.harness.waitForIdle(BACKGROUND_CONTEXT);
-		const dream = async (): Promise<string> => {
+		const dream = async (): Promise<number> => {
 			const { conversationId } = await client.request("memory.dream", {});
 			assert.equal((await host.harness.snapshot(MetaDoc, conversationId as ConversationId, BACKGROUND_CONTEXT))?.hidden, true);
 			await (await host.harness.conversation(conversationId as ConversationId, BACKGROUND_CONTEXT))!.waitForIdle(BACKGROUND_CONTEXT);
 			// Its answer is in; its end is counted a moment later.
 			for (let tries = 0; tries < 50 && host.memory.store.dreams()[0]?.ended === undefined; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
 			assert.equal(host.memory.store.dreams()[0]?.ok, true);
-			return JSON.stringify((await entries(conversationId)).find((entry) => entry.kind === "pi.user")!.model);
+			return conversationId;
+		};
+		const chats = async (caller: number) => {
+			const found = await host.history.search(caller as ConversationId, { query: "kumquat" }, BACKGROUND_CONTEXT);
+			return new Set(found.hits.map((hit) => hit.chat.link));
 		};
 		const first = await dream();
-		assert.match(first, /Chats to review/);
-		assert.doesNotMatch(first, new RegExp(`/${plain.replica.id}/`), "a chat without memory is not read");
-		await assert.rejects(client.request("memory.dream", {}), /No chat has anything new/);
+		assert.match(JSON.stringify((await entries(first)).find((entry) => entry.kind === "pi.user")!.model), /There was no review before this one/);
+		const inScope = await chats(first);
+		assert.ok(inScope.has(host.history.link(withMemory.replica.id)));
+		assert.ok(!inScope.has(host.history.link(plain.replica.id)), "a chat without memory is out of the scope");
+		assert.ok((await chats(withMemory.replica.id)).has(host.history.link(plain.replica.id)), "a chat's own search is not scoped");
+
 		await client.request("settings.configure", { memory: { dreamScope: "all" } });
-		const widened = await dream();
-		assert.match(widened, new RegExp(`/${plain.replica.id}/`), "every chat, once widened");
-		assert.doesNotMatch(widened, /Memory review/);
+		const second = await dream();
+		assert.match(JSON.stringify((await entries(second)).find((entry) => entry.kind === "pi.user")!.model), /The last review was at/);
+		assert.ok((await chats(second)).has(host.history.link(plain.replica.id)), "every chat, once widened");
 		await client.request("settings.configure", { memory: { dreamScope: "memory" } });
 	});
 
-	test("with the server's switch off the tool says so; Settings still change the store", async () => {
+	test("with the server's switch off the tool says so; Settings still change the store, by version", async () => {
 		const { replica } = await chat();
 		await client.request("settings.configure", { memory: { enabled: false } });
-		await tool(replica, { command: "view", path: "/memories" });
+		await tool(replica, { command: "view", path: "/" });
 		assert.match(await lastResult(replica.id), /Memory is turned off/);
-		await client.request("memory.write", { path: "/memories/notes.md", content: "kept" });
-		assert.equal((await client.request("memory.file", { path: "/memories/notes.md" })).content, "kept");
-		await client.request("memory.write", { path: "/memories/notes.md", content: "kept, changed" });
-		const { versions } = await client.request("memory.file", { path: "/memories/notes.md" });
+		const { seq } = await client.request("memory.write", { path: "/notes.md", content: "kept" });
+		await assert.rejects(client.request("memory.write", { path: "/notes.md", content: "again" }), /exists, at version/);
+		await client.request("memory.write", { path: "/notes.md", content: "kept, changed", seq });
+		const { versions } = await client.request("memory.file", { path: "/notes.md" });
 		await assert.rejects(client.request("memory.redact", { seq: versions[0].seq }), /change the file first/);
 		await client.request("memory.redact", { seq: versions[1].seq });
-		assert.equal((await client.request("memory.file", { path: "/memories/notes.md" })).versions[1].redacted, true);
+		assert.equal((await client.request("memory.file", { path: "/notes.md" })).versions[1].redacted, true);
 		await client.request("settings.configure", { memory: { enabled: true } });
 	});
 });
@@ -302,13 +315,13 @@ test("a dream left going by a stopped server is followed after the restart", asy
 		const conversation = await host.harness.createConversation({ ownership: { kind: "ownerless" }, agent: { model: DEV_MODEL } }, BACKGROUND_CONTEXT);
 		await conversation.submit({ type: "input", content: "reviewed" }, BACKGROUND_CONTEXT);
 		await conversation.waitForIdle(BACKGROUND_CONTEXT);
-		host.memory.store.addDream({ conversation: conversation.id, started: Date.now(), covers: { "5": 42 } });
+		host.memory.store.addDream(conversation.id, Date.now());
 		await host.close();
 		host = await openHost({ database: join(dir, "tau.db"), devTokensPerSecond: 20_000, cwd: tmpdir(), modelCatalog: false });
 		try {
 			for (let tries = 0; tries < 100 && host.memory.store.dreams()[0]?.ended === undefined; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
 			assert.equal(host.memory.store.dreams()[0]?.ok, true);
-			assert.equal(host.memory.store.reviewed(5), 42);
+			assert.ok(host.memory.store.lastGoodDream() !== undefined);
 		} finally {
 			await host.close();
 		}

@@ -3,7 +3,7 @@
 import type { Host } from "../host.ts";
 import { int, limit, ProtocolError, str } from "../protocol.ts";
 import { DreamError } from "./dream.ts";
-import { description, MemoryPathError, normalizePath, ROOT, type Version } from "./store.ts";
+import { description, MemoryPathError, normalizePath, type Version } from "./store.ts";
 
 export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.changes", "memory.write", "memory.delete", "memory.redact", "memory.dream"]);
 
@@ -23,7 +23,7 @@ function change(version: Version) {
 function path(params: Record<string, unknown>): string {
 	try {
 		const value = normalizePath(str(params, "path"));
-		if (value === ROOT) throw new MemoryPathError(`${ROOT} is the directory of every file`);
+		if (value === "/") throw new MemoryPathError("/ is the directory of every file");
 		return value;
 	} catch (error) {
 		if (error instanceof MemoryPathError) throw new ProtocolError("bad_request", error.message);
@@ -53,11 +53,14 @@ export async function memoryRequest(host: Host, method: string, params: Record<s
 		case "memory.delete": {
 			const at = path(params);
 			const content = method === "memory.write" ? str(params, "content") : null;
-			if (content === null && store.file(at) === undefined) throw new ProtocolError("not_found", `No memory file ${at}`);
+			// As the tool: a change to a file names its version; a new file none.
 			const seq = int(params, "seq", true);
-			const result = store.change({}, [{ path: at, content }], seq === undefined ? undefined : new Map([[at, seq]]));
-			if ("refused" in result) throw new ProtocolError("busy", `${at} changed since version ${seq}; it is now version ${result.refused.current?.seq ?? "deleted"}`);
-			return { seq: result.seqs[0] };
+			const result = store.change({}, [{ path: at, content, ...(seq === undefined ? {} : { version: seq }) }]);
+			if ("refused" in result) {
+				const { reason, current } = result.refused;
+				throw new ProtocolError("busy", reason === "missing" ? `No memory file ${at}` : reason === "exists" ? `${at} exists, at version ${current!.seq}` : `${at} is at version ${current!.seq} now, not ${seq}`);
+			}
+			return { seq: result.versions[0] };
 		}
 		case "memory.redact": {
 			const seq = int(params, "seq");
