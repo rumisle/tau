@@ -232,8 +232,8 @@ final class MockStore: TauStore, TauServer {
 
     private(set) var memory = MemorySettings(enabled: true, dreamModel: nil, dreamScope: "memory")
     private var memoryFiles: [String: (content: String, seq: Int, time: Date)] = [
-        "/profile.md": ("Ada, a software engineer in Shanghai.\nWorks on tau: its server in TypeScript, its iOS app in Swift.", 3, Date().addingTimeInterval(-86_400)),
-        "/preferences.md": ("- Short answers; tables for comparisons.\n- Chinese for conversation, English for code and commits.", 5, Date().addingTimeInterval(-7_200)),
+        "/profile.md": ("Ada, a software engineer in Lisbon.\nWorks on tau: its server in TypeScript, its iOS app in Swift.", 3, Date().addingTimeInterval(-86_400)),
+        "/preferences.md": ("- Short answers; tables for comparisons.\n- Portuguese for conversation, English for code and commits.", 5, Date().addingTimeInterval(-7_200)),
         "/topics/diet.md": ("---\ndescription: Diet and food constraints; read before suggesting food or restaurants\n---\n- 2026-12: vegetarian", 8, Date().addingTimeInterval(-3_600)),
         "/projects/tau.md": ("---\ndescription: tau's design decisions; read when working on tau\n---\n- Memory: files with versions, dreaming at 5:12.", 9, Date().addingTimeInterval(-600)),
     ]
