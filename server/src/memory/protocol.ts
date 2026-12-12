@@ -1,0 +1,75 @@
+// The `memory.*` methods (docs/memory.md, docs/protocol.md): Settings > Memory reads the store and changes it as the
+// user; a change names the version it was based on, checked as a chat's would be.
+import type { Host } from "../host.ts";
+import { int, limit, ProtocolError, str } from "../protocol.ts";
+import { DreamError } from "./dream.ts";
+import { description, MemoryPathError, normalizePath, ROOT, type Version } from "./store.ts";
+
+export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.changes", "memory.write", "memory.delete", "memory.forget", "memory.dream"]);
+
+/** A version as the apps show it: no content, who made it. */
+function change(version: Version) {
+	return {
+		seq: version.seq,
+		path: version.path,
+		...(version.deleted ? { deleted: true as const } : {}),
+		...(version.redacted ? { redacted: true as const } : {}),
+		time: version.time,
+		...(version.conversation === undefined ? {} : { conversationId: version.conversation }),
+		...(version.entry === undefined ? {} : { entryId: version.entry }),
+	};
+}
+
+function path(params: Record<string, unknown>): string {
+	try {
+		const value = normalizePath(str(params, "path"));
+		if (value === ROOT) throw new MemoryPathError(`${ROOT} is the directory of every file`);
+		return value;
+	} catch (error) {
+		if (error instanceof MemoryPathError) throw new ProtocolError("bad_request", error.message);
+		throw error;
+	}
+}
+
+export async function memoryRequest(host: Host, method: string, params: Record<string, unknown>): Promise<unknown> {
+	const { store, dreamer } = host.memory;
+	switch (method) {
+		case "memory.files":
+			return {
+				files: store.files().map((file) => {
+					const about = description(file.content ?? "");
+					return { path: file.path, ...(about === undefined ? {} : { description: about }), bytes: Buffer.byteLength(file.content ?? ""), seq: file.seq, time: file.time };
+				}),
+			};
+		case "memory.file": {
+			const at = path(params);
+			const file = store.file(at);
+			if (file === undefined) throw new ProtocolError("not_found", `No memory file ${at}`);
+			return { path: at, content: file.content ?? "", seq: file.seq, versions: store.history(at).map(change) };
+		}
+		case "memory.changes":
+			return { changes: store.changes(limit(params), int(params, "before", true)).map(change) };
+		case "memory.write":
+		case "memory.delete": {
+			const at = path(params);
+			const content = method === "memory.write" ? str(params, "content") : null;
+			if (content === null && store.file(at) === undefined) throw new ProtocolError("not_found", `No memory file ${at}`);
+			const seq = int(params, "seq", true);
+			const result = store.change({}, [{ path: at, content }], seq === undefined ? undefined : new Map([[at, seq]]));
+			if ("refused" in result) throw new ProtocolError("busy", `${at} changed since version ${seq}; it is now version ${result.refused.current?.seq ?? "deleted"}`);
+			return { seq: result.seqs[0] };
+		}
+		case "memory.forget":
+			store.forget(path(params));
+			return {};
+		case "memory.dream":
+			try {
+				return { conversationId: await dreamer.now() };
+			} catch (error) {
+				if (error instanceof DreamError) throw new ProtocolError("bad_request", error.message);
+				throw error;
+			}
+		default:
+			throw new ProtocolError("bad_request", `Unknown method ${method}`);
+	}
+}

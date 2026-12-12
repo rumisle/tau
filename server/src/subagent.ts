@@ -49,6 +49,7 @@ import { MetaDoc, ServerDoc, SettingsDoc } from "./host.ts";
 import { isNested, modelCallId, SubagentEntry } from "./shown.ts";
 import { formatDuration } from "./time.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
+import { MemorySelection, selectsMemory } from "./memory/extension.ts";
 
 function taskTitle(task: string): string {
 	const line = task.replace(/\s+/g, " ").trim();
@@ -169,15 +170,17 @@ function chatLink(serverId: string, id: ConversationId): string {
  * What a subagent at `depth` is told, and whether it has the subagent tool: below the depth Settings allow, it may
  * start subagents of its own. Facts only: who started it, and where its answers go.
  */
-async function subagentAgent(tx: Tx, name: string, leader: ConversationId, depth: number, forked: boolean): Promise<{ extensions: { add: Extension[] } | { remove: Extension[] }; instructions: string }> {
+async function subagentAgent(tx: Tx, name: string, leader: ConversationId, depth: number, forked: boolean): Promise<{ extensions: { add?: Extension[]; remove?: Extension[] }; instructions: string }> {
 	const limit = (await tx.doc(SettingsDoc)).subagentDepth ?? DEFAULT_SUBAGENT_DEPTH;
+	// The selection is written whole: memory as the leader has it (docs/memory.md).
+	const memory = selectsMemory(await tx.doc(AgentDoc, leader)) ? [MemorySelection] : [];
 	const title = (await tx.doc(MetaDoc, leader)).title;
 	const link = chatLink((await tx.doc(ServerDoc)).id, leader);
 	const chat = title === undefined ? `the chat ${link}` : `the chat "${title}" (${link})`;
 	const instructions = forked
 		? `You are the subagent "${name}", forked from ${chat}: the messages before the task are that chat's, up to where it started you. At the end of each run, your last message goes back to it as your report.`
 		: `You are the subagent "${name}" of ${chat}, which started you with the message below. At the end of each run, your last message goes back to that chat as your report.`;
-	return { extensions: depth < limit ? { add: [Subagent] } : { remove: [Subagent] }, instructions };
+	return { extensions: depth < limit ? { add: [Subagent, ...memory] } : { add: memory, remove: [Subagent] }, instructions };
 }
 
 /** The conversation's subagents by name, and the `Reporter` of each message sent before run-end reports. */

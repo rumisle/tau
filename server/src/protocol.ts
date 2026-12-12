@@ -53,6 +53,8 @@ export type Dialog = {
 	hidden?: true;
 	/** Pinned to the top of its list; higher first. */
 	pinned?: number;
+	/** Memory is on in this chat (docs/memory.md), fixed when it was created. */
+	memory?: true;
 	/** A fork's: what the history it started with cost. */
 	spentBefore?: number;
 	/**

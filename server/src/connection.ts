@@ -37,6 +37,8 @@ import type { KindName } from "./search/index.ts";
 import type { Search } from "./search/service.ts";
 import { channelOf, postAsUser } from "./channels.ts";
 import { CreatesDoc, type Host, MetaDoc } from "./host.ts";
+import { MemorySelection, selectsMemory } from "./memory/extension.ts";
+import { MEMORY_METHODS, memoryRequest } from "./memory/protocol.ts";
 import type { ActivityRow } from "./devices.ts";
 import type { Notifier } from "./notifier.ts";
 import { isPushKey } from "./seal.ts";
@@ -337,7 +339,16 @@ export class Connection {
 					if (zone !== "" && !isTimeZone(zone)) throw new ProtocolError("bad_request", `Unknown time zone ${zone}`);
 					await this.#host.setTimeZone(zone === "" ? undefined : zone);
 				}
-				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#host.subagentDepth, ...this.#timeZones() };
+				const memory = obj(params, "memory");
+				if (memory !== undefined) {
+					if (memory.enabled !== undefined && typeof memory.enabled !== "boolean") throw new ProtocolError("bad_request", "memory.enabled must be a boolean");
+					const dream = memory.dreamModel === null ? null : obj(memory, "dreamModel");
+					await this.#host.setMemory({
+						...(memory.enabled === undefined ? {} : { enabled: memory.enabled as boolean }),
+						...(dream === undefined ? {} : { dreamModel: dream === null ? null : { provider: str(dream, "provider"), modelId: str(dream, "modelId") } }),
+					});
+				}
+				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#host.subagentDepth, ...this.#timeZones(), memory: this.#memorySettings() };
 			}
 			case "search": {
 				if (this.#search === undefined) throw new ProtocolError("bad_request", "Search is not available");
@@ -402,10 +413,12 @@ export class Connection {
 				// The defaults are fixed in the conversation now: changing them later moves no existing conversation.
 				const model = (patch.model as ModelRef | undefined) ?? this.#host.defaultModel;
 				const thinkingLevel = this.#fitThinking(model, (patch.thinkingLevel as ModelThinkingLevel | undefined) ?? this.#host.defaultThinkingLevel);
+				// Memory (docs/memory.md): on unless the client says not, while the server's switch is on; fixed from now on.
+				const memory = this.#host.memory.enabled && params.memory !== false;
 				const conversation = await harness.createConversation(
 					{
 						ownership: { kind: "ownerless" },
-						agent: await agentChange({ model, ...patch, thinkingLevel: thinkingLevel === "off" ? undefined : thinkingLevel }),
+						agent: { ...(await agentChange({ model, ...patch, thinkingLevel: thinkingLevel === "off" ? undefined : thinkingLevel })), ...(memory ? { extensions: { add: [MemorySelection] } } : {}) },
 						init: async (tx, id) => {
 							const meta = await tx.doc(MetaDoc, id);
 							if (title !== undefined) meta.title = title;
@@ -453,7 +466,7 @@ export class Connection {
 					...agent,
 					instructions: forkInstructions(this.#host.serverId, sourceTitle, conversation.id),
 					// A subagent's fork is a chat: no longer told it is a subagent, and it may start its own.
-					...(sourceRecord?.owner === undefined ? {} : { extensions: { add: [Subagent] } }),
+					...(sourceRecord?.owner === undefined ? {} : { extensions: { add: [Subagent, ...(selectsMemory(await harness.snapshot(AgentDoc, conversation.id, context)) ? [MemorySelection] : [])] } }),
 				};
 				const fork = await conversation.fork(
 					at,
@@ -585,6 +598,7 @@ export class Connection {
 				return {};
 			}
 			default:
+				if (MEMORY_METHODS.has(method)) return memoryRequest(this.#host, method, params);
 				throw new ProtocolError("bad_request", `Unknown method ${method}`);
 		}
 	}
@@ -604,6 +618,7 @@ export class Connection {
 			compaction: this.#host.compactionThreshold,
 			subagentDepth: this.#host.subagentDepth,
 			...this.#timeZones(),
+			memory: this.#memorySettings(),
 			// Whether it can send Apple's pushes: it has the account's APNs key.
 			apns: this.#notifier?.canPush === true,
 			// The largest file it keeps (docs/files.md).
@@ -814,6 +829,11 @@ export class Connection {
 	}
 
 	/** The time zone Settings name (null: none, the machine's is used) and the machine's. */
+	#memorySettings(): { enabled: boolean; dreamModel?: ModelRef } {
+		const { enabled, dreamModel } = this.#host.memory;
+		return { enabled, ...(dreamModel === undefined ? {} : { dreamModel }) };
+	}
+
 	#timeZones(): { timeZone: string | null; systemTimeZone: string } {
 		return { timeZone: this.#host.timeZoneIsSystem ? null : this.#host.timeZone, systemTimeZone: systemTimeZone() };
 	}
