@@ -306,6 +306,15 @@ final class MockStore: TauStore, TauServer {
         return .single(1)
     }
 
+    func memoryDreams() -> Signal<[MemoryDream], RequestError> {
+        let day = 86_400.0
+        return .single([
+            MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5), ended: Date().addingTimeInterval(-3_600 * 5 + 95), ok: true, files: 3),
+            MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5 - day), ended: Date().addingTimeInterval(-3_600 * 5 - day + 4), ok: true, files: 0),
+            MemoryDream(conversationId: 1, started: Date().addingTimeInterval(-3_600 * 5 - day * 2), ended: Date().addingTimeInterval(-3_600 * 5 - day * 2 + 30), ok: false, files: 0),
+        ])
+    }
+
     func chatMemory(_ id: Int) -> ChatMemory {
         let isDraft = self.drafts.contains(id)
         let on = self.chatMemories[id] ?? self.memory.enabled

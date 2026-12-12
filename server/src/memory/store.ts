@@ -241,6 +241,12 @@ export class MemoryStore {
 		}));
 	}
 
+	/** How many files each dream changed, by its chat. */
+	dreamFiles(): Map<number, number> {
+		const rows = this.#statement("SELECT d.conversation, COUNT(DISTINCT v.path) AS files FROM dream d JOIN version v ON v.conversation = d.conversation GROUP BY d.conversation").all() as { conversation: number; files: number }[];
+		return new Map(rows.map((row) => [row.conversation, row.files]));
+	}
+
 	/** When the last dream that ended well started. */
 	lastGoodDream(): number | undefined {
 		return (this.#statement("SELECT started FROM dream WHERE ok = 1 ORDER BY started DESC LIMIT 1").get() as { started: number } | undefined)?.started;

@@ -486,6 +486,8 @@ type Change = { seq: number; path: string; deleted?: true; redacted?: true; time
   was based on, absent for a new file; `busy` when the file is at another version, exists for a new one, or is gone
 - `memory.redact { seq }` -> `{}`: blanks a past version's content; `bad_request` for a file's current version
 - `memory.dream` -> `{ conversationId }`: starts a dream now; `bad_request` while memory is off or one runs
+- `memory.dreams` -> `{ dreams: { conversationId, started, ended?, ok?, files }[] }`, newest first: every dream, with how
+  many files it changed
 
 ## Ops
 

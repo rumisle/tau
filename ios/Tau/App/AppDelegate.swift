@@ -320,13 +320,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         if defaults.object(forKey: "scrollTo") != nil, defaults.object(forKey: "openChat") != nil {
             context.store.setScrollState(ChatScrollState(messageId: defaults.integer(forKey: "scrollTo"), offset: 0.0), for: defaults.integer(forKey: "openChat"))
         }
-        // -memory YES: Settings > Memory of the first server; -memoryFile /path: and that file (docs/memory.md).
-        if defaults.bool(forKey: "memory") || defaults.string(forKey: "memoryFile") != nil {
+        // -memory YES: Settings > Memory of the first server; -memoryFile /path: and that file; -memoryDreams YES: its dreams.
+        if defaults.bool(forKey: "memory") || defaults.string(forKey: "memoryFile") != nil || defaults.bool(forKey: "memoryDreams") {
             Queue.mainQueue().after(0.8) {
                 let slot = context.store.servers.first?.slot ?? 0
                 navigationController.pushViewController(MemoryController(context: context, slot: slot), animated: false)
                 if let path = defaults.string(forKey: "memoryFile") {
                     navigationController.pushViewController(MemoryFileController(context: context, slot: slot, path: path), animated: false)
+                }
+                if defaults.bool(forKey: "memoryDreams") {
+                    navigationController.pushViewController(MemoryDreamsController(context: context, slot: slot), animated: false)
                 }
             }
         }

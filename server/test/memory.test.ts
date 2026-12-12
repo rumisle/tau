@@ -27,6 +27,16 @@ describe("memory store", () => {
 		assert.equal(description("---\nnot: [valid\n---\n"), undefined);
 	});
 
+	test("each dream counts the files it changed", () => {
+		const store = new MemoryStore();
+		store.addDream(7, 1);
+		store.addDream(8, 2);
+		store.change({ conversation: 7 }, [{ path: "/a.md", content: "a" }, { path: "/b.md", content: "b" }]);
+		store.change({ conversation: 7 }, [{ path: "/a.md", content: "a2", version: store.file("/a.md")!.seq }]);
+		store.change({ conversation: 9 }, [{ path: "/c.md", content: "c" }]);
+		assert.deepEqual([...store.dreamFiles()], [[7, 2]]);
+	});
+
 	test("a change names the version it was based on; a new file names none", () => {
 		const store = new MemoryStore();
 		const path = "/topics/diet.md";
@@ -292,6 +302,10 @@ describe("memory in chats", () => {
 		assert.match(JSON.stringify((await entries(second)).find((entry) => entry.kind === "pi.user")!.model), /The last dream was at/);
 		assert.ok((await chats(second)).has(host.history.link(plain.replica.id)), "every chat, once widened");
 		await host.history.read(second as ConversationId, { link: host.history.link(plain.replica.id) }, BACKGROUND_CONTEXT);
+		const { dreams } = await client.request("memory.dreams", {});
+		assert.deepEqual(dreams.map((each: { conversationId: number }) => each.conversationId).slice(0, 2), [second, first], "every dream, newest first");
+		assert.equal(dreams[0].ok, true);
+		assert.equal(typeof dreams[0].files, "number");
 		await client.request("settings.configure", { memory: { dreamScope: "memory" } });
 	});
 

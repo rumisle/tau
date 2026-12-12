@@ -3,9 +3,9 @@
 import type { Host } from "../host.ts";
 import { int, limit, ProtocolError, str } from "../protocol.ts";
 import { DreamError } from "./dream.ts";
-import { description, MemoryPathError, type MemoryStore, normalizePath, type Version } from "./store.ts";
+import { description, type Dream, MemoryPathError, type MemoryStore, normalizePath, type Version } from "./store.ts";
 
-export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.version", "memory.changes", "memory.write", "memory.delete", "memory.redact", "memory.dream"]);
+export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.version", "memory.changes", "memory.write", "memory.delete", "memory.redact", "memory.dream", "memory.dreams"]);
 
 /** A version as the apps show it: no content, who made it (a dream says so). */
 function change(version: Version, store: MemoryStore) {
@@ -31,6 +31,11 @@ function path(params: Record<string, unknown>): string {
 	}
 }
 
+/** A dream as the apps show it: running while it has no `ended`. */
+function dreamOut(dream: Dream) {
+	return { conversationId: dream.conversation, started: dream.started, ...(dream.ended === undefined ? {} : { ended: dream.ended, ok: dream.ok === true }) };
+}
+
 export async function memoryRequest(host: Host, method: string, params: Record<string, unknown>): Promise<unknown> {
 	const { store, dreamer } = host.memory;
 	switch (method) {
@@ -42,8 +47,12 @@ export async function memoryRequest(host: Host, method: string, params: Record<s
 					const about = description(file.content ?? "");
 					return { path: file.path, ...(about === undefined ? {} : { description: about }), bytes: Buffer.byteLength(file.content ?? ""), seq: file.seq, time: file.time };
 				}),
-				...(dream === undefined ? {} : { dream: { conversationId: dream.conversation, started: dream.started, ...(dream.ended === undefined ? {} : { ended: dream.ended, ok: dream.ok === true }) } }),
+				...(dream === undefined ? {} : { dream: dreamOut(dream) }),
 			};
+		}
+		case "memory.dreams": {
+			const files = store.dreamFiles();
+			return { dreams: store.dreams().map((dream) => ({ ...dreamOut(dream), files: files.get(dream.conversation) ?? 0 })) };
 		}
 		case "memory.file": {
 			const at = path(params);

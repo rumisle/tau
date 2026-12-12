@@ -102,7 +102,8 @@ server's default model), its prompt the same policy plus what dreaming is for.
   with memory on, or, widened in Settings to `"all"`, every chat: turning chats from before memory, or without it, into
   memory. A link to a chat out of scope, found in some tool's output, does not open it. Past dreams are hidden, so
   search never finds them.
-- Dreams are reached from Settings > Memory's changes: each change a dream made links to its chat.
+- Dreams are listed in Settings > Memory > Dreams, each with how many files it changed and opening its chat; each change
+  a dream made links to its chat too.
 
 ## Protocol
 
@@ -118,10 +119,11 @@ server's default model), its prompt the same policy plus what dreaming is for.
   is based on, absent for a new file; refused as the tool's changes are (`busy`).
 - `memory.redact { seq }`
 - `memory.dream` → `{ conversationId }`
+- `memory.dreams` → `{ dreams: { conversationId, started, ended?, ok?, files }[] }`, newest first
 
 ## The apps
 
-- Settings > Memory: the switch, the dreaming model and scope, Dream Now, the files (path and description, open to read,
+- Settings > Memory: the switch, the dreaming model and scope, the dreams, Dream Now, the files (path and description, open to read,
   edit and see versions), and the changes, each linking to the chat that made it.
 - A chat's ⋯ menu: Memory with the model and thinking level; before the first message, a switch. A mark by the title
   while memory is in effect. Neither shows on a server with memory off and a chat without it.

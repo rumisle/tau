@@ -191,11 +191,11 @@ final class MemoryController: SettingsListController {
         let dream = self.overview?.dream
         if let dream {
             let label = dream.isRunning ? "Dreaming" : (dream.ok ? memoryTimeText(dream.started) : "Failed")
-            items.append(SettingsRowItem(theme: theme, icon: nil, title: "Last Dream", accessory: .disclosure(label: label), position: SettingsRowPosition(isFirst: false, isLast: false), action: {
-                // Its chat: what it read and what it changed, and why.
-                if let url = TauLink.chat(dream.conversationId, store: self.context.store) {
-                    UIApplication.shared.open(url)
+            items.append(SettingsRowItem(theme: theme, icon: nil, title: "Dreams", accessory: .disclosure(label: label), position: SettingsRowPosition(isFirst: false, isLast: false), action: { [weak self] in
+                guard let self else {
+                    return
                 }
+                self.push(MemoryDreamsController(context: self.context, slot: self.slot))
             }))
         }
         let running = self.dreaming || dream?.isRunning == true
@@ -304,6 +304,59 @@ final class MemoryController: SettingsListController {
 
     func presentToast(_ content: UndoOverlayContent) {
         self.present(UndoOverlayController(presentationData: self.theme.presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+    }
+}
+
+/// Settings > Memory > Dreams: every dream, newest first; each opens its chat, where it says what it read and changed.
+final class MemoryDreamsController: SettingsListController {
+    private let slot: Int
+    private var dreams: [MemoryDream]?
+    private var disposable: Disposable?
+
+    init(context: AppContext, slot: Int) {
+        self.slot = slot
+        super.init(context: context, title: "Dreams")
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.disposable?.dispose()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.disposable?.dispose()
+        self.disposable = self.context.store.server(self.slot)?.memoryDreams().start(next: { [weak self] dreams in
+            self?.dreams = dreams
+            self?.reload()
+        }, error: { [weak self] _ in
+            self?.dreams = []
+            self?.reload()
+        })
+    }
+
+    override func items(theme: TauTheme) -> [ListViewItem] {
+        guard let dreams = self.dreams, !dreams.isEmpty else {
+            return [SettingsRowItem(theme: theme, icon: nil, title: self.dreams == nil ? "Loading…" : "No Dreams", accessory: .none, position: SettingsRowPosition(isFirst: true, isLast: true), action: nil)]
+        }
+        return dreams.enumerated().map { index, dream in
+            let subtitle: String
+            if dream.isRunning {
+                subtitle = "Dreaming"
+            } else if !dream.ok {
+                subtitle = "Failed"
+            } else {
+                subtitle = dream.files == 0 ? "No changes" : dream.files == 1 ? "Changed 1 file" : "Changed \(dream.files) files"
+            }
+            return SettingsRowItem(theme: theme, icon: nil, title: memoryTimeText(dream.started), subtitle: subtitle, accessory: .disclosure(label: ""), position: SettingsRowPosition(isFirst: index == 0, isLast: index == dreams.count - 1), action: { [weak self] in
+                if let self, let url = TauLink.chat(dream.conversationId, store: self.context.store) {
+                    UIApplication.shared.open(url)
+                }
+            })
+        }
     }
 }
 

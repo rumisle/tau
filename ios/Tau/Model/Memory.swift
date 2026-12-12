@@ -113,12 +113,30 @@ struct MemoryFileDetail: Equatable {
     var versions: [MemoryChange]
 }
 
-/// The last dream (a hidden chat).
+/// A dream (a hidden chat).
 struct MemoryDream: Equatable {
     var conversationId: Int
     var started: Date
     var ended: Date?
     var ok: Bool
+    /// How many files it changed; known in the list of dreams.
+    var files: Int = 0
+
+    init(conversationId: Int, started: Date, ended: Date?, ok: Bool, files: Int = 0) {
+        self.conversationId = conversationId
+        self.started = started
+        self.ended = ended
+        self.ok = ok
+        self.files = files
+    }
+
+    /// `conversationId` turned into a global ID by `globalId`.
+    init?(json: JSONObject, globalId: (Int) -> Int) {
+        guard let id = json.int("conversationId"), let started = json.double("started") else {
+            return nil
+        }
+        self.init(conversationId: globalId(id), started: Date(timeIntervalSince1970: started / 1000.0), ended: json.double("ended").map { Date(timeIntervalSince1970: $0 / 1000.0) }, ok: json.bool("ok") ?? false, files: json.int("files") ?? 0)
+    }
 
     var isRunning: Bool {
         return self.ended == nil
@@ -148,4 +166,6 @@ protocol MemoryService: AnyObject {
     func redactMemory(seq: Int) -> Signal<Void, RequestError>
     /// A dream now; gives its chat (a global ID).
     func dreamNow() -> Signal<Int, RequestError>
+    /// Every dream, newest first.
+    func memoryDreams() -> Signal<[MemoryDream], RequestError>
 }

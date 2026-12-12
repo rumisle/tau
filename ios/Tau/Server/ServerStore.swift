@@ -559,12 +559,7 @@ final class ServerStore: ConversationStore, TauServer {
     func memoryOverview() -> Signal<MemoryOverview, RequestError> {
         let slot = self.slot
         return self.memoryRequest("memory.files", [:]) { value in
-            let dream = value.object("dream").flatMap { dream -> MemoryDream? in
-                guard let id = dream.int("conversationId"), let started = dream.double("started") else {
-                    return nil
-                }
-                return MemoryDream(conversationId: MultiStore.global(slot, id), started: Date(timeIntervalSince1970: started / 1000.0), ended: dream.double("ended").map { Date(timeIntervalSince1970: $0 / 1000.0) }, ok: dream.bool("ok") ?? false)
-            }
+            let dream = value.object("dream").flatMap { MemoryDream(json: $0, globalId: { MultiStore.global(slot, $0) }) }
             return MemoryOverview(files: value.objects("files").compactMap(MemoryFile.init(json:)), dream: dream)
         }
     }
@@ -616,6 +611,13 @@ final class ServerStore: ConversationStore, TauServer {
         let slot = self.slot
         return self.memoryRequest("memory.dream", [:]) { value in
             return value.int("conversationId").map { MultiStore.global(slot, $0) }
+        }
+    }
+
+    func memoryDreams() -> Signal<[MemoryDream], RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("memory.dreams", [:]) { value in
+            return value.objects("dreams").compactMap { MemoryDream(json: $0, globalId: { MultiStore.global(slot, $0) }) }
         }
     }
 
