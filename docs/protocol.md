@@ -482,7 +482,7 @@ type Change = { seq: number; path: string; deleted?: true; redacted?: true; time
   the chat that made it (a memory review's chat too)
 - `memory.write { path, content, seq? }`, `memory.delete { path, seq? }` -> `{ seq }`: `seq` is the version the change
   was based on; when the file has a newer one, `busy`
-- `memory.forget { path }` -> `{}`: blanks every version's content and deletes the file
+- `memory.redact { seq }` -> `{}`: blanks a past version's content; `bad_request` for a file's current version
 - `memory.dream` -> `{ conversationId }`: starts a memory review now; `bad_request` while memory is off, one runs, or no
   chat has anything new
 

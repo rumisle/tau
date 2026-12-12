@@ -58,16 +58,19 @@ describe("memory store", () => {
 		store.close();
 	});
 
-	test("forget blanks every version and deletes the file", () => {
+	test("a past version is redacted alone; the file as it is now is not", () => {
 		const store = new MemoryStore();
-		const path = "/memories/topics/health.md";
-		store.change({ conversation: 1 }, [{ path, content: "a" }]);
-		store.change({ conversation: 1 }, [{ path, content: "b" }]);
-		store.forget(path);
-		assert.equal(store.file(path), undefined);
-		const history = store.history(path);
-		assert.equal(history.length, 3);
-		assert.ok(history.every((each) => each.content === undefined && each.redacted));
+		const path = "/memories/profile.md";
+		store.change({ conversation: 1 }, [{ path, content: "Ada\ndiagnosis X" }]);
+		store.change({ conversation: 1 }, [{ path, content: "Ada" }]);
+		const [now, past] = store.history(path);
+		assert.equal(store.redact(now!.seq), "current");
+		assert.equal(store.redact(past!.seq), "redacted");
+		assert.equal(store.redact(999), "missing");
+		const [after, redacted] = store.history(path);
+		assert.equal(after!.content, "Ada");
+		assert.equal(redacted!.content, undefined);
+		assert.ok(redacted!.redacted && redacted!.conversation === 1, "who made it stays");
 		store.close();
 	});
 
@@ -272,8 +275,11 @@ describe("memory in chats", () => {
 		assert.match(await lastResult(replica.id), /Memory is turned off/);
 		await client.request("memory.write", { path: "/memories/notes.md", content: "kept" });
 		assert.equal((await client.request("memory.file", { path: "/memories/notes.md" })).content, "kept");
-		await client.request("memory.forget", { path: "/memories/notes.md" });
-		await assert.rejects(client.request("memory.file", { path: "/memories/notes.md" }), /No memory file/);
+		await client.request("memory.write", { path: "/memories/notes.md", content: "kept, changed" });
+		const { versions } = await client.request("memory.file", { path: "/memories/notes.md" });
+		await assert.rejects(client.request("memory.redact", { seq: versions[0].seq }), /change the file first/);
+		await client.request("memory.redact", { seq: versions[1].seq });
+		assert.equal((await client.request("memory.file", { path: "/memories/notes.md" })).versions[1].redacted, true);
 		await client.request("settings.configure", { memory: { enabled: true } });
 	});
 });

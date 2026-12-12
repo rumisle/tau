@@ -52,8 +52,9 @@ version(seq, path, content | null for a delete, conversation, entry, time, redac
   conversation). `seq` orders the whole store. The current tree is each path's newest version.
 - **Attribution** is the conversation and the entry it was in when the change was made: a tau link.
 - **Undo** is writing an old version's content again.
-- **Forget** (`memory.forget`) blanks the content of every version of a path and deletes it: the history keeps that
-  versions were there, not what they said.
+- **Redact** (`memory.redact`) blanks one past version, as Anthropic's memory store does: the history keeps that it was
+  there and who made it, not what it said. Forgetting something is changing the file (it is gone from now on), then
+  redacting the past versions that had it. The current version is not redacted: it would leave the file unknown.
 - A rename is a delete and a write in one transaction.
 
 ## Concurrency
@@ -114,7 +115,7 @@ last dream reached; it reads them with `history_read`.
   `Change = { seq, path, deleted?, redacted?, time, conversationId?, entryId? }`
 - `memory.write { path, content, seq? }`, `memory.delete { path, seq? }`: as the user; `seq` the version it was based
   on (absent: no check).
-- `memory.forget { path }`
+- `memory.redact { seq }`
 - `memory.dream` → `{ conversationId }`
 
 ## The apps (not built)

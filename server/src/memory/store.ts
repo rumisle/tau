@@ -233,19 +233,16 @@ export class MemoryStore {
 		}
 	}
 
-	/** Blanks every version of `path` and deletes it, as the user: the history keeps that it was there, not what it said. */
-	forget(path: string): void {
-		this.db.exec("BEGIN IMMEDIATE");
-		try {
-			const exists = this.file(path) !== undefined;
-			this.#statement("UPDATE version SET content = NULL, redacted = 1 WHERE path = ?").run(path);
-			if (exists) this.#statement("INSERT INTO version (path, content, deleted, redacted, time) VALUES (?, NULL, 1, 1, ?)").run(path, this.#now());
-			this.db.exec("COMMIT");
-		} catch (error) {
-			if (this.db.isTransaction) this.db.exec("ROLLBACK");
-			throw error;
-		}
-		this.#changed();
+	/**
+	 * Blanks one past version's content, as Anthropic's memory store redacts: the history keeps that it was there and
+	 * who made it, not what it said. The current version of a file is changed instead (it would leave the file unknown).
+	 */
+	redact(seq: number): "redacted" | "missing" | "current" {
+		const row = this.#statement("SELECT * FROM version WHERE seq = ?").get(seq) as Row | undefined;
+		if (row === undefined) return "missing";
+		if (row.deleted === 0 && this.latest(row.path)?.seq === seq) return "current";
+		this.#statement("UPDATE version SET content = NULL, redacted = 1 WHERE seq = ?").run(seq);
+		return "redacted";
 	}
 
 	#changed(): void {

@@ -5,7 +5,7 @@ import { int, limit, ProtocolError, str } from "../protocol.ts";
 import { DreamError } from "./dream.ts";
 import { description, MemoryPathError, normalizePath, ROOT, type Version } from "./store.ts";
 
-export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.changes", "memory.write", "memory.delete", "memory.forget", "memory.dream"]);
+export const MEMORY_METHODS: ReadonlySet<string> = new Set(["memory.files", "memory.file", "memory.changes", "memory.write", "memory.delete", "memory.redact", "memory.dream"]);
 
 /** A version as the apps show it: no content, who made it. */
 function change(version: Version) {
@@ -59,9 +59,13 @@ export async function memoryRequest(host: Host, method: string, params: Record<s
 			if ("refused" in result) throw new ProtocolError("busy", `${at} changed since version ${seq}; it is now version ${result.refused.current?.seq ?? "deleted"}`);
 			return { seq: result.seqs[0] };
 		}
-		case "memory.forget":
-			store.forget(path(params));
+		case "memory.redact": {
+			const seq = int(params, "seq");
+			const result = store.redact(seq);
+			if (result === "missing") throw new ProtocolError("not_found", `No memory version ${seq}`);
+			if (result === "current") throw new ProtocolError("bad_request", "That is the file as it is now: change the file first, then redact the version");
 			return {};
+		}
 		case "memory.dream":
 			try {
 				return { conversationId: await dreamer.now() };
