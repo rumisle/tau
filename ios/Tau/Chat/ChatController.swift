@@ -1210,7 +1210,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         let memory = store.chatMemory(id)
         if memory.shown {
             let brain: (PresentationTheme) -> UIImage? = { theme in
-                return generateTintedImage(image: UIImage(systemName: "brain", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)), color: theme.contextMenu.primaryColor)
+                return generateTintedImage(image: UIImage(systemName: "brain", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .regular)), color: theme.contextMenu.primaryColor)
             }
             items.append(.action(ContextMenuActionItem(text: "Memory", textLayout: .secondLineWithValue(memory.on ? "On" : "Off"), icon: brain, action: { [weak self] controller, f in
                 guard let self else {

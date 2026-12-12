@@ -3714,16 +3714,21 @@ func toolCardContent(name: String, tool: ToolCallInfo?, fallbackText: String, is
         if refused {
             body.append(NSAttributedString(string: clippedLines(output, count: isExpanded ? limit : 3, fromStart: true, cuts: isExpanded ? cuts : nil), font: codeFont, textColor: removedColor))
         } else if !removed.isEmpty || !added.isEmpty {
-            var lines: [(String, UIColor)] = []
+            // Memory is Markdown, whose lines start with "-" themselves: what goes is struck through, what comes is green.
+            var lines: [(String, UIColor, Bool)] = []
             if command != "create" {
-                lines += removed.isEmpty ? [] : removed.components(separatedBy: "\n").map { ("-" + $0, removedColor) }
-                lines += added.components(separatedBy: "\n").map { ("+" + $0, addedColor) }
+                lines += removed.isEmpty ? [] : removed.components(separatedBy: "\n").map { ($0, removedColor, true) }
+                lines += added.components(separatedBy: "\n").map { ($0, addedColor, false) }
             } else {
-                lines += added.components(separatedBy: "\n").map { ($0, textColor) }
+                lines += memoryFrontMatter(added).body.components(separatedBy: "\n").map { ($0, textColor, false) }
             }
             let shown = lines.prefix(isExpanded ? limit : 6)
             for (index, line) in shown.enumerated() {
-                body.append(NSAttributedString(string: (index > 0 ? "\n" : "") + line.0, font: codeFont, textColor: line.1))
+                var attributes: [NSAttributedString.Key: Any] = [.font: codeFont, .foregroundColor: line.1]
+                if line.2 {
+                    attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+                }
+                body.append(NSAttributedString(string: (index > 0 ? "\n" : "") + line.0, attributes: attributes))
             }
             if shown.count < lines.count {
                 body.append(NSAttributedString(string: "\n…", font: codeFont, textColor: textColor))
@@ -3739,7 +3744,8 @@ func toolCardContent(name: String, tool: ToolCallInfo?, fallbackText: String, is
                 }
                 return String(line[line.index(after: tab)...])
             }.joined(separator: "\n")
-            body.append(NSAttributedString(string: clippedLines(text, count: isExpanded ? limit : 4, fromStart: true, cuts: isExpanded ? cuts : nil), font: codeFont, textColor: textColor))
+            let shownText = memoryFrontMatter(text).body
+            body.append(NSAttributedString(string: clippedLines(shownText, count: isExpanded ? limit : 4, fromStart: true, cuts: isExpanded ? cuts : nil), font: codeFont, textColor: textColor))
         }
         return ("Memory", verb + "  " + path, body)
     case .code, .history:

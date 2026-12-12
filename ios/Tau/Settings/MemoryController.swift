@@ -763,11 +763,16 @@ final class MemoryFileController: MemoryTextController {
         guard let detail = self.detail, self.isNodeLoaded else {
             return
         }
+        // The front matter as words: when chats read it.
+        let (description, body) = memoryFrontMatter(detail.content)
         var caption = detail.path
         if let latest = detail.versions.first {
             caption += "\n\(memoryChangeText(latest, store: self.context.store)), \(memoryTimeText(latest.time))"
         }
-        self.textNode.set(caption: caption, body: detail.content, placeholder: "Empty")
+        if let description {
+            caption += "\nRead when: \(description)"
+        }
+        self.textNode.set(caption: caption, body: body, placeholder: "Empty")
     }
 
     override func displayNodeDidLoad() {
@@ -872,7 +877,8 @@ final class MemoryVersionController: MemoryTextController {
     private func show() {
         let caption = "\(self.change.path)\n\(memoryChangeText(self.change, store: self.context.store)), \(memoryTimeText(self.change.time))"
         let placeholder = self.change.deleted ? "The file was deleted here." : (self.redacted ? "Redacted: what this version said is gone." : "Loading…")
-        self.textNode.set(caption: caption, body: self.content ?? "", placeholder: placeholder)
+        let (description, body) = memoryFrontMatter(self.content ?? "")
+        self.textNode.set(caption: caption + (description.map { "\nRead when: \($0)" } ?? ""), body: body, placeholder: placeholder)
     }
 
     override func menuItems() -> [ContextMenuItem] {
