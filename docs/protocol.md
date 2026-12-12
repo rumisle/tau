@@ -473,11 +473,13 @@ is in flight safe (docs/sending.md).
 Settings > Memory (docs/memory.md). Paths start at `/`. A change is the user's: no chat, no entry.
 
 ```ts
-type Change = { seq: number; path: string; deleted?: true; redacted?: true; time: number; conversationId?: number; entryId?: number };
+type Change = { seq: number; path: string; deleted?: true; redacted?: true; time: number; conversationId?: number; entryId?: number; review?: true };
 ```
 
-- `memory.files` -> `{ files: { path, description?, bytes, seq, time }[] }`
+- `memory.files` -> `{ files: { path, description?, bytes, seq, time }[], review?: { conversationId, started, ended?, ok? } }`: the
+  files, and the last review (running while it has no `ended`)
 - `memory.file { path }` -> `{ path, content, seq, versions: Change[] }` (newest first)
+- `memory.version { seq }` -> `Change & { content? }`: one version, with its content unless it is a delete or redacted
 - `memory.changes { before?: seq, limit? }` -> `{ changes: Change[] }`, newest first: the store's history, each linking to
   the chat that made it (a memory review's chat too)
 - `memory.write { path, content, seq? }`, `memory.delete { path, seq }` -> `{ seq }`: `seq` is the version the change

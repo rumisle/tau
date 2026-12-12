@@ -156,6 +156,12 @@ export class MemoryStore {
 		return rows.map(version).filter((each) => within(each.path, dir));
 	}
 
+	/** One version, by its number. */
+	version(seq: number): Version | undefined {
+		const row = this.#statement("SELECT * FROM version WHERE seq = ?").get(seq) as Row | undefined;
+		return row === undefined ? undefined : version(row);
+	}
+
 	/** Every version of `path`, newest first. */
 	history(path: string): Version[] {
 		return (this.#statement("SELECT * FROM version WHERE path = ? ORDER BY seq DESC").all(path) as Row[]).map(version);

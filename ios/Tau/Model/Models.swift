@@ -37,6 +37,8 @@ struct DialogModel: Equatable {
     var workingSubagents: [String] = []
     /// A channel (docs/channels.md), by name: it runs no model; what is sent there goes to its members.
     var channel: String?
+    /// Memory is on in it (docs/memory.md), fixed when it was created.
+    var memory: Bool = false
     /// A channel's members, by conversation, in the order they joined.
     var members: [Int] = []
 

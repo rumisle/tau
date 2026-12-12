@@ -1206,6 +1206,36 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                 controller?.pushItems(items: .single(ContextController.Items(content: .list(levelItems))))
             })))
         }
+        // Memory (docs/memory.md): chosen before the first message, then fixed; later a tap opens its server's memory.
+        let memory = store.chatMemory(id)
+        if memory.shown {
+            let brain: (PresentationTheme) -> UIImage? = { theme in
+                return generateTintedImage(image: UIImage(systemName: "brain", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.0, weight: .regular)), color: theme.contextMenu.primaryColor)
+            }
+            items.append(.action(ContextMenuActionItem(text: "Memory", textLayout: .secondLineWithValue(memory.on ? "On" : "Off"), icon: brain, action: { [weak self] controller, f in
+                guard let self else {
+                    return
+                }
+                guard memory.choosable else {
+                    f(.default)
+                    self.openMemorySettings()
+                    return
+                }
+                var rows: [ContextMenuItem] = [.action(ContextMenuActionItem(text: self.theme.presentationStrings.Common_Back, icon: icon("Chat/Context Menu/Back"), iconPosition: .left, action: { controller, _ in
+                    controller?.popItems()
+                })), .separator]
+                for on in [true, false] {
+                    rows.append(.action(ContextMenuActionItem(text: on ? "On" : "Off", icon: checkIcon(memory.on == on), action: { [weak self] _, f in
+                        f(.default)
+                        store.setChatMemory(id, on)
+                        self?.presentToast(.succeed(text: on ? "This chat will remember" : "This chat won't read or change memory", timeout: nil, customUndoText: nil))
+                    })))
+                }
+                rows.append(.separator)
+                rows.append(.action(ContextMenuActionItem(text: "Chosen once, before the first message. A chat with memory reads what it knows about you and keeps it current.", textLayout: .multiline, textFont: .small, icon: { _ in nil }, action: nil as ((ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void)?)))
+                controller?.pushItems(items: .single(ContextController.Items(content: .list(rows))))
+            })))
+        }
         let subagents = store.subagents(of: id)
         if !subagents.isEmpty {
             let working = subagents.filter(\.busy).count
@@ -1248,6 +1278,14 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         let source = ChatTitleContextReferenceSource(view: sourceView, contentArea: self.controllerNode.view.convert(self.controllerNode.frameForVisibleArea(), to: nil))
         let controller = makeContextController(presentationData: self.theme.presentationData, source: .reference(source), items: .single(ContextController.Items(content: .list(items))), gesture: nil)
         self.presentInGlobalOverlay(controller)
+    }
+
+    /// Settings > Memory of the chat's server, pushed over the chat.
+    private func openMemorySettings() {
+        guard let dialog = self.context.store.dialog(self.conversationId) else {
+            return
+        }
+        (self.navigationController as? NavigationController)?.pushViewController(MemoryController(context: self.context, slot: dialog.serverSlot))
     }
 
     /// The Subagents submenu: each with its avatar and how long it has worked, as it goes, in the accent color while it

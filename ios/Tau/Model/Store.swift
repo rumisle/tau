@@ -2,7 +2,7 @@ import UIKit
 import SwiftSignalKit
 
 /// One tau server: its connection, and what it keeps for all its clients.
-protocol TauServer: AnyObject {
+protocol TauServer: MemoryService {
     /// Stable among the configured servers; part of every conversation ID from it (MultiStore).
     var slot: Int { get }
     /// What the app calls it: the name given, else the computer's name.
@@ -179,6 +179,11 @@ protocol ConversationStore: AnyObject {
     /// One conversation's messages matching `query`, newest first.
     func searchConversation(_ id: Int, query: String, typing: Bool) -> Signal<ChatSearchResult, NoError>
 
+    /// The chat's memory (docs/memory.md): on or off, whether it can still be chosen (a new chat before its first
+    /// message), and whether to show it at all (memory on for its server, or in the chat).
+    func chatMemory(_ id: Int) -> ChatMemory
+    /// Chooses memory for a new chat, before its first message.
+    func setChatMemory(_ id: Int, _ on: Bool)
     /// The conversation's model and thinking level (`pi.agent`).
     func agent(_ id: Int) -> AgentSettings
     func configure(_ id: Int, model: ModelInfo?, thinkingLevel: String?)
@@ -199,6 +204,14 @@ protocol ConversationStore: AnyObject {
     func seenFrontier(_ id: Int) -> SeenFrontier?
     func setSeenFrontier(_ frontier: SeenFrontier?, for id: Int)
     func mintAttachmentId() -> Int
+}
+
+struct ChatMemory: Equatable {
+    var on: Bool
+    var choosable: Bool
+    var shown: Bool
+
+    static let none = ChatMemory(on: false, choosable: false, shown: false)
 }
 
 enum SendMode: Equatable {

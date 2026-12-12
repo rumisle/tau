@@ -108,10 +108,11 @@ server's default model), its prompt the same policy plus what dreaming is for.
 - `settings.configure`, `hello`: `memory: { enabled: boolean, dreamModel?: ModelRef, dreamScope: "memory" | "all" }`.
 - `conversation.create`: `memory?: boolean`, default true; ignored while the server's switch is off.
 - A Dialog: `memory?: true` for a chat with the switch on.
-- `memory.files` → `{ files: { path, description?, bytes, seq, time }[] }`
+- `memory.files` → `{ files: { path, description?, bytes, seq, time }[], review?: { conversationId, started, ended?, ok? } }`
 - `memory.file { path }` → `{ path, content, seq, versions: Change[] }`
+- `memory.version { seq }` → `Change & { content? }`
 - `memory.changes { before?, limit? }` → `{ changes: Change[] }`, newest first;
-  `Change = { seq, path, deleted?, redacted?, time, conversationId?, entryId? }`
+  `Change = { seq, path, deleted?, redacted?, time, conversationId?, entryId?, review? }` (`review`: made by a review)
 - `memory.write { path, content, seq? }`, `memory.delete { path, seq }`: as the user; `seq` the version the change
   is based on, absent for a new file; refused as the tool's changes are (`busy`).
 - `memory.redact { seq }`

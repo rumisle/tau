@@ -526,6 +526,17 @@ final class MultiStore: TauStore {
         self.route(id).map { $0.0.loadOlder($0.1) }
     }
 
+    func chatMemory(_ id: Int) -> ChatMemory {
+        guard let (store, local) = self.route(id) else {
+            return .none
+        }
+        return store.chatMemory(local)
+    }
+
+    func setChatMemory(_ id: Int, _ on: Bool) {
+        self.route(id).map { $0.0.setChatMemory($0.1, on) }
+    }
+
     func agent(_ id: Int) -> AgentSettings {
         guard let (store, local) = self.route(id) else {
             return AgentSettings(provider: nil, modelId: nil, thinkingLevel: nil)

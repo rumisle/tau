@@ -52,6 +52,8 @@ final class TauConnection: NSObject, URLSessionWebSocketDelegate {
         var apns: Bool = false
         /// The largest file it takes (docs/files.md).
         var maxFileBytes: Int64 = 0
+        /// Memory (docs/memory.md): the server's switch and its nightly review.
+        var memory: MemorySettings = .off
     }
 
     let url: URL
@@ -221,7 +223,8 @@ final class TauConnection: NSObject, URLSessionWebSocketDelegate {
                     hostname: value.string("hostname") ?? "",
                     piRevision: value.string("piRevision") ?? "",
                     apns: value.bool("apns") ?? false,
-                    maxFileBytes: Int64(value.double("maxFileBytes") ?? 0.0)
+                    maxFileBytes: Int64(value.double("maxFileBytes") ?? 0.0),
+                    memory: MemorySettings(json: value.object("memory"))
                 )
                 self.hello = hello
                 self.startPinging(generation: generation)

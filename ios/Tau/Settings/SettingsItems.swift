@@ -21,6 +21,17 @@ private let colorLightBlue = UIColor(rgb: 0x32ADE6)
 private let colorOrange = UIColor(rgb: 0xFF9F0A)
 private let colorPurple = UIColor(rgb: 0xAF52DE)
 private let colorGray = UIColor(rgb: 0x8E8E93)
+private let colorPink = UIColor(rgb: 0xFF2D55)
+
+/// An SF Symbol as a mask image (white on clear, as Telegram's glyphs), for `renderSettingsIcon`, which fills a mask with white.
+func symbolMask(_ name: String, pointSize: CGFloat) -> UIImage? {
+    guard let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)) else {
+        return nil
+    }
+    return UIGraphicsImageRenderer(size: symbol.size).image { _ in
+        symbol.withTintColor(.white, renderingMode: .alwaysOriginal).draw(at: .zero)
+    }
+}
 
 enum SettingsIcon {
     static let server = renderSettingsIcon(name: "Item List/Icons/Proxy", backgroundColors: [colorGreen])
@@ -42,11 +53,17 @@ enum SettingsIcon {
     static let data = renderSettingsIcon(name: "Item List/Icons/Data", backgroundColors: [colorGreen])
     static let privacy = renderSettingsIcon(name: "Item List/Icons/Privacy", backgroundColors: [colorGray])
     static let about = renderSettingsIcon(name: "Item List/Icons/Faq", backgroundColors: [colorOrange])
+    /// Memory (docs/memory.md): Telegram has no glyph for it; SF Symbols' brain, drawn as its masks are.
+    static let memory = renderSettingsIcon(image: symbolMask("brain", pointSize: 17.0), backgroundColors: [colorPink])
     static let blue = colorBlue
 }
 
 /// Copied from Telegram-iOS TelegramPresentationData/Sources/Resources/PresentationResourcesSettings.swift.
 func renderSettingsIcon(name: String, scaleFactor: CGFloat = 1.0, backgroundColors: [UIColor]? = nil) -> UIImage? {
+    return renderSettingsIcon(image: UIImage(bundleImageName: name), scaleFactor: scaleFactor, backgroundColors: backgroundColors)
+}
+
+func renderSettingsIcon(image glyph: UIImage?, scaleFactor: CGFloat = 1.0, backgroundColors: [UIColor]? = nil) -> UIImage? {
     let gradientImage = UIImage(bundleImageName: "Item List/Icons/Gradient")
     let backdropImage = UIImage(bundleImageName: "Item List/Icons/Backdrop")
     return generateImage(CGSize(width: 30.0, height: 30.0), contextGenerator: { size, context in
@@ -70,7 +87,7 @@ func renderSettingsIcon(name: String, scaleFactor: CGFloat = 1.0, backgroundColo
             }
             context.setBlendMode(.normal)
 
-            if let image = UIImage(bundleImageName: name), let maskImage = image.cgImage {
+            if let image = glyph, let maskImage = image.cgImage {
                 let imageSize = CGSize(width: image.size.width * scaleFactor, height: image.size.height * scaleFactor)
                 let imageRect = CGRect(origin: CGPoint(x: (bounds.width - imageSize.width) * 0.5, y: (bounds.height - imageSize.height) * 0.5), size: imageSize)
                 context.saveGState()
@@ -128,6 +145,8 @@ final class SettingsRowItem: ListViewItem {
 
     /// The second line's color: Telegram's proxy list shows a connected server's status in the accent color.
     var subtitleColor: UIColor?
+    /// How many lines the second line may take.
+    var subtitleLines = 1
 
     init(theme: TauTheme, icon: UIImage?, title: String, subtitle: String? = nil, subtitleColor: UIColor? = nil, titleColor: UIColor? = nil, accessory: Accessory, position: SettingsRowPosition, action: (() -> Void)?, toggled: ((Bool) -> Void)? = nil) {
         self.subtitleColor = subtitleColor
@@ -285,7 +304,7 @@ final class SettingsRowItemNode: ListViewItemNode {
             let maxTitleWidth = sectionLeft + sectionWidth - rightInset - accessoryWidth - labelLayout.size.width - 10.0 - contentLeft
             let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: Font.regular(item.theme.scaled(17.0)), textColor: item.titleColor ?? theme.itemPrimaryTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(20.0, maxTitleWidth), height: .greatestFiniteMagnitude)))
 
-            let (subtitleLayout, subtitleApply) = makeSubtitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.subtitle ?? "", font: Font.regular(item.theme.scaled(14.0)), textColor: item.subtitleColor ?? theme.itemSecondaryTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(20.0, maxTitleWidth), height: .greatestFiniteMagnitude)))
+            let (subtitleLayout, subtitleApply) = makeSubtitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.subtitle ?? "", font: Font.regular(item.theme.scaled(14.0)), textColor: item.subtitleColor ?? theme.itemSecondaryTextColor), maximumNumberOfLines: item.subtitleLines, truncationType: .end, constrainedSize: CGSize(width: max(20.0, maxTitleWidth), height: .greatestFiniteMagnitude)))
             let hasSubtitle = !(item.subtitle ?? "").isEmpty
             // ItemListCheckboxItem's two-line metrics: 11 pt insets and 1 pt between the lines.
             let verticalInset: CGFloat = hasSubtitle ? 11.0 : 15.0
