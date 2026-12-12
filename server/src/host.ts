@@ -346,7 +346,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	});
 	registry.install(tauExtension);
 	// Memory (docs/memory.md): selected only by chats created with it, so not in the default selection below.
-	const memoryStore = new MemoryStore(options.database === undefined ? undefined : `${options.database.replace(/\.db$/, "")}.memory`);
+	const memoryStore = new MemoryStore(options.database === undefined ? undefined : `${options.database.replace(/\.db$/, "")}.memory.db`);
 	let memoryEnabled = false;
 	let dreamModel: ModelRef | undefined;
 	const memory = memoryExtension({

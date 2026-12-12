@@ -41,7 +41,7 @@ Paths under `/memories`, as the model's own memory tool names them. A file's fir
 /memories/people/alice.md
 ```
 
-One SQLite file beside the database (`tau.memory` for `tau.db`; back it up with the database), one table that only
+One SQLite file beside the database (`tau.memory.db` for `tau.db`, as the search index is `tau.search.db`; back it up with the database: unlike the index, it cannot be rebuilt), one table that only
 grows:
 
 ```
