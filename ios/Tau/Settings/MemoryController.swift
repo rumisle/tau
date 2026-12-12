@@ -93,7 +93,6 @@ final class MemoryServersController: SettingsListController {
                 self.push(MemoryController(context: self.context, slot: server.slot))
             }))
         }
-        items.append(SettingsTextItem(theme: theme, text: "Each server has its own memory, used only by that server's chats.", kind: .footer))
         return items
     }
 }
@@ -160,8 +159,8 @@ final class MemoryController: SettingsListController {
             self?.reload()
         }))
         items.append(SettingsTextItem(theme: theme, text: settings.enabled
-            ? "tau saves what it learns about you, such as your work, your preferences and your projects, in the files below. Chats with memory read these files. New chats have memory on. To turn it off for a chat, use the chat's ⋯ menu before you send the first message."
-            : "Chats don't read or save memory, and dreaming doesn't run. Your files below are kept.", kind: .footer))
+            ? "Chats remember things about you."
+            : "Chats don't remember anything.", kind: .footer))
 
         if settings.enabled {
             items.append(contentsOf: self.dreamingItems(theme: theme, server: server))
@@ -200,7 +199,7 @@ final class MemoryController: SettingsListController {
         items.append(SettingsRowItem(theme: theme, icon: nil, title: running ? "Dreaming…" : "Dream Now", titleColor: running ? theme.list.itemSecondaryTextColor : theme.accentColor, accessory: .none, position: SettingsRowPosition(isFirst: false, isLast: true), action: running ? nil : { [weak self] in
             self?.dreamNow()
         }))
-        items.append(SettingsTextItem(theme: theme, text: "Every night at 5:12 (server time), tau reads your recent chats and updates memory: it adds what is missing, fixes what is out of date, and removes duplicates.", kind: .footer))
+        items.append(SettingsTextItem(theme: theme, text: "Every night at 5:12, tau tidies memory from your recent chats.", kind: .footer))
         return items
     }
 
@@ -230,9 +229,9 @@ final class MemoryController: SettingsListController {
         }
         if groups.isEmpty {
             items.append(SettingsTextItem(theme: theme, text: "Files", kind: .header))
-            items.append(SettingsRowItem(theme: theme, icon: nil, title: "No Memory Yet", subtitle: "Chats with memory will save things here as you talk.", accessory: .none, position: SettingsRowPosition(isFirst: true, isLast: true), action: nil))
+            items.append(SettingsRowItem(theme: theme, icon: nil, title: "No Memory Yet", accessory: .none, position: SettingsRowPosition(isFirst: true, isLast: true), action: nil))
         }
-        for (groupIndex, group) in groups.enumerated() {
+        for group in groups {
             items.append(SettingsTextItem(theme: theme, text: group.title, kind: .header))
             for (index, file) in group.files.enumerated() {
                 let row = SettingsRowItem(theme: theme, icon: nil, title: file.name, subtitle: file.description ?? memoryTimeText(file.time), accessory: .disclosure(label: ""), position: SettingsRowPosition(isFirst: index == 0, isLast: index == group.files.count - 1), action: { [weak self] in
@@ -243,9 +242,6 @@ final class MemoryController: SettingsListController {
                 })
                 row.subtitleLines = 2
                 items.append(row)
-            }
-            if groupIndex == 0 && group.files.first?.directory == nil {
-                items.append(SettingsTextItem(theme: theme, text: "Every chat with memory reads these files in full. A chat reads the other files only when their description matches what it is doing.", kind: .footer))
             }
         }
         items.append(SettingsTextItem(theme: theme, text: "", kind: .header))
@@ -258,7 +254,6 @@ final class MemoryController: SettingsListController {
         items.append(SettingsRowItem(theme: theme, icon: nil, title: "New File", titleColor: theme.accentColor, accessory: .none, position: SettingsRowPosition(isFirst: false, isLast: true), action: { [weak self] in
             self?.newFile()
         }))
-        items.append(SettingsTextItem(theme: theme, text: "History lists every change and the chat that made it.", kind: .footer))
         return items
     }
 
@@ -281,7 +276,7 @@ final class MemoryController: SettingsListController {
 
     /// A file of the user's own: its path, then its text.
     private func newFile() {
-        let alert = fieldsAlertController(context: self.context.telegram, presentationData: self.theme.presentationData, title: "New File", text: "Enter a path. A file at the top level, like profile.md, is read in full by every chat. A file in a folder, like topics/diet.md, is read only when a chat needs it.", fields: [
+        let alert = fieldsAlertController(context: self.context.telegram, presentationData: self.theme.presentationData, title: "New File", text: "Top-level files are read by every chat.", fields: [
             AlertField(placeholder: "topics/diet.md", value: nil, isVerbatim: true),
         ], doneTitle: "Next", apply: { [weak self] values in
             guard let self else {
@@ -337,7 +332,7 @@ final class MemoryScopeController: SettingsListController {
                 server.setMemoryDreamScope("all")
                 self?.reload()
             }),
-            SettingsTextItem(theme: theme, text: "All Chats also includes chats with memory off and chats from before memory was on. Use it to turn your past conversations into memory. Chats with memory off still can't read or change memory.", kind: .footer),
+            SettingsTextItem(theme: theme, text: "All Chats includes chats without memory.", kind: .footer),
         ]
     }
 }
@@ -382,7 +377,6 @@ final class MemoryDreamModelController: SettingsListController {
                 })
                 (self.navigationController as? NavigationController)?.pushViewController(picker)
             }),
-            SettingsTextItem(theme: theme, text: "Default uses the same model as new chats. Dreaming reads a lot of text, so a strong model with a large context window works best.", kind: .footer),
         ]
     }
 }
@@ -815,7 +809,7 @@ final class MemoryFileController: MemoryTextController {
             generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
         }, action: { [weak self] _, f in
             f(.default)
-            self?.confirm("Chats will no longer see \(detail.path). Its past versions stay in History.", action: "Delete File") {
+            self?.confirm("Past versions stay in History.", action: "Delete File") {
                 self?.delete(detail)
             }
         })))
@@ -876,7 +870,7 @@ final class MemoryVersionController: MemoryTextController {
 
     private func show() {
         let caption = "\(self.change.path)\n\(memoryChangeText(self.change, store: self.context.store)), \(memoryTimeText(self.change.time))"
-        let placeholder = self.change.deleted ? "This version deleted the file." : (self.redacted ? "This version was redacted. Its content is gone." : "Loading…")
+        let placeholder = self.change.deleted ? "Deleted." : (self.redacted ? "Redacted." : "Loading…")
         let (description, body) = memoryFrontMatter(self.content ?? "")
         self.textNode.set(caption: caption + (description.map { "\nRead when: \($0)" } ?? ""), body: body, placeholder: placeholder)
     }
@@ -911,7 +905,7 @@ final class MemoryVersionController: MemoryTextController {
                 generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
             }, action: { [weak self] _, f in
                 f(.default)
-                self?.confirm("This permanently erases what this version said. History still shows when it was made and by which chat.", action: "Redact Version") {
+                self?.confirm("This can't be undone.", action: "Redact Version") {
                     self?.redact()
                 }
             })))

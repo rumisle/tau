@@ -1232,7 +1232,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                     })))
                 }
                 rows.append(.separator)
-                rows.append(.action(ContextMenuActionItem(text: "You can change this only before the first message. With memory on, this chat reads what tau knows about you and saves what it learns.", textLayout: .multiline, textFont: .small, icon: { _ in nil }, action: nil as ((ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void)?)))
+                rows.append(.action(ContextMenuActionItem(text: "Can't be changed after the first message.", textLayout: .multiline, textFont: .small, icon: { _ in nil }, action: nil as ((ContextControllerProtocol?, @escaping (ContextMenuActionResult) -> Void) -> Void)?)))
                 controller?.pushItems(items: .single(ContextController.Items(content: .list(rows))))
             })))
         }
