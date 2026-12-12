@@ -104,17 +104,18 @@ final class NewChatCardNode: ASDisplayNode {
     /// Lays the card out for `content` and returns its size.
     func update(content: Content, theme: TauTheme, width: CGFloat) -> CGSize {
         let presentationTheme = theme.presentationTheme
-        let serviceColor = presentationTheme.chat.serviceMessage.components.withDefaultWallpaper
-        let textColor = serviceColor.primaryText
+        // A list card's colors, not the service message's: light text on a translucent gray fill was hard to read.
+        let textColor = theme.list.itemPrimaryTextColor
         if self.theme !== theme {
             self.theme = theme
-            self.backgroundNode.updateColor(color: selectDateFillStaticColor(theme: presentationTheme, wallpaper: theme.wallpaper), enableBlur: dateFillNeedsBlur(theme: presentationTheme, wallpaper: theme.wallpaper), transition: .immediate)
-            self.separatorNode.backgroundColor = textColor.withAlphaComponent(0.2)
-            self.memorySeparatorNode.backgroundColor = textColor.withAlphaComponent(0.2)
-            self.memorySwitch.frameColor = textColor.withAlphaComponent(0.25)
-            self.memorySwitch.contentColor = presentationTheme.list.itemSwitchColors.contentColor
-            self.memorySwitch.handleColor = .white
-            let arrow = generateTintedImage(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.0, weight: .semibold)), color: textColor.withAlphaComponent(0.6))
+            self.backgroundNode.updateColor(color: theme.list.itemBlocksBackgroundColor, enableBlur: false, transition: .immediate)
+            self.separatorNode.backgroundColor = theme.list.itemBlocksSeparatorColor
+            self.memorySeparatorNode.backgroundColor = theme.list.itemBlocksSeparatorColor
+            let switchColors = presentationTheme.list.itemSwitchColors
+            self.memorySwitch.frameColor = switchColors.frameColor
+            self.memorySwitch.contentColor = switchColors.contentColor
+            self.memorySwitch.handleColor = switchColors.handleColor
+            let arrow = generateTintedImage(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.0, weight: .semibold)), color: theme.list.itemSecondaryTextColor)
             for (index, row) in self.rows.enumerated() {
                 row.arrow.image = arrow
                 let image = index == 2 ? UIImage(systemName: "brain", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .regular)) : UIImage(bundleImageName: index == 0 ? "Chat/Context Menu/Message" : "Chat/Context Menu/Settings")
@@ -128,7 +129,7 @@ final class NewChatCardNode: ASDisplayNode {
         let innerWidth = maxWidth - insets.left - insets.right
 
         self.titleNode.attributedText = NSAttributedString(string: "New Chat", font: Font.semibold(15.0), textColor: textColor)
-        self.footerNode.attributedText = NSAttributedString(string: "Send a message to start.", font: Font.regular(13.0), textColor: textColor.withAlphaComponent(0.7))
+        self.footerNode.attributedText = NSAttributedString(string: "Send a message to start.", font: Font.regular(13.0), textColor: theme.list.itemSecondaryTextColor)
         let titleSize = self.titleNode.updateLayout(CGSize(width: innerWidth, height: 40.0))
         let footerSize = self.footerNode.updateLayout(CGSize(width: innerWidth, height: 40.0))
 
@@ -140,9 +141,9 @@ final class NewChatCardNode: ASDisplayNode {
             guard let (caption, value, detail) = values[index] else {
                 continue
             }
-            row.caption.attributedText = NSAttributedString(string: caption.uppercased(), font: Font.medium(11.0), textColor: textColor.withAlphaComponent(0.6))
+            row.caption.attributedText = NSAttributedString(string: caption.uppercased(), font: Font.medium(11.0), textColor: theme.list.itemSecondaryTextColor)
             row.value.attributedText = NSAttributedString(string: value, font: Font.semibold(15.0), textColor: textColor)
-            row.detail.attributedText = NSAttributedString(string: detail, font: Font.regular(13.0), textColor: textColor.withAlphaComponent(0.7))
+            row.detail.attributedText = NSAttributedString(string: detail, font: Font.regular(13.0), textColor: theme.list.itemSecondaryTextColor)
             let iconInset: CGFloat = 34.0
             let textWidth = innerWidth - 18.0 - iconInset
             let captionSize = row.caption.updateLayout(CGSize(width: textWidth, height: 20.0))
