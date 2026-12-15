@@ -136,7 +136,9 @@ type ConvRow = { id: number; counter: number; cursor: number; updated: number; p
 type Candidate = {
 	conversation: number;
 	matches: number;
+	/** The bm25 of the part that ranks it, and when that part was written: its title's, the conversation's last activity. */
 	best: number;
+	at: number;
 	title: boolean;
 	exact: boolean;
 	spread: boolean;
@@ -450,8 +452,8 @@ export class SearchIndex {
 
 	/**
 	 * Conversations matching `input`, best first, with their best hits. Strict tiers whatever the age (every word
-	 * exactly in one part; then with prefixes or typos; then spread over several parts), then bm25 and the number of
-	 * matches, times a recency boost. A fork shows a match it shares with its origin once, as the one active last.
+	 * exactly in one part; then with prefixes or typos; then spread over several parts), then the best part's bm25 times its
+	 * recency, and the number of matches. A fork shows a match it shares with its origin once, as the one active last.
 	 */
 	async search(input: string, load: TextLoader, options: SearchOptions = {}): Promise<SearchResponse> {
 		const started = performance.now();
@@ -471,9 +473,10 @@ export class SearchIndex {
 		const candidates = new Map<number, Candidate>();
 		const fuzzy = terms.some((term) => term.prefix || term.variants.length > 0);
 		const exactSet = fuzzy ? this.#conversationSet(terms.map((term) => ftsExpression(term, true)).join(" AND "), kinds) : undefined;
-		for (const row of this.#grouped(terms.map((term) => ftsExpression(term)).join(" AND "), kinds)) {
+		for (const row of this.#grouped(terms.map((term) => ftsExpression(term)).join(" AND "), kinds, now)) {
 			const exact = exactSet === undefined || exactSet.has(row.s);
-			candidates.set(row.s, { conversation: row.s, matches: row.n, best: row.best, title: row.title, exact, spread: false, picks: row.picks });
+			const at = row.at ?? this.#conversations.get(row.s)?.updated ?? 0;
+			candidates.set(row.s, { conversation: row.s, matches: row.n, best: row.best, at, title: row.title, exact, spread: false, picks: row.picks });
 		}
 		// Terms spread over different parts of one conversation still find it, ranked below every other match: needed only
 		// when those do not fill the page.
@@ -482,7 +485,8 @@ export class SearchIndex {
 			const [first, ...others] = perTerm;
 			for (const conversation of first!) {
 				if (candidates.has(conversation) || !others.every((set) => set.has(conversation))) continue;
-				candidates.set(conversation, { conversation, matches: 0, best: 0, title: false, exact: false, spread: true, picks: [] });
+				const at = this.#conversations.get(conversation)?.updated ?? 0;
+				candidates.set(conversation, { conversation, matches: 0, best: 0, at, title: false, exact: false, spread: true, picks: [] });
 			}
 		}
 		const skip = excluded.length === 0 ? new Set<number>() : this.#conversationSet(excluded.map((term) => ftsExpression(term, true)).join(" OR "), kinds);
@@ -502,7 +506,14 @@ export class SearchIndex {
 			if (existing !== undefined) {
 				// The fork's own match and the shared one: one result, the better tier, all the matches.
 				if (tier(candidate) > tier(existing.candidate)) existing.candidate = { ...candidate, conversation: conv.id, picks: [...candidate.picks, ...existing.candidate.picks] };
-				else existing.candidate.picks.push(...candidate.picks);
+				else {
+					existing.candidate.picks.push(...candidate.picks);
+					// Of the same tier, the stronger part ranks it.
+					if (tier(candidate) === tier(existing.candidate) && strength(candidate.best, candidate.at, now) > strength(existing.candidate.best, existing.candidate.at, now)) {
+						existing.candidate.best = candidate.best;
+						existing.candidate.at = candidate.at;
+					}
+				}
 				existing.candidate.matches += candidate.matches;
 				continue;
 			}
@@ -510,7 +521,7 @@ export class SearchIndex {
 			merged.set(conv.id, item);
 			ranked.push(item);
 		}
-		for (const item of ranked) item.score = rank(item.conv, relevance(item.candidate), now);
+		for (const item of ranked) item.score = rank(item.conv, item.candidate, now);
 		ranked.sort((a, b) => tier(b.candidate) - tier(a.candidate) || b.score - a.score || b.conv.updated - a.conv.updated);
 
 		const page = ranked.slice(offset, offset + limit);
@@ -761,11 +772,12 @@ export class SearchIndex {
 	}
 
 	/**
-	 * Matching conversations with their number of matching parts, the best bm25 when there are few enough matches to
-	 * afford it, and parts to show: the newest prompt or answer or title, the best by bm25, the newest reasoning, the
-	 * newest and the oldest. One pass collects them, so showing hits never runs the match again.
+	 * Matching conversations with their number of matching parts; the part that ranks each, the one whose bm25 times
+	 * its recency is highest, when there are few enough matches to afford bm25, else the newest; and parts to show: the
+	 * newest prompt or answer or title, the one that ranks it, the newest reasoning. One pass collects them, so showing
+	 * hits never runs the match again. `at`: when the ranking part was written, none for a title.
 	 */
-	#grouped(expression: string, kinds: number[] | undefined): { s: number; n: number; best: number; title: boolean; picks: number[] }[] {
+	#grouped(expression: string, kinds: number[] | undefined, now: number): { s: number; n: number; best: number; at: number | undefined; title: boolean; picks: number[] }[] {
 		const filter = kinds === undefined ? "" : ` AND (rowid & 7) IN (${kinds.join(",")})`;
 		// Bit operations, cheaper than division and modulo, as each aggregate costs per matching row.
 		const counted = this.#statement(
@@ -776,21 +788,32 @@ export class SearchIndex {
 			 FROM (SELECT rowid FROM fts WHERE fts MATCH ?${filter} ORDER BY rowid DESC LIMIT ${MAX_MATCHES}) GROUP BY s`,
 		).all(expression) as { s: number; n: number; said: number | null; thought: number | null; title: number }[];
 		const total = counted.reduce((sum, row) => sum + row.n, 0);
-		const scored =
-			total > HEAVY
-				? new Map<number, { best: number; top: number }>()
-				: new Map(
-						(
-							this.#statement(
-								`WITH m AS MATERIALIZED (SELECT rowid AS id, rowid >> ${CONV_BITS} AS s, bm25(fts) AS b FROM fts WHERE fts MATCH ?${filter})
-								 SELECT s, min(b) AS best, id AS top FROM m GROUP BY s`,
-							).all(expression) as { s: number; best: number; top: number }[]
-						).map((row) => [row.s, row]),
-					);
+		const time = this.#statement("SELECT time FROM part WHERE rowid = ?");
+		const scored = new Map<number, { best: number; at: number | undefined; top: number; strength: number }>();
+		if (total <= HEAVY) {
+			const rows = this.#statement(
+				`WITH m AS MATERIALIZED (SELECT rowid AS id, bm25(fts) AS b FROM fts WHERE fts MATCH ?${filter})
+				 SELECT m.id AS id, m.b AS b, p.time AS time FROM m LEFT JOIN part p ON p.rowid = m.id`,
+			).all(expression) as { id: number; b: number; time: number | null }[];
+			for (const row of rows) {
+				const s = Math.floor(row.id / CONV_SHIFT);
+				const at = row.time ?? undefined;
+				const value = strength(row.b, at ?? this.#conversations.get(s)?.updated ?? 0, now);
+				const kept = scored.get(s);
+				if (kept === undefined || value > kept.strength) scored.set(s, { best: row.b, at, top: row.id, strength: value });
+			}
+		}
 		return counted.map((row) => {
-			const top = scored.get(row.s)?.top;
-			const picks = [row.said, top, row.thought].filter((rowid): rowid is number => typeof rowid === "number");
-			return { s: row.s, n: row.n, best: scored.get(row.s)?.best ?? 0, title: row.title === 1, picks: [...new Set(picks)] };
+			const ranking = scored.get(row.s);
+			if (ranking !== undefined) {
+				const picks = [row.said, ranking.top, row.thought].filter((rowid): rowid is number => typeof rowid === "number");
+				return { s: row.s, n: row.n, best: ranking.best, at: ranking.at, title: row.title === 1, picks: [...new Set(picks)] };
+			}
+			// Too many matches for bm25: the newest part ranks it.
+			const newest = Math.max(row.said ?? 0, row.thought ?? 0);
+			const at = (time.get(newest) as { time: number } | undefined)?.time;
+			const picks = [row.said, row.thought].filter((rowid): rowid is number => typeof rowid === "number");
+			return { s: row.s, n: row.n, best: 0, at, title: row.title === 1, picks };
 		});
 	}
 
@@ -826,17 +849,23 @@ function tier(candidate: Candidate): number {
 	return candidate.exact ? 2 : 1;
 }
 
-/** Within a tier: the best part's bm25 and how many parts match; a title match counts more. */
-function relevance(candidate: Candidate): number {
-	if (candidate.spread) return 1;
-	return (Math.max(-candidate.best, 0.5) + 0.5 * Math.log2(1 + candidate.matches)) * (candidate.title ? 1.5 : 1);
+/** Recent matches first among similar ones: x2.5 written today, x1.75 two weeks ago, toward x1. */
+function recency(at: number, now: number): number {
+	return 1 + 1.5 * 2 ** (-Math.max(0, now - at) / (14 * DAY));
 }
 
-/** Recent conversations first among similar matches: x2.5 today, x1.75 two weeks ago, toward x1. */
-function rank(conv: ConvRow, relevance: number, now: number): number {
-	const age = Math.max(0, now - conv.updated);
-	const recency = 1 + 1.5 * 2 ** (-age / (14 * DAY));
-	return relevance * recency * (conv.archived === 1 ? 0.5 : 1);
+/** How strongly a part ranks its conversation: its bm25 times its recency. */
+function strength(bm25: number, at: number, now: number): number {
+	return Math.max(-bm25, 0.5) * recency(at, now);
+}
+
+/**
+ * Within a tier: the ranking part's bm25 and how many parts match, a title match counting more, times that part's
+ * recency (what was said lately, not what is in a chat active lately); an archived chat half.
+ */
+function rank(conv: ConvRow, candidate: Candidate, now: number): number {
+	const relevance = candidate.spread ? 1 : (Math.max(-candidate.best, 0.5) + 0.5 * Math.log2(1 + candidate.matches)) * (candidate.title ? 1.5 : 1);
+	return relevance * recency(candidate.at, now) * (conv.archived === 1 ? 0.5 : 1);
 }
 
 /** The SQL condition of a scope, on `f.rowid` and the part's entry `p.entry`. */

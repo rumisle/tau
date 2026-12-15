@@ -35,9 +35,17 @@ third letter unless it is a common word (typing "the" means the), and from its s
 Words of four letters or more that are rare also match one typo away (`compacton` finds compaction).
 
 Strict tiers whatever the age: every word exactly in one part; then with prefixes or typos; then the words spread over
-several parts. Within a tier, the best part's bm25 and the number of matching parts, a title match counting 1.5 times,
-times a recency boost (2.5 today, 1.75 two weeks ago, toward 1). Archived chats count half. A match a fork shares with
-its origin is shown once, in whichever was active last.
+several parts. Within a tier, a conversation is ranked by its strongest part, the one whose bm25 times its recency is
+highest (2.5 written today, 1.75 two weeks ago, toward 1): its bm25 and the number of matching parts, a title match
+counting 1.5 times, times that part's recency. A title has no time of its own and takes the chat's last activity; so do
+words spread over parts. Above 10,000 matches, where bm25 is skipped, the newest part ranks it. Archived chats count
+half. A match a fork shares with its origin is shown once, in whichever was active last.
+
+The recency is the match's, not the chat's: what was said lately, not what is in a chat active lately. Searching
+"taxing" for a chat where the user said it yesterday found first a chat active that morning whose only match was three
+weeks old, a short line of reasoning bm25 favored; each had the boost of today. bm25 favors short parts (it scales a
+match by the part's length against the average), which tells what a part is about, a weaker sign here than when it was
+said.
 
 A search reads at most the 50,000 newest matching parts: a word in most conversations, or two letters being typed,
 then costs the same in a large index as in a small one, and ranks by recency, which is all that tells such matches
