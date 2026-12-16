@@ -112,7 +112,8 @@ What turned out different from the design above, and why.
   back, the rows stay where they are and the keyboard covers the screen's lower part, to be scrolled to: what the
   user was reading does not move. Near the end the list moves only as far as it must to leave no gap under the last
   message. Its going down is the same. (`ChatControllerNode`: the inset change, the other way, as the list's
-  `additionalScrollDistance`.)
+  `additionalScrollDistance`; none while the list is dragged, as dragging it puts the keyboard down: the list moves no
+  row for its insets under a finger, and undoing it there moved the transcript by the keyboard's height.)
 - **A user message from elsewhere** (another device, a script through the protocol) no longer scrolls to the end: only
   one sent from this phone, on its way or leaving its queue, does. One from elsewhere comes in as any other row, so a
   chat scrolled back stays there.

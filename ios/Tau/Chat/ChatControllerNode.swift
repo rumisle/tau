@@ -1524,8 +1524,10 @@ final class ChatControllerNode: ASDisplayNode {
         // The list keeps its rows on its visual bottom as that edge moves (the keyboard, a taller field): at the end of
         // the chat the last message stays above the field. Reading back, the rows stay where they are and the keyboard
         // covers what is under it (docs/reading-position.md); near the end the list still moves as far as it must to
-        // leave no gap under the last message.
-        let keepsRows = !isFirstLayout && !self.isAtBottom
+        // leave no gap under the last message. While a finger drags the list (the keyboard going down with it) the list
+        // moves no row for its insets, so there is nothing to undo.
+        let isDragged = self.historyNode.isTracking && !self.historyNode.allowInsetFixWhileTracking
+        let keepsRows = !isFirstLayout && !self.isAtBottom && !isDragged
         let additionalScrollDistance = keepsRows ? self.historyNode.insets.top - historyInsets.top : 0.0
         self.historyNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, additionalScrollDistance: additionalScrollDistance, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: size, insets: historyInsets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil)
 
