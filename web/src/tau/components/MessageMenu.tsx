@@ -1,7 +1,7 @@
 // A message's context menu, tau's in place of Web A's (ios/Tau/Chat/ChatController.swift, "Context menu"): Copy, or
 // Copy Selected Text when part of the message is selected (Telegram's text selection lifted into the menu); its link
 // (docs/links.md), as a channel message's; for a message that did not go, the reason, Resend and Delete; one on its
-// way can be deleted; the user's message, Edit.
+// way can be deleted; the user's message, Edit, and Versions when it has others (docs/edits-and-forks.md).
 import { memo, useRef } from '../../lib/teact/teact';
 import { getActions } from '../../global';
 
@@ -13,6 +13,7 @@ import { copyTextToClipboard } from '../../util/clipboard';
 import { isLocalMessageId } from '../../util/keys/messageKey';
 import {
   chatLink, deleteOutgoing, isDraftChat, outgoingForMessage, resendOutgoing, restoreFullContext, retryAfterError,
+  showVersion, versionsOfMessage,
 } from '../api/session';
 import { STRINGS } from '../strings';
 
@@ -22,6 +23,7 @@ import useLastCallback from '../../hooks/useLastCallback';
 import Menu from '../../components/ui/Menu';
 import MenuItem, { MenuItemSubtitle, MenuItemTitle } from '../../components/ui/MenuItem';
 import MenuSeparator from '../../components/ui/MenuSeparator';
+import NestedMenuItem from '../../components/ui/NestedMenuItem';
 
 type OwnProps = {
   message: ApiMessage;
@@ -53,8 +55,10 @@ const MessageMenu = ({
   const text = message.tau?.copyText ?? message.content.text?.text ?? '';
   const outgoing = outgoingForMessage(message.chatId, message.id);
   const isFailed = outgoing?.state.type === 'failed';
-  // The user's message in the transcript: an edit forks the chat before it (Web A's edit in the field, then a fork)
+  // The user's message in the transcript: an edit is its next version (Web A's edit in the field), in this chat
   const canEdit = message.isOutgoing && !outgoing && !isLocalMessageId(message.id) && !isDraftChat(message.chatId);
+  const versions = canEdit && isOpen ? versionsOfMessage(message.chatId, message.id) : undefined;
+  const current = versions?.findIndex((version) => version.isCurrent) ?? -1;
 
   // An entry of the server's: not one on its way or an answer still streaming, which have local IDs
   const link = !isLocalMessageId(message.id) && !outgoing && !message.isTypingDraft
@@ -148,6 +152,29 @@ const MessageMenu = ({
         >
           {lang('Edit')}
         </MenuItem>
+      )}
+      {versions && (
+        // Each version's message and the first line of its answer; a click shows it, as iOS's Versions
+        <NestedMenuItem
+          icon="order"
+          submenu={versions.map((version) => (
+            <MenuItem
+              key={version.message}
+              icon={version.isCurrent ? 'check' : 'placeholder'}
+              className="tau-version-row"
+              onClick={() => {
+                onClose();
+                if (!version.isCurrent) void showVersion(message.chatId, version.message, version.end);
+              }}
+            >
+              <MenuItemTitle>{version.text}</MenuItemTitle>
+              <MenuItemSubtitle>{version.detail}</MenuItemSubtitle>
+            </MenuItem>
+          ))}
+        >
+          <MenuItemTitle>{STRINGS.Versions}</MenuItemTitle>
+          <MenuItemSubtitle>{`${current + 1} of ${versions.length}`}</MenuItemSubtitle>
+        </NestedMenuItem>
       )}
       {outgoing && (outgoing.state.type === 'failed' || outgoing.state.type === 'pending'
         || outgoing.state.type === 'queued') && (

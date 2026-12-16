@@ -1,7 +1,7 @@
 # Edits and forks
 
 Status: built on the server and in the app (server/src/versions.ts, server/src/subagent.ts; the app's side is in
-docs/sending.md "Edits and drafts"); the web client still forks on an edit. "What there is now" below is how it was
+docs/sending.md "Edits and drafts"; the web's in docs/web.md). "What there is now" below is how it was
 before, kept for the data.
 
 ## What there was

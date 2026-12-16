@@ -224,6 +224,11 @@ export type MessageContext = {
   runSpeed: (entryId: number) => RunSpeed;
   // The note of a compaction that ended unused after this entry, if any
   compactionNote: (entryId: number) => string | undefined;
+  // Entries of versions not shown (`tau.versions`, docs/edits-and-forks.md), and while an edit is on its way, the
+  // edited message and what follows it
+  isHidden: (entryId: number) => boolean;
+  // A user message with other versions: "edited" by its time, Versions in its menu
+  isEdited: (entryId: number) => boolean;
 };
 
 // The row of an entry a compaction note takes, after the entry's own
@@ -263,8 +268,11 @@ export function buildCompactionNote(entry: Entry, text: string): ApiMessage {
 
 /** An entry's messages, in order: none for those the chat does not show, several for an album */
 export function buildRows(entry: Entry, context: MessageContext): ApiMessage[] {
-  const rows = userMediaRows(entry) ?? sentMediaRows(entry)
+  // An edit's and a switch's entries carry only the model's context edits
+  if (entry.kind === 'tau.edit' || entry.kind === 'tau.version' || context.isHidden(entry.id)) return [];
+  let rows = userMediaRows(entry) ?? sentMediaRows(entry)
     ?? [buildMessage(entry, context)].filter((row) => row !== undefined);
+  if (entry.kind === 'pi.user' && context.isEdited(entry.id)) rows = rows.map((row) => ({ ...row, isEdited: true }));
   const note = context.compactionNote(entry.id);
   return note ? [...rows, buildCompactionNote(entry, note)] : rows;
 }

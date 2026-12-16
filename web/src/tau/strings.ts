@@ -95,6 +95,10 @@ export const STRINGS = {
   RestoreFullContext: 'Restore Full Context',
   ContinuesInACopy: 'Continues in a copy',
   RestoredFullContext: 'A copy from before the summary, with the full context',
+  // A user message with other versions (docs/edits-and-forks.md): its menu's item, and the copy an old one opens in
+  Versions: 'Versions',
+  VersionInACopy: 'A copy with that version, from before the summary',
+  Photo: 'Photo',
   CompactionFailed: 'The context could not be compacted:',
   CompactionFailedNote: 'Compaction failed',
   CompactionStale: 'Compaction not used: the chat moved on',

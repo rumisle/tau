@@ -160,7 +160,12 @@ web/src/tau/
 - **The τ while the agent works and has written nothing** (`components/WaitingTau.tsx`, iOS's ChatWaitingNode): a
   typing draft whose only part is `waiting`, sent while the run is on and no call runs; the answer then streams in the
   same draft (`streamsIn` maps its generation's draft ID to the τ's), and it is sent again every 5 s against Web A's
-  draft expiry. The run is the server's, so the τ shows only once the server has the message.
+  draft expiry. The run is the server's, so the τ shows only once the server has the message, and not while a message
+  of the user's in the chat still has its clock (iOS's: its last message delivered). It is always the last row, as
+  iOS's: Web A numbers a draft after the chat's last message when it makes it, so the τ is made again after rows that
+  came since (a chat opened while its agent works, its newest entries arriving after the τ: over a slow network the
+  message, the answer and a compaction's card showed above it), Web A's last message set to tau's last row first, as
+  Web A applies what it is sent a moment later. `e2e/latency.spec.ts` records it through a proxy that delays.
 - **The end of the chat is followed, as iOS follows it** (docs/reading-position.md; `readingPosition.ts`): at the end
   (within 120 px) the view follows what arrives and a streaming answer as it grows, after layout and before the paint,
   so it is never a frame behind; a scroll up by any amount (a wheel's step, Up, Page Up) leaves the end, and scrolling
@@ -303,14 +308,23 @@ web/src/tau/
   what is on screen (the reading position's seen frontier, above), and its Dialogs show that meanwhile: Web A marks a
   message read only after it has been in view a while, so the server's unread count came back first and the open
   chat's row showed a badge.
-- **An edit forks the chat** (docs/sending.md "Edits and drafts"): Edit in a user message's menu, or Up in an empty
-  field, is Web A's edit in the field; sending it is Web A's `editMessage`, which tau takes as a fork before the message
-  (`session.editMessage`): a create in the outbox with the agent the chat shows and the new text, carrying the
-  original's kept files, as its first message. Until the fork exists its draft chat (an ID of its own, below New Chat's)
-  shows the original up to the fork, read, and the new message with the clock, in the chat's place; then the fork opens
-  in the draft's. Editing the first message is a New Chat with the chat's agent. A draft chat with messages waiting (New
-  Chat's too) is in the chat list at the top, with its newest message and the clock, so the chat open is highlighted
-  there; it leaves the list as its conversation comes.
+- **An edit changes the chat, as on iOS** (docs/sending.md "Edits and drafts", docs/edits-and-forks.md): Edit in a
+  user message's menu, or Up in an empty field, is Web A's edit in the field; sending it is Web A's `editMessage`,
+  which tau sends as the message's next version (`session.editMessage`): a message in the outbox with `editOf`, the
+  original's kept files with it, submitted with `edit`. While it is on its way the edited message and what follows it
+  are gone (`editingFrom`), and its bubble has the clock; the server then hides them for good (`tau.versions`), in the
+  commit that brings the new message. Rows of versions not shown are never built (`isHidden` in the builders'
+  context), and a change of them (an edit, a switch, from here or another client) takes the rows on screen away or
+  brings them back (`refreshVersions`). The message shown says "edited" by its time (Web A's `isEdited`), and its menu
+  has Versions, a nested menu as the chat menu's: each version's message with the first line of its answer (the shown
+  one's, the transcript's last after it) or its time, the shown one checked; a click shows it (`conversation.version`).
+  A message older than the context's summary (before `head`) can't be edited in place, nor a version shown there: that
+  edit is a fork before the message, a create in the outbox with the agent the chat shows and the new text as its
+  first message, and that version opens as a copy at its last entry. Until a fork exists its draft chat (an ID of its
+  own, below New Chat's) shows the original up to the fork, read, and the new message with the clock, in the chat's
+  place; then the fork opens in the draft's. A draft chat with messages waiting (New Chat's too) is in the chat list at
+  the top, with its newest message and the clock, so the chat open is highlighted there; it leaves the list as its
+  conversation comes.
 - **Drafts are Web A's, kept here** (`db/drafts.ts`): Web A saves a chat's draft through `saveDraft`, which Telegram's
   server would keep; tau keeps it in localStorage per server, and gives it back with the chat list (`draftsById`), so
   the list shows Telegram's red "Draft:" and the field has it after a reload. Web A saves when the chat changes, a

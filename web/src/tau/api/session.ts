@@ -97,8 +97,16 @@ type Opened = {
   // While the τ waits: its draft, and the timer that sends it again before Web A's draft expiry. The answer then
   // streams in the same draft: `streamsIn` maps its generation's draft ID to the τ's
   waitingDraftId?: string;
+  // The chat's last message when the τ's draft was made: Web A numbers a draft after it, so the τ is made again under
+  // whatever came after
+  waitingAfter?: number;
+  waitingCount?: number;
   streamsIn?: { id: string; draftId: string };
   waitTimer?: number;
+  // Entries hidden as the rows on screen have it: versions not shown, and an edit on its way (refreshVersions); user
+  // messages marked edited
+  hiddenIds?: Set<number>;
+  editedIds?: Set<number>;
   // When its run began (its first input's time) and the compaction now running, for the title's time
   runSince?: number;
   compactingSince?: number;
@@ -849,6 +857,10 @@ function show(each: Opened) {
   const { replica } = each;
   each.isLoaded = true;
   each.shownThrough = replica.maxId;
+  // What the rows are built with from now on; a change of it shows in refreshVersions
+  const marks = versionMarks(each);
+  each.hiddenIds = marks.hidden;
+  each.editedIds = marks.edited;
   // Web A keeps a message it has over the history's: what stood for entries as the Dialog's summary, and what its own
   // cache kept from an earlier visit (a tool card before its result), is replaced by the entry's message, or removed
   // when the entry has none (a tool's result, which shows in its call's card). The newest page covers what the cache
@@ -879,6 +891,8 @@ function show(each: Opened) {
 function applyReplica(each: Opened) {
   const fresh = each.replica.ordered().filter((entry) => !each.seen.has(entry.id));
   for (const entry of fresh) index(each, entry);
+  // An edit or a switch the commit brings: rows shown go or come back
+  refreshVersions(each, new Set(fresh.map((entry) => entry.id)));
   // Before they show: a message on its way becomes its entry in one step, not a duplicate first
   const users = fresh.filter((entry) => entry.kind === 'pi.user').map((entry) => {
     const content = (entry.model as any[])[0]?.content;
@@ -1120,9 +1134,19 @@ function updateDraft(each: Opened) {
   const message = generation?.message;
   const hasContent = message?.content?.some((part: any) => (part.type === 'text' && part.text)
     || (part.type === 'thinking' && part.thinking));
-  if (!hasContent && isAgentWaiting(live, each.replica)) {
-    // The τ where the answer will be, in the draft the answer then streams in (iOS's ChatWaitingNode)
-    each.waitingDraftId ??= `${live?.run?.taskId ?? 0}-waiting-${each.answered}`;
+  if (!hasContent && isAgentWaiting(live, each.replica) && !hasBubbleOnItsWay(chatId)) {
+    // The τ where the answer will be, in the draft the answer then streams in (iOS's ChatWaitingNode). Always the last
+    // row, as iOS's: Web A numbers a draft after the chat's last message when it makes it, so messages that came since
+    // (a chat opened while its agent works, its newest entries on their way) get a τ made again after them.
+    const last = lastRowOf(each);
+    if (each.waitingDraftId && (last?.id ?? 0) > (each.waitingAfter ?? 0)) each.waitingDraftId = undefined;
+    if (!each.waitingDraftId) {
+      each.waitingCount = (each.waitingCount ?? 0) + 1;
+      each.waitingDraftId = `${live?.run?.taskId ?? 0}-waiting-${each.answered}-${each.waitingCount}`;
+      each.waitingAfter = last?.id ?? 0;
+      // What Web A numbers the draft after: the last row, before the draft (updates apply in order)
+      if (last) send({ '@type': 'updateChatLastMessage', id: chatId, lastMessage: last });
+    }
     each.draftId = each.waitingDraftId;
     send({
       '@type': 'updateChatTypingDraft',
@@ -1136,7 +1160,8 @@ function updateDraft(each: Opened) {
     return;
   }
   if (!hasContent) {
-    if (each.draftId && !generation) {
+    // The τ goes when it no longer says the agent works on what is shown; an answer's draft, when its generation does
+    if (each.draftId && (!generation || each.draftId === each.waitingDraftId)) {
       send({ '@type': 'updateChatTypingDraftStopped', chatId, id: each.draftId });
       each.draftId = undefined;
       each.waitingDraftId = undefined;
@@ -1163,6 +1188,29 @@ function updateDraft(each: Opened) {
  * The agent works and nothing shows it: no answer streams, no call runs (its card has a spinner), and the run's answer
  * is not in yet. The run is the server's, so the τ shows only once the server has the message.
  */
+/**
+ * A message of the user's on its way in the chat, with its clock: the agent has nothing to work on yet, as iOS has it
+ * (its last message delivered). A run starts in the commit before the one with its message, so the τ would show
+ * before the message did, for as long as a slow network keeps them apart.
+ */
+function hasBubbleOnItsWay(chatId: string) {
+  for (const local of shown.values()) if (local.chatId === chatId) return true;
+  return false;
+}
+
+/**
+ * The chat's last row as tau shows it, not a compaction's note: from the entries, as Web A applies what it is sent a
+ * moment later (a message on its way still has its local ID there when its entry is sent)
+ */
+function lastRowOf(each: Opened) {
+  const context = contextOf(each);
+  for (const entry of each.replica.ordered().reverse()) {
+    const row = buildRows(entry, context).findLast((message) => message.tau?.parts[0]?.type !== 'note');
+    if (row) return row;
+  }
+  return undefined;
+}
+
 function isAgentWaiting(live: Record<string, any> | undefined, replica: ConversationReplica) {
   // A compaction says it works itself
   if (!live?.run || live.compactions?.length) return false;
@@ -1208,8 +1256,167 @@ function startsRun(entry: Entry) {
   return entry.kind === 'pi.user' || entry.kind === 'tau.subagent-report' || entry.kind === 'tau.command';
 }
 
+// MARK: Versions (docs/edits-and-forks.md, server/src/versions.ts)
+
+type Span = [number, number];
+type VersionRecord = { message: number; at: number; text: string; spans?: Span[]; answer?: string };
+type VersionGroup = { versions: VersionRecord[]; current: number };
+
+/** A chat's edited messages, each with its versions, and the entries of the versions not shown */
+function versionsOf(replica: ConversationReplica) {
+  const doc = replica.docs['tau.versions'] as { groups?: Record<string, VersionGroup>; hidden?: Span[] } | undefined;
+  return { groups: Object.values(doc?.groups ?? {}), hidden: doc?.hidden ?? [] };
+}
+
+/** The message of the version a group shows, when it has more than one */
+function shownIn(group: VersionGroup) {
+  return group.versions.length > 1 ? group.versions[group.current]?.message : undefined;
+}
+
+function inSpans(spans: Span[], id: number) {
+  let low = 0;
+  let high = spans.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >>> 1;
+    const [from, to] = spans[middle];
+    if (id < from) high = middle - 1;
+    else if (id > to) low = middle + 1;
+    else return true;
+  }
+  return false;
+}
+
+/**
+ * An edit on its way: the edited message and what follows it go at once, as the server will hide them in the commit
+ * that brings the new version (iOS's `editingFrom`)
+ */
+function editingFrom(each: Opened) {
+  let from: number | undefined;
+  for (const item of linkOf(each.replica.id)?.outbox.itemsOf(each.replica.id) ?? []) {
+    if (item.editOf === undefined) continue;
+    const { state } = item;
+    const isOnItsWay = state.type === 'pending' || state.type === 'queued'
+      || (state.type === 'placed' && !each.replica.entries.has(state.entryId));
+    if (isOnItsWay) from = Math.min(from ?? item.editOf, item.editOf);
+  }
+  return from;
+}
+
+/** Which of a chat's entries are hidden and which user messages say edited, as `contextOf` has them now */
+function versionMarks(each: Opened) {
+  const context = contextOf(each);
+  const hidden = new Set<number>();
+  const edited = new Set<number>();
+  for (const entry of each.replica.ordered()) {
+    if (context.isHidden(entry.id)) hidden.add(entry.id);
+    else if (entry.kind === 'pi.user' && context.isEdited(entry.id)) edited.add(entry.id);
+  }
+  return { hidden, edited };
+}
+
+/**
+ * The rows on screen follow the versions: an edit or a switch hides a version's rows and brings another's back, and
+ * "edited" comes or goes. Entries not yet shown (`fresh`) come as any new one does.
+ */
+function refreshVersions(each: Opened, fresh = new Set<number>()) {
+  if (!each.isLoaded) return;
+  const was = { hidden: each.hiddenIds ?? new Set<number>(), edited: each.editedIds ?? new Set<number>() };
+  const now = versionMarks(each);
+  each.hiddenIds = now.hidden;
+  each.editedIds = now.edited;
+  const changed = (a: Set<number>, b: Set<number>) => a.size !== b.size || [...a].some((id) => !b.has(id));
+  if (!changed(was.hidden, now.hidden) && !changed(was.edited, now.edited)) return;
+  const chatId = buildChatId(each.replica.id);
+  const context = contextOf(each);
+  const everything = { ...context, isHidden: () => false };
+  const byId = getGlobal().messages.byChatId[chatId]?.byId ?? {};
+  const removed: number[] = [];
+  for (const entry of each.replica.ordered()) {
+    if (fresh.has(entry.id) || entry.id > each.shownThrough) continue;
+    const isHidden = now.hidden.has(entry.id);
+    if (isHidden && !was.hidden.has(entry.id)) {
+      removed.push(...buildRows(entry, everything).map((message) => message.id).filter((id) => byId[id]));
+    } else if (!isHidden && (was.hidden.has(entry.id) || was.edited.has(entry.id) !== now.edited.has(entry.id))) {
+      for (const message of buildRows(entry, context)) {
+        send(byId[message.id]
+          ? { '@type': 'updateMessage', chatId, id: message.id, message, isFull: true }
+          : { '@type': 'newMessage', chatId, id: message.id, message });
+      }
+    }
+  }
+  if (removed.length) send({ '@type': 'deleteMessages', ids: removed, chatId });
+  // The chat's last message is the last one shown
+  const last = each.replica.ordered().reverse().flatMap((entry) => buildRows(entry, context))
+    .find((message) => message.tau?.parts[0]?.type !== 'note');
+  if (last) send({ '@type': 'updateChatLastMessage', id: chatId, lastMessage: last });
+}
+
+/**
+ * A user message's versions, for its menu (iOS's versionItems): each one's text and the first line of its answer, or
+ * its time; the shown one's answer is the transcript's, the last after it
+ */
+export function versionsOfMessage(chatId: string, messageId: number) {
+  const each = opened.get(Number(chatId));
+  if (!each) return undefined;
+  const entryId = entryIdOf(messageId);
+  const group = versionsOf(each.replica).groups.find((candidate) => shownIn(candidate) === entryId);
+  if (!group) return undefined;
+  const context = contextOf(each);
+  const shownAnswer = each.replica.ordered()
+    .filter((entry) => entry.id > entryId && entry.kind === 'pi.assistant' && !context.isHidden(entry.id))
+    .map((entry) => ((entry.model as any[])[0]?.content ?? [])
+      .filter((part: any) => part.type === 'text').map((part: any) => part.text).join('').trim())
+    .filter(Boolean).at(-1);
+  return group.versions.map((version, position) => {
+    const isCurrent = position === group.current;
+    const answer = isCurrent ? shownAnswer : version.answer;
+    return {
+      message: version.message,
+      text: version.text || STRINGS.Photo,
+      detail: answer?.split('\n')[0]
+        ?? new Date(version.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      isCurrent,
+      // Its last entry, where a copy shows it as it was when it is older than the summary
+      end: version.spans?.at(-1)?.[1],
+    };
+  });
+}
+
+/**
+ * Shows another version of a message (`conversation.version`). One older than the context's summary can't come back
+ * in place: a copy of the chat at its last entry shows it, as iOS opens one, created by its first message.
+ */
+export async function showVersion(chatId: string, message: number, end: number | undefined) {
+  const conversationId = Number(chatId);
+  const { client } = linkOf(conversationId) ?? {};
+  if (!client) return;
+  try {
+    await client.request('conversation.version', { conversationId, message });
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'before_summary' || end === undefined) {
+      getActions().showNotification({ message: (error as Error).message });
+      return;
+    }
+    const dialog = dialogs.dialogs.get(conversationId);
+    const draft: DraftChat = {
+      chatId: String(Number(DRAFT_CHAT_ID) - ++lastForkChat),
+      title: dialog ? buildTitle(dialog) : STRINGS.NewChat,
+      slot: slotOf(conversationId),
+      forkOf: conversationId,
+      forkAt: end,
+    };
+    draftChats.set(draft.chatId, draft);
+    showDraftChat(draft);
+    window.setTimeout(() => getActions().showNotification({ message: STRINGS.VersionInACopy }), 500);
+  }
+}
+
 function contextOf(each: Opened): MessageContext {
+  const { hidden, groups } = versionsOf(each.replica);
+  const from = editingFrom(each);
   return {
+    isHidden: (entryId) => (from !== undefined && entryId >= from) || inSpans(hidden, entryId),
+    isEdited: (entryId) => groups.some((group) => shownIn(group) === entryId),
     results: each.results,
     runStartAt: (entryId) => {
       let startAt: number | undefined;
@@ -1704,8 +1911,11 @@ function stateOf(item: OutgoingMessage) {
 
 /** What Web A shows of a conversation's messages on their way follows the outbox: new ones, states, the withdrawn */
 function refreshOutgoing(conversationId: number) {
-  if (!opened.get(conversationId)?.isLoaded) return;
+  const each = opened.get(conversationId);
+  if (!each?.isLoaded) return;
   refreshBubbles(buildChatId(conversationId), outboxOf(conversationId).itemsOf(conversationId));
+  // An edit on its way hides the edited message and what follows it at once
+  refreshVersions(each);
 }
 
 function refreshBubbles(chatId: string, list: OutgoingMessage[]) {
@@ -1926,10 +2136,11 @@ export function restoreFullContext(chatId: string, messageId: number) {
 }
 
 /**
- * An edit of the user's message (docs/sending.md "Edits and drafts"): a fork before it, with the new text and the
- * original's files as its first message, through the outbox as a create; with the agent the chat shows, since a fork
+ * An edit of the user's message (docs/sending.md "Edits and drafts"): a new version of it in this chat, which goes on
+ * from the new text, with the original's files. One older than the context's summary is a fork before it, with the new
+ * text and the files as its first message, through the outbox as a create; with the agent the chat shows, since a fork
  * starts with the one the original had back then. The fork's draft opens in the chat's place until the fork exists.
- * Editing the first message is a new chat with the same agent.
+ * Editing the first message there is a new chat with the same agent.
  */
 export function editMessage(chatId: string, messageId: number, text: string, agent: JsonObject) {
   const conversationId = Number(chatId);
@@ -1938,6 +2149,16 @@ export function editMessage(chatId: string, messageId: number, text: string, age
   const entry = parent?.replica.entries.get(entryId);
   if (!parent || entry?.kind !== 'pi.user') return;
   const uploads = keptUploadsOf((entry.model as any[] | undefined)?.[0]?.content);
+  // In this chat: the message gets a new version, and the chat goes on from it (docs/edits-and-forks.md). Through the
+  // outbox as any message, so it outlives a lost connection or a reload.
+  const { head } = parent.replica;
+  if (head === undefined || entryId >= head) {
+    outboxOf(conversationId).enqueue({
+      text, conversationId, mode: 'followUp', showsInQueue: false, uploads, editOf: entryId,
+    });
+    return;
+  }
+  // Older than the context's summary, where the chat can't go back in place: a fork before the message
   const at = Math.max(...parent.replica.ordered().map((each) => each.id).filter((id) => id < entryId));
   const dialog = dialogs.dialogs.get(conversationId);
   const title = dialog ? buildTitle(dialog) : STRINGS.NewChat;

@@ -58,6 +58,14 @@ test("a message is persisted before its submit goes, and is placed when the entr
 	assert.equal(outbox.items.length, 0);
 });
 
+test("an edit is submitted with the message it edits, as a follow-up", async () => {
+	const { outbox, client, next } = harness();
+	outbox.connected(client, "db");
+	outbox.enqueue({ text: "better", conversationId: 1, mode: "followUp", editOf: 40 });
+	const submit = await next();
+	assert.deepEqual(submit.params, { conversationId: 1, requestId: "r1", content: "better", whenBusy: "followUp", edit: 40 });
+});
+
 test("one request per conversation at a time, in order; conversations go side by side", async () => {
 	const { outbox, client, requests, settle } = harness();
 	outbox.connected(client, "db");

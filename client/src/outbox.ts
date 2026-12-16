@@ -61,6 +61,11 @@ export type OutgoingMessage = {
 	replaces?: string;
 	/** Acknowledged before a reconnect: submitted again (same request ID, no side effect) to learn what became of it. */
 	needsRefresh?: boolean;
+	/**
+	 * An edit: the entry of the user message this is the next version of (`conversation.submit`'s `edit`, docs/edits-and-
+	 * forks.md). The chat shows neither that message nor what follows it while this is on its way.
+	 */
+	editOf?: number;
 };
 
 /** A draft conversation being created for the messages sent to it, idempotent through its request ID. */
@@ -277,6 +282,7 @@ export class Outbox {
 		showsInQueue?: boolean;
 		replaces?: string;
 		uploads?: Upload[];
+		editOf?: number;
 	}): OutgoingMessage {
 		const uploads = options.uploads ?? [];
 		const refusal =
@@ -300,6 +306,7 @@ export class Outbox {
 			showsInQueue: !tooLong && Boolean(options.showsInQueue),
 			seq: this.#takeSeq(),
 			replaces: options.replaces,
+			...(options.editOf !== undefined && { editOf: options.editOf }),
 		};
 		this.state.items.push(item);
 		this.#save();
@@ -573,6 +580,7 @@ export class Outbox {
 					requestId: item.requestId,
 					content: item.text,
 					whenBusy: item.mode,
+					...(item.editOf !== undefined && { edit: item.editOf }),
 					...(item.uploads && {
 						attachments: item.uploads.map((upload) => ({ id: upload.serverId, as: upload.kind === "photo" ? "image" : "file" })),
 					}),
