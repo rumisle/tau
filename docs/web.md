@@ -127,6 +127,12 @@ web/src/tau/
   be. The outbox lasts in IndexedDB, one per tab (`db/outbox.ts`): each tab holds a Web Lock, and a tab that opens
   adopts the outboxes of tabs gone, so a reload or a crash sends what was left. New Chat (the list's compose button, below) is a draft chat with an ID of its own, not listed, whose messages wait in the outbox for the
   conversation's create; once created, the conversation opens in its place.
+- **Several tabs: each on its own.** Every tab has its own socket, outbox and opened chats, and is its own master tab
+  (`establishOwnTab`, in place of Web A's `establishMultitabRole`). Web A's multitab, which makes one tab master,
+  shares one state among the tabs over a BroadcastChannel and sends the other tabs' calls through the master's
+  socket, is off. With it on, a tab that was not master never started tau's backend (Web A's `initApi` starts only
+  the master's), and tau's `callApi` answers in the tab that calls: its chat list showed from the shared state, and
+  every chat it opened failed, as no server was linked there. `e2e/tabs.spec.ts`.
 - **The composer** is Web A's rich field, made a field for Markdown (`components/composerMarkdown.ts`,
   `composerInputRules.ts`): Markdown typed in it stays the text it is, as iOS's field keeps it (Web A makes `# ` a
   heading, `---` a divider, `$x$` a formula, `==x==` and `||x||` Telegram's marks as they are typed); bold, italic,

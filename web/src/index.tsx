@@ -1,6 +1,6 @@
 /* eslint-disable simple-import-sort/imports -- Sanitize and claim URL login before other startup modules */
 import { checkSecureContext, clearStaleCaches } from './tau/boot'; // tau: tau's checks before Web A starts
-import { getPendingWebLogin } from './util/routing';
+import './util/routing';
 import { webLoginHandoffPromise } from './util/webLoginHandoff';
 import './util/handleError';
 import './util/setupServiceWorker';
@@ -20,12 +20,10 @@ import { selectSharedSettings } from './global/selectors/sharedState';
 import { betterView } from './util/betterView';
 import { IS_TAURI } from './util/browser/globalEnvironment';
 import listenOtherClients from './util/browser/listenOtherClients';
-import { requestGlobal, subscribeToMultitabBroadcastChannel } from './util/browser/multitab';
-import { establishMultitabRole, subscribeToMasterChange } from './util/establishMultitabRole';
+import { establishOwnTab, subscribeToMasterChange } from './util/establishMultitabRole'; // tau: no multitab
 import { initGlobal } from './util/init';
 import { initLocalization } from './util/localization';
 import { Bundles, loadBundle } from './util/moduleLoader';
-import { MULTITAB_STORAGE_KEY } from './util/multiaccount';
 import { getDek, getDekGeneration } from './util/passcode';
 import { initAutolock } from './util/passcode/autolock';
 import { subscribeToPasscodeChannel } from './util/passcode/channel';
@@ -67,17 +65,10 @@ async function init() {
   checkAndAssignPermanentWebVersion();
   listenOtherClients();
 
-  subscribeToMultitabBroadcastChannel();
+  // tau: no Web A multitab, which shares one state among the tabs and one socket, the master's (docs/web.md "Several
+  // tabs"): each tab has its own
   subscribeToPasscodeChannel(loadPasscodeActions);
   initPasscodeNavigation(getDek, getDekGeneration);
-  await requestGlobal(APP_VERSION);
-  localStorage.setItem(MULTITAB_STORAGE_KEY, '1');
-  onBeforeUnload(() => {
-    const global = getGlobal();
-    if (Object.keys(global.byTabId).length === 1) {
-      localStorage.removeItem(MULTITAB_STORAGE_KEY);
-    }
-  });
 
   await initGlobal();
   getActions().init();
@@ -95,9 +86,7 @@ async function init() {
     getActions()
       .switchMultitabRole({ isMasterTab }, { forceSyncOnIOs: true });
   });
-  const shouldReestablishMasterToSelf = Boolean(getPendingWebLogin())
-    || getGlobal().auth.state !== 'authorizationStateReady';
-  establishMultitabRole(shouldReestablishMasterToSelf);
+  // tau: no establishMultitabRole; the tab is its own master once rendered, below
 
   if (DEBUG) {
     // eslint-disable-next-line no-console
@@ -113,6 +102,8 @@ async function init() {
     );
 
     betterView();
+    // tau: every tab its own master (docs/web.md "Several tabs"), once rendered, as Web A's lone tab became master
+    establishOwnTab();
   });
 
   if (DEBUG) {

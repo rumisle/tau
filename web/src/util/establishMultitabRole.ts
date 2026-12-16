@@ -153,6 +153,17 @@ export function establishMultitabRole(shouldReestablishMasterToSelf?: boolean) {
   if (IS_TAURI) window.addEventListener('unload', signalTokenDead);
 }
 
+/**
+ * tau: this tab is master at once, and alone: it tells no other tab and hears none (docs/web.md "Several tabs"). Each
+ * tab has its own socket and outbox (src/tau/api/connector.ts), so none waits for another to start its own.
+ */
+export function establishOwnTab() {
+  masterToken = token;
+  isEstablished = true;
+  initialEstablishment.resolve();
+  runCallbacks(true);
+}
+
 export function signalTokenDead() {
   if (isChannelClosed) return;
   runCallbacksTokenDied(token);
