@@ -106,6 +106,13 @@ What turned out different from the design above, and why.
   So the last lines seen stay where they were and the rest waits below, the down button showing. The hold lets go by
   itself when there is nothing to hold for: the server's transcript in, the agent idle and the view at the end. What
   arrives meanwhile is not seen: the frontier moves only while the chat is on screen and the app active.
+- **The keyboard does not move what is being read.** Telegram's list keeps its rows on its visual bottom as that edge
+  moves, so the keyboard coming up (or the field growing a line) pushed the whole transcript up by its height,
+  wherever the user was. At the end (within 120 pt) it still does, so the last message stays above the field. Read
+  back, the rows stay where they are and the keyboard covers the screen's lower part, to be scrolled to: what the
+  user was reading does not move. Near the end the list moves only as far as it must to leave no gap under the last
+  message. Its going down is the same. (`ChatControllerNode`: the inset change, the other way, as the list's
+  `additionalScrollDistance`.)
 - **A user message from elsewhere** (another device, a script through the protocol) no longer scrolls to the end: only
   one sent from this phone, on its way or leaving its queue, does. One from elsewhere comes in as any other row, so a
   chat scrolled back stays there.

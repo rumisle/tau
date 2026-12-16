@@ -265,6 +265,44 @@ final class ReadingUITests: XCTestCase {
         XCTAssertEqual(down.value as? String, "2", "counting the message and the answer that came")
     }
 
+    /// The keyboard over a chat read back: the message read stays where it is on screen, the keyboard covering the
+    /// screen's lower part. At the end the last rows rise with it, the same row at the same height above the field.
+    func testKeyboardKeepsWhatIsRead() throws {
+        let turns = (1 ... 3).map { (question: "Keyboard question \($0)", answer: self.answer("Keyboard turn \($0)", paragraphs: 8)) }
+        let id = try self.chat("Keyboard", turns: turns)
+        self.launch(["-openChat", "\(id)"])
+        let field = self.app.textViews.firstMatch
+        let keyboard = self.app.keyboards.firstMatch
+
+        // At the end: the row at the bottom stays at the bottom, above the keyboard
+        let bottom = self.reading["bottom"]
+        let offset = self.readingInt("bottomOffset")
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the keyboard")
+        settle()
+        self.shot("reading-keyboard-0-end")
+        XCTAssertEqual(self.reading["bottom"], bottom, "the same row at the bottom")
+        XCTAssertEqual(Double(self.readingInt("bottomOffset") ?? 0), Double(offset ?? 0), accuracy: 3.0, "as far above the field")
+        // Dragging the list puts the keyboard down, as in Telegram
+        self.app.swipeDown(velocity: .slow)
+        _ = waitUntil(5) { !keyboard.exists }
+        settle()
+
+        // Read back: a question in view stays where it is
+        let question = self.userMessage("Keyboard question 3")
+        for _ in 0 ..< 8 where !(question.exists && question.isHittable && question.frame.minY > self.screenTop) {
+            self.app.swipeDown(velocity: .slow)
+            settle()
+        }
+        XCTAssertTrue(question.isHittable, "the question in view")
+        let before = question.frame.minY
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the keyboard")
+        settle()
+        self.shot("reading-keyboard-1-back")
+        XCTAssertEqual(question.frame.minY, before, accuracy: 2.0, "where it was, the keyboard over the lower part")
+    }
+
     /// Left at the end with nothing new since: as left.
     func testOpenAtEndUnchanged() throws {
         let id = try self.chat("Unchanged", turns: [(question: "Unchanged question", answer: self.answer("Unchanged", paragraphs: 8))])

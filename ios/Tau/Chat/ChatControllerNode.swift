@@ -1521,7 +1521,13 @@ final class ChatControllerNode: ASDisplayNode {
         self.layoutLoadingNode(transition: transition)
         transition.updateFrame(node: self.historyNode, frame: CGRect(origin: CGPoint(), size: size))
         let (duration, curve) = listViewAnimationDurationAndCurve(transition: transition)
-        self.historyNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: size, insets: historyInsets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil)
+        // The list keeps its rows on its visual bottom as that edge moves (the keyboard, a taller field): at the end of
+        // the chat the last message stays above the field. Reading back, the rows stay where they are and the keyboard
+        // covers what is under it (docs/reading-position.md); near the end the list still moves as far as it must to
+        // leave no gap under the last message.
+        let keepsRows = !isFirstLayout && !self.isAtBottom
+        let additionalScrollDistance = keepsRows ? self.historyNode.insets.top - historyInsets.top : 0.0
+        self.historyNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [], options: [.Synchronous, .LowLatency], scrollToItem: nil, additionalScrollDistance: additionalScrollDistance, updateSizeAndInsets: ListViewUpdateSizeAndInsets(size: size, insets: historyInsets, duration: duration, curve: curve), stationaryItemRange: nil, updateOpaqueState: nil)
 
         if isFirstLayout, let state = self.state {
             self.update(state: state)
