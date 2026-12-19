@@ -71,7 +71,10 @@ Two ways, both Telegram's `TextSelectionNode` with its knobs and its Copy / Quot
   (`TapLongTapOrDoubleTapGestureRecognizer`): on code, a photo or a file a tap acts at once, as before; only on text,
   where a single tap does nothing, does it wait for a second. Not in a tool's card, or while selecting messages; over
   a selection, a long press selects a word instead of opening the menu. A tap elsewhere ends it, also in the same
-  long answer away from its text (beside a heading, between paragraphs): only a knob or text is the selection's.
+  long answer away from its text (beside a heading, between paragraphs): only a knob or text is the selection's. A
+  touch that begins on a knob is never that tap, however it ends (`SelectionTapDelegate`): a short drag of a knob
+  ended as a tap would, where the finger was off what the knob, snapped to the text, marked, and the selection went
+  the moment it was let go.
 - **In a streaming answer too**, over what shows of it: a double tap past the reveal does nothing, and the knobs stop
   at its end (`MessageTextSurface.limit`). The selection stays while the text up to its end is as it showed (by its
   characters: a formula's attachment is a new object each layout), and ends if that changes. What comes after it may

@@ -287,7 +287,15 @@ final class ChatControllerNode: ASDisplayNode {
         guard !self.isPreview else {
             return
         }
-        // A tap anywhere else ends a selection made in place; a drag scrolls under it.
+        // A tap anywhere else ends a selection made in place; a drag scrolls under it. A touch that begins on one of its
+        // knobs moves the knob and is no tap: a short drag ends as one would, where the finger is off what the knob
+        // now marks (it snaps to the text), and ended the selection it had just made.
+        self.selectionTapDelegate.receives = { [weak self] touch in
+            guard let node = self?.inlineSelectionNode else {
+                return true
+            }
+            return !node.inlineSelectionHasKnob(at: touch.location(in: node.view))
+        }
         let selectionTap = UITapGestureRecognizer(target: self, action: #selector(self.selectionTapped(_:)))
         selectionTap.cancelsTouchesInView = false
         selectionTap.delaysTouchesEnded = false
@@ -791,7 +799,7 @@ final class ChatControllerNode: ASDisplayNode {
         }
     }
 
-    private let selectionTapDelegate = SimultaneousGestureDelegate()
+    private let selectionTapDelegate = SelectionTapDelegate()
 
     /// For the UI tests (`-uiTesting`): what the chat is doing, as an element they wait on instead of sleeping:
     /// "loading" until its transcript is known, "busy" while the agent works, streams, has messages queued (not held
@@ -1919,7 +1927,14 @@ private final class SelectionGlassButtonView: UIView {
 
 
 /// A recognizer that watches alongside the others, taking nothing from them.
-private final class SimultaneousGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+/// The selection's tap: with every other gesture, and not for the touches `receives` turns away.
+private final class SelectionTapDelegate: NSObject, UIGestureRecognizerDelegate {
+    var receives: ((UITouch) -> Bool)?
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        return self.receives?(touch) ?? true
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         return true
     }

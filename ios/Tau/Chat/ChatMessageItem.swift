@@ -1005,6 +1005,15 @@ final class ChatMessageItemNode: ListViewItemNode {
         return selection.surface.attributesAtPoint(self.view.convert(point, to: selection.surface.view), orNearest: false) != nil
     }
 
+    /// Whether a point of the row (its own coordinates) is on one of the selection's knobs, as the selection takes a
+    /// touch there for moving it.
+    func inlineSelectionHasKnob(at point: CGPoint) -> Bool {
+        guard let selection = self.inlineSelection else {
+            return false
+        }
+        return selection.node.hasKnob(at: self.view.convert(point, to: selection.node.view))
+    }
+
     /// The message's text on screen, in window coordinates: how far the list may scroll for a knob.
     func selectableFrameInWindow() -> CGRect? {
         guard let surface = self.inlineSelection?.surface, let first = surface.parts.first, let last = surface.parts.last else {
