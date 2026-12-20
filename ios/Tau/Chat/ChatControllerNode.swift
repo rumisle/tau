@@ -972,8 +972,9 @@ final class ChatControllerNode: ASDisplayNode {
     }
 
     /// Set by the controller: where a file of the chat is, and a tap on its row (docs/files.md).
-    func setFileHandlers(status: @escaping (FileAttachment) -> Signal<FileTransferStatus, NoError>, open: @escaping (FileAttachment, FileTransferStatus) -> Void) {
+    func setFileHandlers(status: @escaping (FileAttachment) -> Signal<FileTransferStatus, NoError>, uploadProgress: @escaping (String, Int) -> Signal<Double, NoError>, open: @escaping (FileAttachment, FileTransferStatus) -> Void) {
         self.interaction.fileStatus = status
+        self.interaction.uploadProgress = uploadProgress
         self.interaction.openFile = open
     }
 

@@ -52,6 +52,9 @@ final class ChatMessageItemInteraction {
     /// A file's row: where the file is, as its circle shows; a tap fetches, stops fetching, or opens it.
     var fileStatus: (FileAttachment) -> Signal<FileTransferStatus, NoError> = { file in .single(file.localURL.map { .local($0) } ?? .remote) }
     var openFile: (FileAttachment, FileTransferStatus) -> Void = { _, _ in }
+    /// A sending message's photo, by the message's outgoing ID and the photo's index among its attachments: how far it
+    /// is on its way up, as the ring on it shows.
+    var uploadProgress: (String, Int) -> Signal<Double, NoError> = { _, _ in .single(1.0) }
     /// Shows a controller above everything, the context menu included: the menu over selected text.
     var presentInGlobalOverlay: (ViewController, Any?) -> Void = { _, _ in }
     /// The chat's view, which text selection keeps its knobs and menu inside.
@@ -1507,11 +1510,18 @@ final class ChatMessageItemNode: ListViewItemNode {
                     self.ensureImageNodes(imageSizes.count)
                     var imageIndex = 0
                     self.imageAttachmentIds = []
-                    for attachment in message.attachments {
+                    for (attachmentIndex, attachment) in message.attachments.enumerated() {
                         if attachment.isPhoto {
                             let imageNode = self.imageNodes[imageIndex]
                             let (frame, position) = photos.frames[imageIndex]
                             imageNode.setAttachment(attachment.kind, placeholderColor: item.theme.presentationTheme.chat.message.outgoing.mediaPlaceholderColor)
+                            // Telegram's upload ring while the message is on its way: the attachments are its uploads,
+                            // in order.
+                            if case .sending = message.delivery, let outgoingId = message.outgoingId {
+                                imageNode.setUpload(key: "\(outgoingId)-\(attachmentIndex)", progress: item.interaction.uploadProgress(outgoingId, attachmentIndex))
+                            } else {
+                                imageNode.setUpload(key: nil, progress: nil)
+                            }
                             imageNode.isHidden = false
                             imageNode.alpha = attachment.id == self.hiddenAttachmentId ? 0.0 : 1.0
                             self.imageAttachmentIds.append(attachment.id)
@@ -3456,8 +3466,9 @@ final class FileAttachmentNode: ASDisplayNode {
         case .remote:
             state = .download
         case let .downloading(progress), let .uploading(progress):
-            // As Telegram's "1.2 MB / 4.8 MB" while it moves.
-            sizeText = "\(fileSizeString(Int64(Double(file.size) * progress))) / \(total)"
+            // As Telegram's "1.2 MB / 4.8 MB" while it moves; nothing while its size is not known (still in the photo
+            // library).
+            sizeText = file.size == 0 ? "" : "\(fileSizeString(Int64(Double(file.size) * progress))) / \(total)"
             state = .progress(value: CGFloat(max(0.027, progress)), cancelEnabled: true, appearance: nil, animateRotation: true)
         case .local:
             state = colors.document.map { .customIcon($0) } ?? .none

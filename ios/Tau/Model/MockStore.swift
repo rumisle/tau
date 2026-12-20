@@ -428,6 +428,10 @@ final class MockStore: TauStore, TauServer {
         return .single(file.localURL.map { .local($0) } ?? .remote)
     }
 
+    func uploadProgress(_ outgoingId: String, index: Int, in id: Int) -> Signal<Double, NoError> {
+        return .single(1.0)
+    }
+
     func downloadFile(_ file: FileAttachment, in id: Int) {
     }
 

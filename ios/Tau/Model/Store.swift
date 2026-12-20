@@ -142,6 +142,9 @@ protocol ConversationStore: AnyObject {
     func setArchived(_ id: Int, _ archived: Bool)
     /// A file of the chat (docs/files.md): where it is, as its row shows; fetching it; giving up fetching it.
     func fileStatus(_ file: FileAttachment, in id: Int) -> Signal<FileTransferStatus, NoError>
+    /// How far a sending message's photo, its attachment at `index`, is on its way up: from 0 while it waits or is
+    /// still being exported from the library, to 1 once the server has it.
+    func uploadProgress(_ outgoingId: String, index: Int, in id: Int) -> Signal<Double, NoError>
     func downloadFile(_ file: FileAttachment, in id: Int)
     func cancelFileDownload(_ file: FileAttachment, in id: Int)
     /// Pin to the top of the list, or unpin; a new pin goes above the others.

@@ -35,13 +35,17 @@ struct OutgoingMessage: Codable, Equatable {
         /// The device's copy, beside the outbox; nil for one the server has already (an edited message's).
         var localName: String?
         let name: String
-        let size: Int64
+        /// 0 while it is still in the library (`assetId`).
+        var size: Int64
         let mimeType: String
         /// The server's ID, once uploaded.
         var serverId: String?
         /// A photo's pixels, for laying it out before it is fetched (an edit's, which this device may not have).
         var width: Double? = nil
         var height: Double? = nil
+        /// Still in the photo library: exported to `localName` before it goes (Server/LibraryExport.swift), again after
+        /// a restart that came first; nil once out.
+        var assetId: String? = nil
     }
 
     let requestId: String
@@ -153,6 +157,8 @@ final class Outbox {
     /// Keys waiting out a backoff after an `internal` error.
     private var backoff: Set<String> = []
     private var attachmentsByRequest: [String: [MessageAttachment]] = [:]
+    /// Library exports under way, by their uploads' transfer keys.
+    private var exporting: Set<String> = []
 
     /// A conversation's rows or queue changed; nil for creates only.
     var changed: ((Int?) -> Void)?
@@ -185,6 +191,7 @@ final class Outbox {
         self.fileURL = self.directory.appendingPathComponent("outbox.json")
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
         self.load()
+        self.export()
     }
 
     /// The outbox's files on disk: messages and their photos.
@@ -302,6 +309,14 @@ final class Outbox {
             let url = self.localURL(upload)
             if upload.kind == .photo, let url, let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
                 result.append(MessageAttachment(id: self.mintAttachmentId?() ?? 0, kind: .image(image)))
+            } else if let assetId = upload.assetId {
+                // Still in the library (an export a restart cut short): its thumbnail, or its row, until it is out.
+                let library = LibraryAsset(id: assetId, asFile: upload.kind == .file)
+                if upload.kind == .photo {
+                    result.append(MessageAttachment(id: self.mintAttachmentId?() ?? 0, kind: .image(LibraryExport.thumbnail(assetId)), library: library))
+                } else {
+                    result.append(MessageAttachment(id: self.mintAttachmentId?() ?? 0, kind: .file(FileAttachment(name: upload.name, size: 0, mimeType: upload.mimeType, transferKey: Outbox.transferKey(item.requestId, index))), library: library))
+                }
             } else if upload.kind == .photo, url == nil, let serverId = upload.serverId, let remote = self.fileImage?(serverId, upload.mimeType, Int(upload.size), upload.width.flatMap { width in upload.height.map { CGSize(width: width, height: $0) } }) {
                 // An edit's photo, which the server has: shown from its file, as a photo still.
                 result.append(MessageAttachment(id: self.mintAttachmentId?() ?? 0, kind: .remote(remote)))
@@ -323,6 +338,16 @@ final class Outbox {
         var failure: String?
         let maxFileBytes = self.maxFileBytes?() ?? 0
         for attachment in attachments {
+            if let library = attachment.library {
+                // Exported once queued, and meanwhile shown as the attachment is: a photo's thumbnail, a file's row.
+                if library.asFile, case let .file(file) = attachment.kind {
+                    let ext = (file.name as NSString).pathExtension
+                    uploads.append(OutgoingMessage.Upload(kind: .file, localName: "\(requestId)-\(uploads.count)\(ext.isEmpty ? "" : ".\(ext)")", name: file.name, size: 0, mimeType: file.mimeType, assetId: library.id))
+                } else {
+                    uploads.append(OutgoingMessage.Upload(kind: .photo, localName: "\(requestId)-\(uploads.count).jpg", name: "photo.jpg", size: 0, mimeType: "image/jpeg", assetId: library.id))
+                }
+                continue
+            }
             switch attachment.kind {
             case let .image(image):
                 guard let data = ImageEncoding.jpeg(image) else {
@@ -388,6 +413,7 @@ final class Outbox {
         self.items.append(item)
         self.save()
         self.changed?(conversationId)
+        self.export()
         self.pump()
         return item
     }
@@ -904,6 +930,76 @@ final class Outbox {
         }
     }
 
+    /// Export what is still in the photo library, every upload at once and whatever the connection, so most is out by
+    /// its turn. Its row shows it on its way meanwhile; a photo shows its full image once out. One the library cannot
+    /// give (deleted, or iCloud out of reach) fails its message, which Resend tries again.
+    private func export() {
+        for item in self.items {
+            guard case .pending = item.state else {
+                continue
+            }
+            for (index, upload) in item.uploads.enumerated() {
+                guard let assetId = upload.assetId, let url = self.localURL(upload) else {
+                    continue
+                }
+                let key = Outbox.transferKey(item.requestId, index)
+                guard !self.exporting.contains(key) else {
+                    continue
+                }
+                self.exporting.insert(key)
+                self.transfer?.preparing(key)
+                let requestId = item.requestId
+                let done: (LibraryExport.Exported?) -> Void = { [weak self] exported in
+                    guard let self else {
+                        return
+                    }
+                    self.exporting.remove(key)
+                    guard let current = self.items.firstIndex(where: { $0.requestId == requestId }), self.items[current].uploads[index].assetId == assetId else {
+                        // Deleted meanwhile.
+                        try? FileManager.default.removeItem(at: url)
+                        return
+                    }
+                    // Withdrawn meanwhile, it needs the file no more, and keeps its state.
+                    let sending: Bool
+                    if case .pending = self.items[current].state {
+                        sending = true
+                    } else {
+                        sending = false
+                    }
+                    if let exported {
+                        self.items[current].uploads[index].assetId = nil
+                        self.items[current].uploads[index].size = exported.bytes
+                        if let pixels = exported.pixelSize {
+                            self.items[current].uploads[index].width = Double(pixels.width)
+                            self.items[current].uploads[index].height = Double(pixels.height)
+                        }
+                        let maxFileBytes = self.maxFileBytes?() ?? 0
+                        if sending && upload.kind == .photo && exported.bytes > 5 * 1024 * 1024 {
+                            self.items[current].state = .failed(code: "too_large", message: "A photo is larger than 5 MB")
+                            self.items[current].showsInQueue = false
+                        } else if sending && maxFileBytes > 0 && exported.bytes > maxFileBytes {
+                            self.items[current].state = .failed(code: "too_large", message: "\(upload.name) is larger than \(ByteCountFormatter.string(fromByteCount: maxFileBytes, countStyle: .file))")
+                            self.items[current].showsInQueue = false
+                        }
+                        // Shown from the export now: the full photo, the file's size.
+                        self.attachmentsByRequest[requestId] = nil
+                    } else if sending {
+                        self.items[current].state = .failed(code: "bad_request", message: upload.kind == .photo ? "A photo could not be had from the library" : "\(upload.name) could not be had from the library")
+                        self.items[current].showsInQueue = false
+                    }
+                    self.save()
+                    self.changed?(self.items[current].conversationId)
+                    self.pump()
+                }
+                if upload.kind == .photo {
+                    LibraryExport.photo(assetId, to: url, completion: done)
+                } else {
+                    LibraryExport.original(assetId, to: url, completion: done)
+                }
+            }
+        }
+    }
+
     /// Upload one of a message's files, then go on with the message: the next upload, or its submit. A file the server
     /// refuses fails the message; no answer is tried again, as a submit is.
     private func upload(_ requestId: String, index: Int, conversationId: Int, key: String) {
@@ -911,6 +1007,11 @@ final class Outbox {
             return
         }
         let upload = item.uploads[index]
+        if upload.assetId != nil {
+            // Its export goes on, or starts again after a restart; it pumps once done.
+            self.export()
+            return
+        }
         guard let url = self.localURL(upload), FileManager.default.fileExists(atPath: url.path) else {
             self.update(requestId) {
                 $0.state = .failed(code: "bad_request", message: "\(upload.name) is missing")

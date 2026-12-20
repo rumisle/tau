@@ -9,21 +9,34 @@ import AttachmentUI
 import MediaPickerUI
 import LegacyComponents
 
-/// What the attachment menu produced: photos with an optional caption; photos and videos as files, from the picker's
-/// Send as File (as they are, the original's quality); or a request for the file or camera picker.
+/// What the attachment menu produced: what the picker sent, with an optional caption; or a request for the file or
+/// camera picker.
 enum TelegramAttachmentResult {
-    case photos([UIImage], caption: String)
-    case mediaFiles([URL], caption: String)
+    case media([PickedMedia], caption: String)
     case files
     case camera
+}
+
+/// One item the picker sent, in its order. A library photo goes at once from its thumbnail: the outbox exports the photo
+/// itself before its upload, as Photos may have to fetch it from iCloud first (Server/LibraryExport.swift).
+enum PickedMedia {
+    /// From the library, sent as a photo; the chat shows the library's thumbnail until it is exported.
+    case libraryPhoto(assetId: String)
+    /// From the library with Send as File: its original, as it was taken (a video, a photo still in iCloud).
+    case libraryFile(assetId: String)
+    /// An edited photo, or one the picker gave only as an image.
+    case image(UIImage)
+    /// Send as File of a photo the picker wrote out: its data as it is, under its own name.
+    case file(URL)
 }
 
 /// Telegram's attachment menu (AttachmentUI's AttachmentController with MediaPickerUI's MediaPickerScreenImpl, both
 /// copied), as ChatControllerOpenAttachmentMenu presents it: a glass sheet with the photo grid and its camera tile,
 /// the tab bar of Gallery and File, and the caption field once photos are selected. What is written in the chat's field
 /// becomes the caption (`initialCaption`, as ChatControllerOpenAttachmentMenu's `setCaption(inputText)`); `captionChanged`
-/// hears it as it is edited, so a menu closed without sending can give it back.
-func makeTelegramAttachmentMenu(context: TauAccountContext, presentationData: PresentationData, initialCaption: String = "", captionChanged: @escaping (String) -> Void = { _ in }, completion: @escaping (TelegramAttachmentResult) -> Void) -> AttachmentController {
+/// hears it as it is edited, so a menu closed without sending can give it back; `willSend` hears the picker's Send,
+/// before the menu goes and before its items are in.
+func makeTelegramAttachmentMenu(context: TauAccountContext, presentationData: PresentationData, initialCaption: String = "", captionChanged: @escaping (String) -> Void = { _ in }, willSend: @escaping () -> Void = {}, completion: @escaping (TelegramAttachmentResult) -> Void) -> AttachmentController {
     let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>) = (presentationData, .single(presentationData))
     let controller = AttachmentController(context: context, updatedPresentationData: updatedPresentationData, style: .glass, chatLocation: nil, buttons: [.gallery, .file], initialButton: .gallery)
     controller.requestController = { [weak controller] type, present in
@@ -35,13 +48,12 @@ func makeTelegramAttachmentMenu(context: TauAccountContext, presentationData: Pr
                 completion(.camera)
             }
             picker.legacyCompletion = { _, signals, _, _, _, _, sendCompletion in
-                resolveLegacyMediaSignals(signals, completion: { images, files, caption in
-                    sendCompletion()
-                    if !files.isEmpty {
-                        completion(.mediaFiles(files, caption: caption))
-                    } else {
-                        completion(.photos(images, caption: caption))
-                    }
+                // The picker goes at once, as Telegram's; the message follows as soon as the picker's items are in,
+                // which for library photos is their assets.
+                willSend()
+                sendCompletion()
+                resolveLegacyMediaSignals(signals, completion: { media, caption in
+                    completion(.media(media, caption: caption))
                 })
             }
             var pickerContext = picker.mediaPickerContext
@@ -66,12 +78,12 @@ func makeTelegramAttachmentMenu(context: TauAccountContext, presentationData: Pr
 }
 
 /// The picker sends LegacyComponents result signals (TGMediaAssetsController.resultSignalsForSelectionContext), each
-/// with a dictionary: an edited photo carries its image, a library photo its asset, which is loaded here at the size the
-/// model gets.
-private func resolveLegacyMediaSignals(_ signals: [Any], completion: @escaping ([UIImage], [URL], String) -> Void) {
+/// with a dictionary: an edited photo carries its image, a library photo its asset, Send as File
+/// its data written out or, when Photos has to fetch it, its asset. Each signal gives one or none; all of them are in
+/// before the message goes, in the picker's order.
+private func resolveLegacyMediaSignals(_ signals: [Any], completion: @escaping ([PickedMedia], String) -> Void) {
     let group = DispatchGroup()
-    var images: [Int: UIImage] = [:]
-    var files: [Int: URL] = [:]
+    var media: [Int: PickedMedia] = [:]
     var caption = ""
     let lock = NSLock()
     for (index, item) in signals.enumerated() {
@@ -81,8 +93,11 @@ private func resolveLegacyMediaSignals(_ signals: [Any], completion: @escaping (
         group.enter()
         var finished = false
         let finish = {
-            if !finished {
-                finished = true
+            lock.lock()
+            let first = !finished
+            finished = true
+            lock.unlock()
+            if first {
                 group.leave()
             }
         }
@@ -90,58 +105,35 @@ private func resolveLegacyMediaSignals(_ signals: [Any], completion: @escaping (
             guard let dict = value as? [AnyHashable: Any] else {
                 return
             }
-            if let text = (dict["caption"] as? NSAttributedString)?.string, !text.isEmpty {
-                lock.lock()
-                caption = text
-                lock.unlock()
-            }
+            var picked: PickedMedia?
             if dict["type"] as? String == "file", let temporary = dict["tempFileUrl"] as? URL {
-                // Send as File: the photo's own data, under its own name (TGMediaAssetsController's file intent).
-                let url = namedCopy(of: temporary, name: dict["fileName"] as? String)
-                lock.lock()
-                files[index] = url
-                lock.unlock()
-                finish()
+                picked = .file(namedCopy(of: temporary, name: dict["fileName"] as? String))
             } else if dict["document"] as? Bool == true, let asset = dict["asset"] as? TGMediaAsset, let phAsset = asset.backingAsset {
-                // A video, or a photo still in iCloud, as a file: the original, fetched.
-                originalFile(of: phAsset, name: dict["fileName"] as? String) { url in
-                    lock.lock()
-                    files[index] = url
-                    lock.unlock()
-                    finish()
-                }
+                picked = .libraryFile(assetId: phAsset.localIdentifier)
             } else if let image = dict["image"] as? UIImage {
-                lock.lock()
-                images[index] = image
-                lock.unlock()
-                finish()
+                picked = .image(image)
             } else if let asset = dict["asset"] as? TGMediaAsset, let phAsset = asset.backingAsset {
-                let options = PHImageRequestOptions()
-                options.deliveryMode = .highQualityFormat
-                options.isNetworkAccessAllowed = true
-                options.isSynchronous = false
-                PHImageManager.default().requestImage(for: phAsset, targetSize: CGSize(width: ImageEncoding.maxPixels, height: ImageEncoding.maxPixels), contentMode: .aspectFit, options: options) { image, _ in
-                    lock.lock()
-                    images[index] = image ?? (dict["previewImage"] as? UIImage)
-                    lock.unlock()
-                    finish()
-                }
+                picked = .libraryPhoto(assetId: phAsset.localIdentifier)
             } else if let image = dict["previewImage"] as? UIImage {
-                lock.lock()
-                images[index] = image
-                lock.unlock()
-                finish()
+                picked = .image(image)
             }
+            lock.lock()
+            if let text = (dict["caption"] as? NSAttributedString)?.string, !text.isEmpty {
+                caption = text
+            }
+            if let picked {
+                media[index] = picked
+            }
+            lock.unlock()
+            finish()
         }, error: { _ in
             finish()
         }, completed: {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
-                finish()
-            }
+            finish()
         })
     }
     group.notify(queue: .main) {
-        completion(images.keys.sorted().compactMap { images[$0] }, files.keys.sorted().compactMap { files[$0] }, caption)
+        completion(media.keys.sorted().compactMap { media[$0] }, caption)
     }
 }
 
@@ -157,23 +149,6 @@ private func namedCopy(of url: URL, name: String?) -> URL {
         return destination
     }
     return url
-}
-
-/// An asset's original (a video, a photo as it was taken), written to a temporary file; nil when it cannot be had.
-private func originalFile(of asset: PHAsset, name: String?, completion: @escaping (URL?) -> Void) {
-    let resources = PHAssetResource.assetResources(for: asset)
-    guard let resource = resources.first(where: { $0.type == .video || $0.type == .photo || $0.type == .fullSizeVideo || $0.type == .fullSizePhoto }) ?? resources.first else {
-        completion(nil)
-        return
-    }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let url = directory.appendingPathComponent(((name?.isEmpty == false ? name : nil) ?? resource.originalFilename) as String)
-    let options = PHAssetResourceRequestOptions()
-    options.isNetworkAccessAllowed = true
-    PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) { error in
-        completion(error == nil ? url : nil)
-    }
 }
 
 /// The picker's context, telling `captionChanged` each caption the menu sets.

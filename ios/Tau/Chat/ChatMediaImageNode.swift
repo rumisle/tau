@@ -3,11 +3,12 @@ import AsyncDisplayKit
 import Display
 import SwiftSignalKit
 import ActivityIndicator
+import SemanticStatusNode
 
 /// A photo in the chat: one this phone has, or one on the server (`RemoteImage`), shown as Telegram shows media it is
 /// still downloading: the placeholder color in the photo's own shape, a spinner in a dimmed circle once the wait is long
 /// enough to notice, and the photo fading in when it comes. An image it already decoded shows at once, so laying a row
-/// out again never blinks it.
+/// out again never blinks it. One of the user's on its way up has Telegram's upload ring on it, as the message goes.
 final class ChatMediaImageNode: ASImageNode {
     private var shownKey: String?
     private var failed = false
@@ -16,6 +17,9 @@ final class ChatMediaImageNode: ASImageNode {
     private var spinnerBackground: ASDisplayNode?
     private var spinner: ActivityIndicator?
     private var failedIcon: ASImageNode?
+    private var uploadKey: String?
+    private let uploadDisposable = MetaDisposable()
+    private var uploadStatus: SemanticStatusNode?
 
     override init() {
         super.init()
@@ -29,6 +33,7 @@ final class ChatMediaImageNode: ASImageNode {
 
     deinit {
         self.disposable.dispose()
+        self.uploadDisposable.dispose()
         self.spinnerTimer?.invalidate()
     }
 
@@ -80,11 +85,52 @@ final class ChatMediaImageNode: ASImageNode {
         }
     }
 
+    /// The upload this photo is, by a key of its message's and its place there, and its progress; nil once the
+    /// message is not on its way. The ring turns from the start, as Telegram's, and goes when the server has the photo.
+    func setUpload(key: String?, progress: Signal<Double, NoError>?) {
+        guard key != self.uploadKey else {
+            return
+        }
+        self.uploadKey = key
+        guard let progress else {
+            self.uploadDisposable.set(nil)
+            self.uploadStatus?.removeFromSupernode()
+            self.uploadStatus = nil
+            return
+        }
+        self.uploadDisposable.set((progress |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self, self.uploadKey == key else {
+                return
+            }
+            if value >= 1.0 {
+                if let status = self.uploadStatus {
+                    self.uploadStatus = nil
+                    status.transitionToState(.none, animated: true, completion: { [weak status] in
+                        status?.removeFromSupernode()
+                    })
+                }
+                return
+            }
+            let state = SemanticStatusNodeState.progress(value: CGFloat(max(0.027, value)), cancelEnabled: false, appearance: nil, animateRotation: true)
+            if let status = self.uploadStatus {
+                status.transitionToState(state, animated: true)
+            } else {
+                let status = SemanticStatusNode(backgroundNodeColor: UIColor(white: 0.0, alpha: 0.5), foregroundNodeColor: .white)
+                status.displaysAsynchronously = false
+                status.transitionToState(state, animated: false)
+                self.addSubnode(status)
+                self.uploadStatus = status
+                self.setNeedsLayout()
+            }
+        }))
+    }
+
     override func layout() {
         super.layout()
         let size = self.bounds.size
         let diameter: CGFloat = 44.0
         let frame = CGRect(x: floor((size.width - diameter) / 2.0), y: floor((size.height - diameter) / 2.0), width: diameter, height: diameter)
+        self.uploadStatus?.frame = frame
         self.spinnerBackground?.frame = frame
         self.spinner?.frame = frame.insetBy(dx: 10.0, dy: 10.0)
         if let icon = self.failedIcon, let image = icon.image {

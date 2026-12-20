@@ -357,15 +357,18 @@ ANIMATIONS = [
 PATCHES = os.path.join(ROOT, "ios", "ThirdParty", "telegram-patches")
 
 
-def referenced_images() -> list[str]:
-    """Every image name a copied Swift source loads with UIImage(bundleImageName:), plus IMAGES."""
+def referenced_images(catalog: str) -> list[str]:
+    """IMAGES, plus every image of the catalog a copied Swift source names in a string literal: not only as
+    UIImage(bundleImageName: "...") but also through a variable or a condition (`glass ? "Media Gallery/Check" : ...`)."""
     import re
     names = set(IMAGES)
-    pattern = re.compile(r'bundleImageName:\s*"([^"]+)"')
+    literal = re.compile(r'"([^"\\\n]+/[^"\\\n]+)"')
     for root, _, filenames in os.walk(DEST):
         for filename in filenames:
             if filename.endswith(".swift"):
-                names.update(pattern.findall(open(os.path.join(root, filename), errors="ignore").read()))
+                for token in literal.findall(open(os.path.join(root, filename), errors="ignore").read()):
+                    if os.path.isdir(os.path.join(catalog, token + ".imageset")):
+                        names.add(token)
     return sorted(names)
 
 
@@ -390,7 +393,7 @@ def copy_images() -> None:
     os.makedirs(target_catalog)
     with open(os.path.join(target_catalog, "Contents.json"), "w") as f:
         f.write('{\n  "info" : {\n    "author" : "xcode",\n    "version" : 1\n  }\n}\n')
-    for name in referenced_images():
+    for name in referenced_images(catalog):
         if not os.path.isdir(os.path.join(catalog, name + ".imageset")):
             if name in IMAGES:
                 print(f"warning: no image {name}")

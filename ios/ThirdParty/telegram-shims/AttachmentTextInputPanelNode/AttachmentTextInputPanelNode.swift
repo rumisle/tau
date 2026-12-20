@@ -1,6 +1,8 @@
 // tau shim for Telegram's AttachmentTextInputPanelNode module. Telegram's is its full chat input (formatting, emoji,
-// mentions, send options); tau's is the caption field of the attachment menu in the same glass shapes: a growing text
-// field with a placeholder and a send button, with the members AttachmentPanel lays out and animates.
+// mentions, send options); tau's is the caption field of the attachment menu in the same shapes: a growing text field
+// with a placeholder and Telegram's send pill at its right end, with the members AttachmentPanel lays out and animates.
+// The field's glass capsule is AttachmentPanel's own (the tab bar's, grown to the caption's width and height); this
+// draws what is in it.
 import Foundation
 import UIKit
 import AsyncDisplayKit
@@ -10,7 +12,6 @@ import TelegramCore
 import TelegramPresentationData
 import AccountContext
 import ChatPresentationInterfaceState
-import GlassBackgroundComponent
 import AppBundle
 
 public final class AttachmentTextInputPanelNode: ASDisplayNode, UITextViewDelegate {
@@ -31,13 +32,12 @@ public final class AttachmentTextInputPanelNode: ASDisplayNode, UITextViewDelega
     public let textPlaceholderNode = ImmediateTextNode()
 
     private var theme: PresentationTheme
-    private let glassContainer = GlassBackgroundContainerView(spacing: 7.0)
-    private let fieldBackground = GlassBackgroundView()
-    private let sendBackground = GlassBackgroundView()
+    private let sendBackground = UIView()
     private let sendIcon = UIImageView()
     private let textView = UITextView()
     private static let font = Font.regular(17.0)
-    private static let insets = UIEdgeInsets(top: 10.0, left: 16.0, bottom: 10.0, right: 16.0)
+    /// The text's inside the capsule; on the right, the send pill.
+    private static let insets = UIEdgeInsets(top: 10.0, left: 16.0, bottom: 10.0, right: 0.0)
 
     public init(context: AccountContext, presentationInterfaceState: ChatPresentationInterfaceState, glass: Bool, isAttachment: Bool, isScheduledMessages: Bool, customEmojiAvailable: Bool, presentController: @escaping (ViewController) -> Void, presentInGlobalOverlay: @escaping (ViewController) -> Void, getNavigationController: @escaping () -> NavigationController?, inputPanelBottomSpacing: CGFloat?) {
         self.theme = presentationInterfaceState.theme
@@ -49,14 +49,12 @@ public final class AttachmentTextInputPanelNode: ASDisplayNode, UITextViewDelega
 
     override public func didLoad() {
         super.didLoad()
-        self.view.addSubview(self.glassContainer)
-        self.glassContainer.isHidden = self.alpha < 0.01
-        self.glassContainer.contentView.addSubview(self.fieldBackground)
-        self.fieldBackground.contentView.addSubview(self.textView)
-        self.fieldBackground.contentView.addSubview(self.textPlaceholderNode.view)
-        self.glassContainer.contentView.addSubview(self.opaqueActionButtons.view)
+        self.view.addSubview(self.textView)
+        self.view.addSubview(self.textPlaceholderNode.view)
+        self.view.addSubview(self.opaqueActionButtons.view)
         self.opaqueActionButtons.view.addSubview(self.sendBackground)
-        self.sendBackground.contentView.addSubview(self.sendIcon)
+        self.sendBackground.clipsToBounds = true
+        self.sendBackground.addSubview(self.sendIcon)
         self.sendIcon.contentMode = .center
         self.sendBackground.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.sendTapped)))
         self.sendBackground.isAccessibilityElement = true
@@ -79,6 +77,7 @@ public final class AttachmentTextInputPanelNode: ASDisplayNode, UITextViewDelega
         self.textView.tintColor = self.theme.list.itemAccentColor
         self.textView.keyboardAppearance = self.theme.overallDarkAppearance ? .dark : .default
         self.sendIcon.image = generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/SendIcon"), color: input.actionControlForegroundColor)
+        self.sendBackground.backgroundColor = input.actionControlFillColor
     }
 
     public func updateInputTextState(_ state: ChatTextInputState, animated: Bool) {
@@ -95,57 +94,36 @@ public final class AttachmentTextInputPanelNode: ASDisplayNode, UITextViewDelega
                 self.applyTheme()
             }
         }
-        let controlSize: CGFloat = 40.0
-        let spacing: CGFloat = 6.0
-        // Telegram's panel keeps 8 pt from the screen edges itself when the attachment panel gives it none (focused).
-        let leftInset = max(leftInset, 8.0)
-        let rightInset = max(rightInset, 8.0)
+        // Telegram's glass caption: a 40 pt capsule, the send pill 40 by 34 pt inside its right end, 3 pt in.
+        let minHeight: CGFloat = 40.0
+        let sendSize = CGSize(width: 40.0, height: 34.0)
+        let sendInset: CGFloat = 3.0
+        // AttachmentPanel gives the insets less Telegram's own 16 pt (its panel's 8 and its field's 8): the capsule is
+        // 28 pt in from the sheet's edges, 16 pt from the screen's above the keyboard.
+        let fieldFrame = CGRect(x: leftInset + 16.0, y: 0.0, width: width - leftInset - rightInset - 32.0, height: 0.0)
         let insets = AttachmentTextInputPanelNode.insets
-        let fieldWidth = width - leftInset - rightInset - controlSize - spacing
-        let textWidth = fieldWidth - insets.left - insets.right
+        let textWidth = fieldFrame.width - insets.left - 8.0 - sendSize.width - sendInset
         let text = self.textView.text.isEmpty ? " " : self.textView.text!
         let maxTextHeight = min(textFieldMaxHeight, ceil(AttachmentTextInputPanelNode.font.lineHeight * 5.0))
         let textHeight = min(maxTextHeight, ceil((text as NSString).boundingRect(with: CGSize(width: textWidth, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], attributes: [.font: AttachmentTextInputPanelNode.font], context: nil).height))
         self.textView.isScrollEnabled = textHeight >= maxTextHeight
-        let fieldHeight = max(controlSize, textHeight + insets.top + insets.bottom)
+        let fieldHeight = max(minHeight, textHeight + insets.top + insets.bottom)
 
-        let isDark = self.theme.overallDarkAppearance
-        let componentTransition = ComponentTransition(transition)
-        let panelSize = CGSize(width: width, height: fieldHeight)
-        componentTransition.setFrame(view: self.glassContainer, frame: CGRect(origin: CGPoint(), size: panelSize))
-        self.glassContainer.update(size: panelSize, isDark: isDark, transition: componentTransition)
-
-        let fieldFrame = CGRect(x: leftInset, y: 0.0, width: fieldWidth, height: fieldHeight)
-        componentTransition.setFrame(view: self.fieldBackground, frame: fieldFrame)
-        self.fieldBackground.update(size: fieldFrame.size, cornerRadius: controlSize / 2.0, isDark: isDark, tintColor: .init(kind: .panel), isInteractive: true, transition: componentTransition)
-        componentTransition.setFrame(view: self.textView, frame: CGRect(origin: CGPoint(), size: fieldFrame.size))
+        transition.updateFrame(view: self.textView, frame: CGRect(x: fieldFrame.minX, y: 0.0, width: insets.left + textWidth, height: fieldHeight))
         let placeholderSize = self.textPlaceholderNode.updateLayout(CGSize(width: textWidth, height: 30.0))
-        self.textPlaceholderNode.frame = CGRect(origin: CGPoint(x: insets.left, y: insets.top), size: placeholderSize)
+        self.textPlaceholderNode.frame = CGRect(origin: CGPoint(x: fieldFrame.minX + insets.left, y: insets.top), size: placeholderSize)
 
-        let sendFrame = CGRect(x: width - rightInset - controlSize, y: fieldHeight - controlSize, width: controlSize, height: controlSize)
+        // At the bottom as the text grows, by the last line.
+        let sendFrame = CGRect(x: fieldFrame.maxX - sendInset - sendSize.width, y: fieldHeight - sendInset - sendSize.height, width: sendSize.width, height: sendSize.height)
         transition.updateFrame(node: self.opaqueActionButtons, frame: sendFrame)
-        self.sendBackground.frame = CGRect(origin: CGPoint(), size: sendFrame.size)
-        self.sendBackground.update(size: sendFrame.size, cornerRadius: controlSize / 2.0, isDark: isDark, tintColor: .init(kind: .custom(style: .default, color: self.theme.chat.inputPanel.actionControlFillColor)), isInteractive: true, transition: componentTransition)
-        self.sendIcon.frame = CGRect(origin: CGPoint(), size: sendFrame.size)
+        self.sendBackground.frame = CGRect(origin: CGPoint(), size: sendSize)
+        self.sendBackground.layer.cornerRadius = sendSize.height / 2.0
+        self.sendIcon.frame = CGRect(origin: CGPoint(), size: sendSize)
 
         return fieldHeight + self.inputPanelBottomSpacing
     }
 
     public func animateIn(transition: ContainedViewLayoutTransition) {
-    }
-
-    /// AttachmentPanel hides the panel by its alpha, which glass ignores: its send button showed past the sheet's corner
-    /// while nothing was selected. Hidden with it, then.
-    override public var alpha: CGFloat {
-        get {
-            return super.alpha
-        }
-        set {
-            super.alpha = newValue
-            if self.isNodeLoaded {
-                self.glassContainer.isHidden = newValue < 0.01
-            }
-        }
     }
 
     public var isFocused: Bool {

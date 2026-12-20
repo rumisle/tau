@@ -2031,6 +2031,18 @@ final class ServerStore: ConversationStore, TauServer {
         return self.transfer.status(serverId)
     }
 
+    func uploadProgress(_ outgoingId: String, index: Int, in id: Int) -> Signal<Double, NoError> {
+        guard let item = self.outbox.item(outgoingId), index < item.uploads.count, item.uploads[index].serverId == nil else {
+            return .single(1.0)
+        }
+        return self.transfer.status(Outbox.transferKey(outgoingId, index)) |> map { status -> Double in
+            if case let .uploading(progress) = status {
+                return progress
+            }
+            return 0.0
+        }
+    }
+
     func downloadFile(_ file: FileAttachment, in id: Int) {
         self.transfer.download(file)
     }

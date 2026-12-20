@@ -75,7 +75,8 @@ height? }`. Called from a code mode script, whose calls' results stay out of the
   them itself; with the server out of reach it cannot keep files for the app, and says so), and the photo picker's Send
   as File (its `...` menu,
   as Telegram's), which sends the photos and videos as they are, the original's quality. Photos sent as photos are
-  2000 pixels at most (docs/media.md).
+  2000 pixels at most (docs/media.md). A photo or video Photos has to fetch goes at once all the same, its row on its
+  way without a size until the outbox has exported it.
 - **The outbox** copies each file beside itself, uploads them one by one (`Server/FileTransfer.swift`), then submits the
   message with their IDs (`Server/Outbox.swift`). Each upload's ID is kept on disk; no answer is tried again, as a
   submit is; a file the server refuses fails the message. An edit sends the message's files again by their IDs, its

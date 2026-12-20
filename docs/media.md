@@ -28,6 +28,14 @@ is alive (at 0.5 Mbps, two photos delayed a pong 5.5 seconds; past 10 the app ta
   request of more than 20 images allows each. Larger only costs: GPT-5.5 and later take an image as it is by default
   (`detail: "auto"` is `original`) and bill its 32-pixel patches, a 48-megapixel photo is refused outright, the
   others shrink it themselves, and every turn sends it again while the database keeps it.
+- **Sent at once**, as Telegram sends: the picker goes on Send and the message is in the chat with the photos'
+  thumbnails while Photos still has to give them (from iCloud, it can take a while). The outbox exports each from the
+  library (`Tau/Server/LibraryExport.swift`), all at once and whatever the connection, then uploads them one by one;
+  Telegram's ring on each photo turns from the start and fills with its upload, and the full photo replaces the
+  thumbnail once exported (without one, the placeholder color in the photo's shape). The asset's ID is kept with the
+  upload, so a restart exports it again; one the library cannot give (deleted, iCloud out of reach) fails the message,
+  and Resend tries again. The picker's `...` menu has only Send as File: Telegram's Send in HD, Send Without Grouping,
+  caption position and spoiler mean nothing here.
 - **Laid out before it arrives**: from the reference's size, as Telegram lays out media it is still downloading. The
   placeholder is the bubble's media color; past a quarter second a spinner shows in a dimmed circle; the photo fades in.
 - **Where**: a user's photos in their bubble, as Telegram's album mosaic (`chatMessageBubbleMosaicLayout`); a tool's

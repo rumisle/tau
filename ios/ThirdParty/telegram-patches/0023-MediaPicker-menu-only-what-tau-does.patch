@@ -1,0 +1,104 @@
+diff --git a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+index c01ac7b..4a949f7 100644
+--- a/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
++++ b/submodules/MediaPickerUI/Sources/MediaPickerScreen.swift
+@@ -3026,95 +3026,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
+                             self?.controllerNode.send(asFile: true, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
+                         })))
+                     }
+-                    if price == nil {
+-                        items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendInHd, icon: { theme in
+-                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/QualityHd"), color: theme.contextMenu.primaryColor)
+-                        }, action: { [weak self] _, f in
+-                            f(.default)
+-                            
+-                            if let editingContext = self?.interaction?.editingState {
+-                                editingContext.setHighQualityPhoto(true)
+-                            }
+-                            self?.controllerNode.send(asFile: false, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
+-                        })))
+-                    }
+-                    if selectionCount > 1, price == nil {
+-                        items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendWithoutGrouping, icon: { theme in
+-                            return generateTintedImage(image: UIImage(bundleImageName: "Media Grid/GroupingOff"), color: theme.contextMenu.primaryColor)
+-                        }, action: { [weak self] _, f in
+-                            f(.default)
+-                            
+-                            self?.groupedValue = false
+-                            self?.controllerNode.send(asFile: false, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
+-                        })))
+-                    }
+-                    
+-                    var isPaidAvailable = false
+-                    if self.paidMediaAllowed, selectionCount <= 10 {
+-                        isPaidAvailable = true
+-                    }
+-                    if isSpoilerAvailable || isPaidAvailable || (selectionCount > 0 && isCaptionAboveMediaAvailable) {
+-                        if !items.isEmpty {
+-                            items.append(.separator)
+-                        }
+-                        
+-                        if isCaptionAboveMediaAvailable {
+-                            var mediaCaptionIsAbove = false
+-                            if let interaction = self.interaction {
+-                                mediaCaptionIsAbove = interaction.editingState.isCaptionAbove()
+-                            }
+-                            
+-                            items.append(.action(ContextMenuActionItem(text: mediaCaptionIsAbove ? strings.Chat_SendMessageMenu_MoveCaptionDown : strings.Chat_SendMessageMenu_MoveCaptionUp, icon: { _ in return nil }, iconAnimation: ContextMenuActionItem.IconAnimation(
+-                                name: !mediaCaptionIsAbove ? "message_preview_sort_above" : "message_preview_sort_below"
+-                            ), action: { [weak self]  _, f in
+-                                f(.default)
+-                                guard let strongSelf = self else {
+-                                    return
+-                                }
+-                                
+-                                if let interaction = strongSelf.interaction {
+-                                    interaction.editingState.setCaptionAbove(!interaction.editingState.isCaptionAbove())
+-                                }
+-                            })))
+-                        }
+-                        if isSpoilerAvailable && price == nil {
+-                            items.append(.action(ContextMenuActionItem(text: hasGeneric ? strings.Attachment_EnableSpoiler : strings.Attachment_DisableSpoiler, icon: { _ in return nil }, iconAnimation: ContextMenuActionItem.IconAnimation(
+-                                name: "anim_spoiler",
+-                                loop: true
+-                            ), action: { [weak self]  _, f in
+-                                f(.default)
+-                                guard let self else {
+-                                    return
+-                                }
+-                                if let selectionContext = self.interaction?.selectionState, let editingContext = self.interaction?.editingState {
+-                                    for case let item as TGMediaEditableItem in selectionContext.selectedItems() {
+-                                        editingContext.setSpoiler(hasGeneric, for: item)
+-                                    }
+-                                }
+-                            })))
+-                        }
+-                        if isPaidAvailable {
+-                            let title: String
+-                            let titleLayout: ContextMenuActionItemTextLayout
+-                            if let price {
+-                                title = strings.Attachment_Paid_EditPrice
+-                                titleLayout = .secondLineWithValue(strings.Attachment_Paid_EditPrice_Stars(Int32(clamping: price)))
+-                            } else {
+-                                title = strings.Attachment_Paid_Create
+-                                titleLayout = .twoLinesMax
+-                            }
+-                            items.append(.action(ContextMenuActionItem(text: title, textLayout: titleLayout, icon: { theme in
+-                                return generateTintedImage(image: UIImage(bundleImageName: "Media Grid/Paid"), color: theme.contextMenu.primaryColor)
+-                            }, action: { [weak self]  _, f in
+-                                f(.default)
+-                                guard let  self else {
+-                                    return
+-                                }
+-                                
+-                                _ = price
+-                            })))
+-                        }
+-                    }
++                    // tau: photos go at most 2000 pixels on the long side, one message, the caption under them, and
++                    // nothing hidden or paid: Telegram's Send in HD, Send Without Grouping, caption position, spoiler and
++                    // price have no meaning here.
++                    _ = (grouped, isCaptionAboveMediaAvailable, isSpoilerAvailable, hasGeneric)
+                     return ContextController.Items(content: .list(items))
+                 }
+             

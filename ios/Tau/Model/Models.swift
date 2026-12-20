@@ -306,6 +306,9 @@ struct MessageAttachment: Equatable {
 
     let id: Int
     let kind: Kind
+    /// Still in the photo library, as the picker gave it: `kind` is what the chat shows meanwhile (a photo's preview, a
+    /// file's name), and the outbox exports it before its upload (Server/LibraryExport.swift).
+    var library: LibraryAsset? = nil
 
     /// A photo, here or on the server; not a file.
     var isPhoto: Bool {
@@ -320,6 +323,13 @@ struct MessageAttachment: Equatable {
     static func == (lhs: MessageAttachment, rhs: MessageAttachment) -> Bool {
         return lhs.id == rhs.id
     }
+}
+
+/// A photo or video of the photo library, by its asset's ID: as a photo (at the size the model gets), or with Send as
+/// File its original.
+struct LibraryAsset: Equatable {
+    let id: String
+    let asFile: Bool
 }
 
 /// A transcript entry as the chat shows it. The server's entries are richer (`pi.user`, `pi.assistant`,

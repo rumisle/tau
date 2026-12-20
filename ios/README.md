@@ -91,7 +91,9 @@ Telegram-iOS is GPL v2 or later; tau, with the parts it takes from elsewhere, is
 SwiftPM package with one target per Bazel module. It reads Telegram's BUILD files itself (they are Starlark; see
 `scripts/telegram_build.py`): from the modules tau imports (`ROOTS`) it follows the dependencies, takes each module's
 sources, headers, defines and include paths, and stops at **shims**. It also generates `PresentationStrings` with
-Telegram's own script, and copies every image and Lottie file the copied sources name.
+Telegram's own script, and copies every image and Lottie file the copied sources name in a string literal, not only in
+`UIImage(bundleImageName: "...")`: a name chosen by a condition (`glass ? "Media Gallery/Check" : ...`) was missed
+once, and the picker's selection count showed without its check.
 
 **Copied** (91 modules), among them:
 
@@ -133,6 +135,7 @@ TelegramCore-bound feature inline.
 | 0004, 0005 | The attachment menu's chat input interaction, music player, bots, AI captions, minimizing |
 | 0006, 0007 | The media picker's story, sticker and avatar modes, its full-screen gallery, the message preview |
 | 0008, 0009 | ItemListUI and GalleryUI without their screens: a typealias and a class their kept files use |
+| 0023 | The media picker's Send in HD, Send Without Grouping, caption position, spoiler and price (docs/media.md) |
 
 0002 also puts InteractiveTextNode's attachments on the text baseline at their own height, for inline formulas.
 

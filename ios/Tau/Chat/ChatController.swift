@@ -518,6 +518,8 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         let conversationId = self.conversationId
         node.setFileHandlers(status: { file in
             return store.fileStatus(file, in: conversationId)
+        }, uploadProgress: { outgoingId, index in
+            return store.uploadProgress(outgoingId, index: index, in: conversationId)
         }, open: { [weak self] file, status in
             self?.openFile(file, status: status)
         })
@@ -1720,32 +1722,41 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         var sent = false
         let menu = makeTelegramAttachmentMenu(context: self.context.telegram, presentationData: self.theme.presentationData, initialCaption: written.trimmingCharacters(in: .whitespacesAndNewlines), captionChanged: { text in
             caption = text
+        }, willSend: { [weak self] in
+            // The menu goes before the picked items are in: what was written goes with them, not back in the field.
+            sent = true
+            if !written.isEmpty && self?.editingMessageId == nil {
+                inputPanel.setText("")
+            }
         }, completion: { [weak self] result in
             guard let self else {
                 return
             }
             switch result {
-            case let .photos(images, pickedCaption):
-                guard !images.isEmpty else {
+            case let .media(media, pickedCaption):
+                guard !media.isEmpty else {
+                    // Nothing the picker could give: the caption back where it was written.
+                    if !caption.isEmpty && self.editingMessageId == nil {
+                        inputPanel.setText(caption)
+                    }
                     return
                 }
-                sent = true
-                let attachments = images.map { MessageAttachment(id: self.context.store.mintAttachmentId(), kind: .image($0)) }
+                let store = self.context.store
+                let attachments = media.map { picked -> MessageAttachment in
+                    switch picked {
+                    case let .libraryPhoto(assetId):
+                        return MessageAttachment(id: store.mintAttachmentId(), kind: .image(LibraryExport.thumbnail(assetId)), library: LibraryAsset(id: assetId, asFile: false))
+                    case let .libraryFile(assetId):
+                        let original = LibraryExport.originalName(assetId)
+                        let file = FileAttachment(name: original?.name ?? "file", size: 0, mimeType: original?.mimeType ?? "application/octet-stream")
+                        return MessageAttachment(id: store.mintAttachmentId(), kind: .file(file), library: LibraryAsset(id: assetId, asFile: true))
+                    case let .image(image):
+                        return MessageAttachment(id: store.mintAttachmentId(), kind: .image(image))
+                    case let .file(url):
+                        return MessageAttachment(id: store.mintAttachmentId(), kind: .file(FileAttachment(local: url)))
+                    }
+                }
                 let text = (pickedCaption.isEmpty ? caption : pickedCaption).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !written.isEmpty && self.editingMessageId == nil {
-                    inputPanel.setText("")
-                }
-                self.send(text: text, attachments: attachments)
-            case let .mediaFiles(urls, pickedCaption):
-                guard !urls.isEmpty else {
-                    return
-                }
-                sent = true
-                let attachments = urls.map { MessageAttachment(id: self.context.store.mintAttachmentId(), kind: .file(FileAttachment(local: $0))) }
-                let text = (pickedCaption.isEmpty ? caption : pickedCaption).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !written.isEmpty && self.editingMessageId == nil {
-                    inputPanel.setText("")
-                }
                 self.send(text: text, attachments: attachments)
             case .files:
                 let documentPicker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)

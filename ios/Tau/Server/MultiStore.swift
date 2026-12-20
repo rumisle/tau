@@ -415,6 +415,10 @@ final class MultiStore: TauStore {
         return self.route(id).map { $0.0.fileStatus(file, in: $0.1) } ?? .single(file.localURL.map { .local($0) } ?? .remote)
     }
 
+    func uploadProgress(_ outgoingId: String, index: Int, in id: Int) -> Signal<Double, NoError> {
+        return self.route(id).map { $0.0.uploadProgress(outgoingId, index: index, in: $0.1) } ?? .single(1.0)
+    }
+
     func downloadFile(_ file: FileAttachment, in id: Int) {
         self.route(id).map { $0.0.downloadFile(file, in: $0.1) }
     }

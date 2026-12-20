@@ -155,6 +155,11 @@ final class FileTransfer: NSObject, URLSessionDataDelegate, URLSessionDownloadDe
 
     // MARK: - Uploads
 
+    /// An upload whose file is still being made (a library export): on its way, at nothing yet.
+    func preparing(_ key: String) {
+        self.set(key, .uploading(0.0))
+    }
+
     /// Send the file at `url` to the server as `name`; `key` names the transfer for its row's progress.
     func upload(_ url: URL, name: String, key: String, completion: @escaping (Result<Uploaded, Failure>) -> Void) {
         var components = URLComponents(url: self.connection.httpBase.appendingPathComponent("files"), resolvingAgainstBaseURL: false)!
