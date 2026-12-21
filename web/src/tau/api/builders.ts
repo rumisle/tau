@@ -775,8 +775,16 @@ function buildToolPart(
         meta: subagentMeta({ ...args, ...result?.details }),
       };
     }
-    case 'timer':
-      return { ...base, title: toolCardTitle('timer'), summary: timerCallSummary(args) };
+    case 'timer': {
+      // A timer set or changed: its title and its schedule as the server says it, once the result has them
+      const timer = result?.details?.timer;
+      const isSet = (args.action === 'set' || args.action === 'update') && typeof timer?.schedule === 'string';
+      return {
+        ...base,
+        title: toolCardTitle('timer'),
+        summary: isSet ? `${timer.title}  ${timer.schedule}` : timerCallSummary(args),
+      };
+    }
     default: {
       const summary = Object.values(args).find((value): value is string => typeof value === 'string');
       return {

@@ -44,7 +44,8 @@ export function timerCallSummary(args: Record<string, any>) {
     case 'set': {
       const days = Array.isArray(args.days) ? dayWords(args.days.map(String)) : '';
       const when = args.at ? `at ${args.at}` : args.after ? `in ${args.after}` : args.every ? `every ${args.every}`
-        : args.daily ? `${days || 'daily'} ${args.daily}` : monthlyText(args.monthly);
+        : args.daily ? `${days || 'daily'} ${args.daily}`
+          : args.yearly ? `yearly ${args.yearly}` : args.repeat ? String(args.repeat) : monthlyText(args.monthly);
       return [args.title, when].filter(Boolean).join('  ');
     }
     case 'update': return `Update${id}`;

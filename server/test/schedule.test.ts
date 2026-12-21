@@ -93,8 +93,8 @@ describe("schedule", () => {
 		assert.throws(() => parseDays(["funday"]), ScheduleError);
 
 		assert.deepEqual(parseRule({ after: "20m" }, now, SH), { kind: "once", at: now + 20 * 60_000 });
-		assert.deepEqual(parseRule({ daily: "9:00", days: ["weekdays"] }, now, SH), { kind: "daily", time: "09:00", days: ["mon", "tue", "wed", "thu", "fri"] });
-		assert.deepEqual(parseRule({ monthly: -1, time: "18:00" }, now, SH), { kind: "monthly", day: -1, time: "18:00" });
+		assert.deepEqual(parseRule({ daily: "9:00", days: ["weekdays"] }, now, SH), { kind: "recur", freq: "weekly", interval: 1, time: "09:00", start: "2026-12-21", days: ["mon", "tue", "wed", "thu", "fri"] });
+		assert.deepEqual(parseRule({ monthly: -1, time: "18:00" }, now, SH), { kind: "recur", freq: "monthly", interval: 1, time: "18:00", start: "2026-12-01", monthDay: -1 });
 		assert.deepEqual(parseRule({ every: "2h" }, now, SH), { kind: "every", everyMs: 2 * HOUR, from: now + 2 * HOUR });
 		assert.throws(() => parseRule({ every: "1m" }, now, SH), /at least 5m/);
 		assert.throws(() => parseRule({ at: "2026-12-20 09:00" }, now, SH), /has passed/);
@@ -102,5 +102,90 @@ describe("schedule", () => {
 		assert.throws(() => parseRule({}, now, SH), /Name when/);
 		assert.throws(() => parseRule({ monthly: 15 }, now, SH), /needs a time/);
 		assert.throws(() => parseRule({ monthly: 32, time: "09:00" }, now, SH), /1 to 31/);
+		assert.throws(() => parseRule({ daily: "09:00", time: "10:00" }, now, SH), /daily takes its time itself/);
+		assert.throws(() => parseRule({ repeat: "weekly" }, now, SH), /needs a time/);
+		assert.throws(() => parseRule({ repeat: "hourly", time: "09:00" }, now, SH), /daily, weekly, monthly or yearly/);
+		assert.throws(() => parseRule({ repeat: "monthly", time: "09:00" }, now, SH), /needs a day/);
+		assert.throws(() => parseRule({ repeat: "yearly", day: 15, time: "09:00" }, now, SH), /needs a month/);
+		assert.throws(() => parseRule({ yearly: "02-30", time: "09:00" }, now, SH), /Feb has no 30th/);
+		assert.throws(() => parseRule({ repeat: "daily", days: ["mon"], time: "09:00" }, now, SH), /days goes with a weekly/);
+		assert.throws(() => parseRule({ after: "1h", interval: 2 }, now, SH), /interval goes with/);
+	});
+
+	// RRULE's subset (RFC 5545): every so many weeks, months and years, from a date.
+	test("every other week, from a Monday", () => {
+		const now = at(SH, 2026, 12, 21, 19, 12); // Mon, after nine
+		const rule = parseRule({ repeat: "weekly", interval: 2, days: ["mon"], time: "09:00", from: "2026-12-28" }, now, SH);
+		assert.deepEqual(rule, { kind: "recur", freq: "weekly", interval: 2, time: "09:00", start: "2026-12-28", days: ["mon"] });
+		const fires = [now];
+		for (let index = 0; index < 3; index++) fires.push(nextFire(rule, fires.at(-1)!, SH)!);
+		assert.deepEqual(fires.slice(1).map((time) => shows(time, SH)), ["2026-12-28 09:00", "2027-01-11 09:00", "2027-01-25 09:00"]);
+		assert.equal(describeRule(rule), "Every 2 weeks on Mon at 09:00");
+		// Without from: this week is the first, and its days still ahead in it.
+		const twice = parseRule({ repeat: "weekly", interval: 2, days: ["tue", "thu"], time: "09:00" }, now, SH);
+		const second = [now];
+		for (let index = 0; index < 4; index++) second.push(nextFire(twice, second.at(-1)!, SH)!);
+		assert.deepEqual(second.slice(1).map((time) => shows(time, SH)), ["2026-12-22 09:00", "2026-12-24 09:00", "2027-01-05 09:00", "2027-01-07 09:00"]);
+		assert.equal(describeRule(twice), "Every 2 weeks on Tue, Thu at 09:00");
+	});
+
+	test("every 3 days, from tomorrow when today's time has passed", () => {
+		const now = at(SH, 2026, 12, 21, 19, 12);
+		const rule = parseRule({ daily: "09:00", interval: 3 }, now, SH);
+		assert.equal(shows(nextFire(rule, now, SH)!, SH), "2026-12-22 09:00");
+		assert.equal(shows(nextFire(rule, nextFire(rule, now, SH)!, SH)!, SH), "2026-12-25 09:00");
+		assert.equal(describeRule(rule), "Every 3 days at 09:00");
+	});
+
+	test("each quarter: the calendar's quarters, or from a month", () => {
+		const now = at(SH, 2026, 12, 21, 19, 12);
+		const quarters = parseRule({ monthly: 1, time: "09:00", interval: 3 }, now, SH);
+		const fires = [now];
+		for (let index = 0; index < 4; index++) fires.push(nextFire(quarters, fires.at(-1)!, SH)!);
+		assert.deepEqual(fires.slice(1).map((time) => shows(time, SH)), ["2027-01-01 09:00", "2027-04-01 09:00", "2027-07-01 09:00", "2027-10-01 09:00"]);
+		assert.equal(describeRule(quarters), "Every 3 months on the 1st at 09:00 (Jan, Apr, Jul, Oct)");
+		const ends = parseRule({ repeat: "monthly", day: -1, time: "18:00", interval: 3, from: "2026-03" }, now, SH);
+		assert.equal(shows(nextFire(ends, now, SH)!, SH), "2026-12-31 18:00");
+		assert.equal(shows(nextFire(ends, at(SH, 2027, 1, 1, 0), SH)!, SH), "2027-03-31 18:00");
+		assert.equal(describeRule(ends), "Every 3 months on the last day at 18:00 (Mar, Jun, Sep, Dec)");
+		const half = parseRule({ monthly: 15, time: "09:00", interval: 6, from: "2027-02" }, now, SH);
+		assert.equal(shows(nextFire(half, now, SH)!, SH), "2027-02-15 09:00");
+		assert.equal(shows(nextFire(half, at(SH, 2027, 2, 16, 0), SH)!, SH), "2027-08-15 09:00");
+		assert.equal(describeRule(half), "Every 6 months on the 15th at 09:00 (Feb, Aug)");
+		// Every 3 months on the 31st: a quarter's month without one is skipped, as RRULE skips it.
+		const thirtyFirst = parseRule({ monthly: 31, time: "09:00", interval: 3 }, now, SH);
+		assert.equal(shows(nextFire(thirtyFirst, now, SH)!, SH), "2027-01-31 09:00");
+		assert.equal(shows(nextFire(thirtyFirst, at(SH, 2027, 2, 1, 0), SH)!, SH), "2027-07-31 09:00");
+	});
+
+	test("yearly, and Feb 29 in leap years only", () => {
+		const now = at(SH, 2026, 12, 21, 19, 12);
+		const birthday = parseRule({ yearly: "03-15", time: "09:00" }, now, SH);
+		assert.deepEqual(birthday, { kind: "recur", freq: "yearly", interval: 1, time: "09:00", start: "2026-01-01", monthDay: 15, month: 3 });
+		assert.equal(shows(nextFire(birthday, now, SH)!, SH), "2027-03-15 09:00");
+		assert.equal(shows(nextFire(birthday, at(SH, 2027, 3, 15, 10), SH)!, SH), "2028-03-15 09:00");
+		assert.equal(describeRule(birthday), "Every year on Mar 15 at 09:00");
+		const leap = parseRule({ repeat: "yearly", month: 2, day: 29, time: "09:00" }, now, SH);
+		assert.equal(shows(nextFire(leap, now, SH)!, SH), "2028-02-29 09:00");
+		assert.equal(shows(nextFire(leap, at(SH, 2028, 3, 1, 0), SH)!, SH), "2032-02-29 09:00");
+		const renewal = parseRule({ repeat: "yearly", interval: 2, time: "10:00", from: "2027-06-30" }, now, SH);
+		assert.equal(shows(nextFire(renewal, now, SH)!, SH), "2027-06-30 10:00");
+		assert.equal(shows(nextFire(renewal, at(SH, 2027, 7, 1, 0), SH)!, SH), "2029-06-30 10:00");
+		assert.equal(describeRule(renewal), "Every 2 years on Jun 30 at 10:00, from 2027");
+		assert.equal(describeRule({ kind: "recur", freq: "yearly", interval: 1, time: "09:00", start: "2026-01-01", month: 2, monthDay: -1 }), "Every year on the last day of Feb at 09:00");
+	});
+
+	test("from with a time; every from a moment; the first timers' rules as they were", () => {
+		const now = at(SH, 2026, 12, 21, 19, 12);
+		const rule = parseRule({ repeat: "weekly", interval: 2, from: "2026-12-28 08:30" }, now, SH);
+		assert.deepEqual(rule, { kind: "recur", freq: "weekly", interval: 2, time: "08:30", start: "2026-12-28" });
+		assert.equal(describeRule(rule), "Every 2 weeks on Mon at 08:30");
+		const grid = parseRule({ every: "2h", from: "2026-12-22 08:00" }, now, SH);
+		assert.equal(shows(nextFire(grid, now, SH)!, SH), "2026-12-22 08:00");
+		assert.equal(shows(nextFire(grid, at(SH, 2026, 12, 22, 8), SH)!, SH), "2026-12-22 10:00");
+		// Kept by the first timers: read as RRULE's daily, weekly and monthly from long ago.
+		assert.equal(shows(nextFire({ kind: "daily", time: "09:00", days: ["mon"] }, now, SH)!, SH), "2026-12-28 09:00");
+		assert.equal(shows(nextFire({ kind: "monthly", day: 31, time: "09:00" }, now, SH)!, SH), "2026-12-31 09:00");
+		assert.equal(describeRule({ kind: "daily", time: "09:00", days: ["mon", "tue", "wed", "thu", "fri"] }), "Weekdays at 09:00");
 	});
 });

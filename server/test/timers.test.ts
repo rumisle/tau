@@ -256,6 +256,22 @@ describe("timers", () => {
 		await untilDialog(replica.id, (dialog) => dialog.timers === undefined);
 	});
 
+	test("every so many weeks, months and years: what the tool says it set", async () => {
+		const replica = await chat();
+		const quarterly = await call(replica, { action: "set", title: "Quarterly review", prompt: "review the quarter", monthly: 1, time: "09:00", interval: 3 });
+		assert.match(quarterly.text, /^Set\. Timer \d+ "Quarterly review": Every 3 months on the 1st at 09:00 \(Jan, Apr, Jul, Oct\), next \w{3} \d{4}-(01|04|07|10)-01 09:00 GMT\+8/, quarterly.text);
+		const yearly = await call(replica, { action: "set", title: "Birthday", prompt: "say happy birthday", yearly: "03-15", time: "08:00" });
+		assert.match(yearly.text, /: Every year on Mar 15 at 08:00, next \w{3} \d{4}-03-15 08:00 GMT\+8/, yearly.text);
+		const biweekly = await call(replica, { action: "set", title: "Payday", prompt: "check pay", repeat: "weekly", interval: 2, days: ["fri"], time: "18:00" });
+		assert.match(biweekly.text, /: Every 2 weeks on Fri at 18:00, next Fri /, biweekly.text);
+		const refused = await call(replica, { action: "set", title: "Nope", prompt: "x", repeat: "monthly", time: "09:00" });
+		assert.equal(refused.isError, true);
+		assert.match(refused.text, /needs a day/);
+		// Moved to another rule by update.
+		const id = (yearly.details!.timer as TimerOut).id;
+		assert.match((await call(replica, { action: "update", id, repeat: "yearly", month: 3, day: 16, time: "08:00" })).text, /: Every year on Mar 16 at 08:00/);
+	});
+
 	test("any chat lists and manages any timer", async () => {
 		const a = await chat();
 		const b = await chat();

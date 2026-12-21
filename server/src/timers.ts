@@ -368,8 +368,10 @@ const DESCRIPTION =
 	"user asks for. Actions: set (title: a few words the user sees; prompt: what to do when it fires, standing on its own: " +
 	"what to do, what is known so far, what is worth telling the user, when to stop; and one of at: \"2026-12-22 09:00\" or " +
 	"\"09:00\" for the next one, after: \"20m\", every: \"2h\" (5m at least), daily: \"09:00\" with days: [\"mon\", …] or " +
-	"[\"weekdays\"], monthly: 15 (-1 the last day) with time: \"09:00\"; until: a time or a date, times: a number of fires, " +
-	"to end it), update (id, and what changes: title, prompt, a new schedule, until, times), run (id: fire now, the " +
+	"[\"weekdays\"], monthly: 15 (-1 the last day) with time: \"09:00\", yearly: \"03-15\" with time, or repeat: daily, " +
+	"weekly, monthly or yearly with time, interval (2: every other week; 3 months: each quarter), days (weekly), day " +
+	"(monthly, yearly; -1 the last), month (yearly) and from (the date it counts from, 2026-12-28; months count from " +
+	"January without it); until: a time or a date, times: a number of fires, to end it), update (id, and what changes: title, prompt, a new schedule, until, times), run (id: fire now, the " +
 	"schedule stays), pause, resume, cancel (id), list (this chat's timers; all: true every chat's; id: one timer with its " +
 	"whole prompt and recent fires), quiet (only in a run a timer's fire started: this answer does not notify the user; " +
 	"call it when there is nothing worth telling them, then answer briefly). Times are in the server's time zone. Any " +
@@ -468,7 +470,13 @@ function timerTool(host: TimersHost, task: ReturnType<typeof timerTask>) {
 				daily: opt(str({ description: "Every day at this time: \"09:00\"" })),
 				days: opt(arr(str(), { description: "With daily: [\"mon\", \"wed\"], [\"weekdays\"] or [\"weekends\"]" })),
 				monthly: opt(int({ description: "This day of each month, 1 to 31; -1 the last" })),
-				time: opt(str({ description: "With monthly: \"09:00\"" })),
+				yearly: opt(str({ description: "This date of each year: \"03-15\"" })),
+				repeat: opt(union([lit("daily"), lit("weekly"), lit("monthly"), lit("yearly")], { description: "The general form: with time, interval, days, day, month, from" })),
+				time: opt(str({ description: "With monthly, yearly, repeat: \"09:00\"" })),
+				interval: opt(int({ minimum: 1, description: "Every so many days, weeks, months or years: 2 for every other week" })),
+				day: opt(int({ description: "repeat monthly or yearly: the day of the month, 1 to 31; -1 the last" })),
+				month: opt(int({ minimum: 1, maximum: 12, description: "repeat yearly: the month, 1 to 12" })),
+				from: opt(str({ description: "The date it counts from: \"2026-12-28\", \"2027-02\"" })),
 				until: opt(str({ description: "No fires after this time or date" })),
 				times: opt(int({ minimum: 1, description: "Ends after this many fires" })),
 				all: opt(bool({ description: "list: every chat's timers" })),

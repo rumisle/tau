@@ -11,7 +11,7 @@ That is all a timer does. Later threads and cards (docs/later.md) can be built o
 ## What the model writes
 
 ```ts
-timer({ action: "set", title, prompt, at? | after? | every? | daily? | monthly?, days?, until?, times? })
+timer({ action: "set", title, prompt, at? | after? | every? | daily? | monthly? | yearly? | repeat?, days?, time?, interval?, day?, month?, from?, until?, times? })
 timer({ action: "update", id, title?, prompt?, <schedule fields>? })
 timer({ action: "run", id })      // fire now; the schedule stays
 timer({ action: "pause" | "resume" | "cancel", id })
@@ -36,13 +36,33 @@ when the baseline moves, such as a fourth child born. After that, the watch look
 |---|---|
 | `at: "2026-12-22 09:00"` | Once, at this wall-clock time in the user's time zone (an offset in the string overrides it) |
 | `after: "20m"` | Once, this long from now; stored as the instant it comes to |
-| `every: "2h"` | On a grid from when it was set: 10:00, 12:00, 14:00, not from when the last run ended |
+| `every: "2h"`, `from?` | On a grid from when it was set (or from `from`, a moment): 10:00, 12:00, 14:00, not from when the last run ended |
 | `daily: "09:00"`, `days?: ["mon", …]` | Every day, or the days listed, at this wall-clock time |
 | `monthly: 15`, `time: "09:00"` | That day of each month; `-1` is the last day; a month without the day is skipped |
+| `yearly: "03-15"`, `time` | That date each year; Feb 29 fires in leap years only |
+| `repeat: "daily" \| "weekly" \| "monthly" \| "yearly"`, `time` | The general form, which the three above are short for: with `interval` (every 2 weeks, every 3 months), `days` (weekly), `day` (monthly, yearly; `-1` the last), `month` (yearly) and `from` |
+| `interval` | With any of the repeating forms: every so many days, weeks, months or years |
+| `from: "2026-12-28"` | The date a repeating rule counts from (`2027-02`: its 1st; with a time, its time): every other week from that Monday. Without it days and weeks count from today, months and years from January, so every 3 months is the calendar's quarters |
 | `until`, `times` | Optional end: a time, or a number of fires |
 
+**RRULE's subset.** A repeating rule is kept as a subset of iCalendar's RRULE (RFC 5545):
+`{ kind: "recur", freq, interval, time, start, days?, monthDay?, month? }`, which is FREQ, INTERVAL, BYDAY, BYMONTHDAY,
+BYMONTH and DTSTART's date, at a wall-clock time. It is expanded from `start` as RFC 5545 does: weeks from the Monday
+of `start`'s week (WKST=MO), months from its month, years from its year; a day a month lacks is skipped, not moved.
+Every other week on Monday is `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO`, each quarter's first day
+`FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1`, a birthday `FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15`. The model writes the fields
+above, not RRULE's text; the server keeps the structure and says it in words. The first timers' `daily` and `monthly`
+rules are read as the same structure from 1970 (`normalRule`). Not yet: RRULE's nth weekday of a month (`BYDAY=2TU`),
+which is one more field.
+
+The semantics follow Temporal's and jiff's where they meet a clock: a wall-clock time a DST gap skips moves on by the
+gap, one a clock goes back over is the first (their `compatible` disambiguation). Where they add a month by clamping
+(Jan 31 and a month is Feb 28), a rule follows RRULE and skips; `-1` is the last day.
+
 There are no cron expressions. They can't say "every 90 minutes" or "every other week", models get the field order
-wrong, and a rule like these reads in words: "Weekdays at 09:00" (`describeRule`). The shortest interval is 5 minutes.
+wrong, and a rule like these reads in words: "Weekdays at 09:00", "Every 2 weeks on Fri at 18:00", "Every 3 months on
+the 1st at 09:00 (Jan, Apr, Jul, Oct)", "Every year on Mar 15 at 08:00" (`describeRule`). The shortest interval is 5
+minutes.
 `at` also takes "09:00" for the next time the clock shows it; `until` takes a date for the end of that day.
 
 The result echoes what the server understood, as a line:
@@ -247,7 +267,10 @@ waiting; after moving it, `harness.resume()` makes what is due runnable, as a ho
 
 1. **`server/test/schedule.test.ts`**: wall clock to instant across a DST gap and a repeated hour; `daily` with and
    without days and across DST; `every`'s grid and `firesBetween`; `monthly` on the 31st and `-1`; `until` and
-   `times`; what the model writes (durations, moments, days, rules) and what is refused.
+   `times`; what the model writes (durations, moments, days, rules) and what is refused; RRULE's subset: every other
+   week from a Monday and without `from`, every 3 days, the calendar's quarters and from a month, the last day of each
+   quarter, every 6 months, the 31st every 3 months, yearly, Feb 29, every 2 years; `from` with a time, `every` from a
+   moment, and the first timers' rules read as they were.
 2. **`server/test/timers.test.ts`**, the dev model on a clock the test moves (6 s for the file):
    - a fire's text and its escaping;
    - once: not before its time, then into its chat, answered, ended, and the Dialog's count gone;
@@ -255,6 +278,8 @@ waiting; after moving it, `harness.resume()` makes what is due runnable, as a ho
    - a fire waits for the answer going on, and one due while it waits is dropped, and the next says `skipped="1"`;
    - a server closed across fires, reopened on its database: one fire, `late="25m" skipped="2"`;
    - update, run now (the schedule stays), pause (no fires), resume, list, cancel; the model's and the user's;
+   - quarterly, yearly and every other week as the tool says it set them, a monthly rule without a day refused, and
+     an update to another yearly rule;
    - any chat lists and manages another's timer;
    - quiet: refused outside a fire; in one, its answer is the quiet one and not unread;
    - a subagent has no timer tool;

@@ -1,21 +1,39 @@
-// A timer's schedule (docs/timers.md): when it fires, as a rule the model writes and the server keeps. The rules are
-// few on purpose: once, every so long on a grid, every day or some weekdays at a wall-clock time, a day of each month.
-// Wall-clock rules are read in the server's time zone each time the next fire is worked out, so a change of zone moves
-// them; `once` and `every` are instants and do not move. Pure functions: the timer task and the tests call them with a
-// time and a zone.
+// A timer's schedule (docs/timers.md): when it fires, as a rule the model writes and the server keeps. A repeating
+// rule is a subset of iCalendar's RRULE (RFC 5545): a frequency (daily, weekly, monthly, yearly), an interval, the
+// days of the week, the day of the month, the month, and the date it counts from (DTSTART), at a wall-clock time. It is
+// expanded from that date, as RFC 5545 has it: a monthly rule on the 31st skips months without one, a yearly one on
+// Feb 29 skips the years without it. Wall-clock rules are read in the server's time zone each time the next fire is
+// worked out, so a change of zone moves them; `once` and `every` are instants and do not move. Pure functions: the
+// timer task and the tests call them with a time and a zone.
 import { formatDuration, formatTime } from "./time.ts";
 
 export const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
 
+export type Frequency = "daily" | "weekly" | "monthly" | "yearly";
+
 export type Rule =
 	| { kind: "once"; at: number }
-	/** On a grid from `from`: `from + n * everyMs`, never from when the last run ended. */
+	/** On a grid of instants from `from`: `from + n * everyMs`, never from when the last run ended. */
 	| { kind: "every"; everyMs: number; from: number }
-	/** At `time` ("09:00") every day, or on `days` only. */
+	/**
+	 * RRULE's subset: every `interval` days, weeks, months or years from `start` (a wall date, "2026-12-28"), at `time`
+	 * ("09:00"); weekly on `days` (default `start`'s), monthly on `monthDay` (1 to 31, -1 the last; default `start`'s),
+	 * yearly on `month` and `monthDay` (default `start`'s). Weeks start on Monday, as RRULE's default WKST.
+	 */
+	| { kind: "recur"; freq: Frequency; interval: number; time: string; start: string; days?: Weekday[]; monthDay?: number; month?: number }
+	/** As the first timers kept it: read as `recur` (`normalRule`). */
 	| { kind: "daily"; time: string; days?: Weekday[] }
-	/** At `time` on `day` of each month; -1 is the last day; a month without the day is skipped. */
 	| { kind: "monthly"; day: number; time: string };
+
+type RecurRule = Extract<Rule, { kind: "recur" }>;
+
+/** A rule as `recur` where it repeats by the calendar: the first timers' daily and monthly rules, from long ago. */
+export function normalRule(rule: Rule): Rule {
+	if (rule.kind === "daily") return rule.days === undefined ? { kind: "recur", freq: "daily", interval: 1, time: rule.time, start: "1970-01-01" } : { kind: "recur", freq: "weekly", interval: 1, time: rule.time, start: "1970-01-05", days: rule.days };
+	if (rule.kind === "monthly") return { kind: "recur", freq: "monthly", interval: 1, time: rule.time, start: "1970-01-01", monthDay: rule.day };
+	return rule;
+}
 
 /** Where a timer ends: after a time, or after so many fires. */
 export type End = { until?: number; times?: number };
@@ -89,40 +107,119 @@ function clock(time: string): { hour: number; minute: number } {
 
 // MARK: - Fires
 
+type Day = { year: number; month: number; day: number };
+
+function dayOf(text: string): Day {
+	const [year, month, day] = text.split("-").map(Number);
+	return { year: year!, month: month!, day: day! };
+}
+
+function dayText(day: Day): string {
+	return `${day.year}-${String(day.month).padStart(2, "0")}-${String(day.day).padStart(2, "0")}`;
+}
+
+/** Days since 1970-01-01 of a wall date: for counting days and weeks between dates. */
+function dayNumber(day: Day): number {
+	return Math.floor(Date.UTC(day.year, day.month - 1, day.day) / 86_400_000);
+}
+
+function fromDayNumber(number: number): Day {
+	const date = new Date(number * 86_400_000);
+	return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
+/** 0 for Sunday, as `WEEKDAYS`. */
+function weekdayOf(day: Day): number {
+	return new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay();
+}
+
 /** The first fire of `rule` after `after` (strictly), or undefined when it has none. */
 export function nextFire(rule: Rule, after: number, zone: string): number | undefined {
-	switch (rule.kind) {
+	const normal = normalRule(rule);
+	switch (normal.kind) {
 		case "once":
-			return rule.at > after ? rule.at : undefined;
+			return normal.at > after ? normal.at : undefined;
 		case "every": {
-			if (after < rule.from) return rule.from;
-			return rule.from + (Math.floor((after - rule.from) / rule.everyMs) + 1) * rule.everyMs;
+			if (after < normal.from) return normal.from;
+			return normal.from + (Math.floor((after - normal.from) / normal.everyMs) + 1) * normal.everyMs;
 		}
+		case "recur":
+			return nextRecur(normal, after, zone);
+		default:
+			return undefined;
+	}
+}
+
+/** RRULE's expansion from `start`, the first instant after `after`. */
+function nextRecur(rule: RecurRule, after: number, zone: string): number | undefined {
+	const { hour, minute } = clock(rule.time);
+	const start = dayOf(rule.start);
+	const startNumber = dayNumber(start);
+	const at = (day: Day) => instantOf(day.year, day.month, day.day, hour, minute, zone);
+	const today = wallAt(after, zone);
+	// A day before today's, in case a DST gap moved today's fire before `after`'s wall time.
+	const from = Math.max(startNumber, dayNumber(today) - 1);
+	const interval = Math.max(1, rule.interval);
+	switch (rule.freq) {
 		case "daily": {
-			const { hour, minute } = clock(rule.time);
-			const today = wallAt(after, zone);
-			// Eight days cover any set of weekdays; one more for a time a gap moved before `after`.
-			for (let offset = 0; offset <= 8; offset++) {
-				const date = addDays(today.year, today.month, today.day, offset);
-				const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay();
-				if (rule.days !== undefined && !rule.days.includes(WEEKDAYS[weekday]!)) continue;
-				const at = instantOf(date.year, date.month, date.day, hour, minute, zone);
-				if (at > after) return at;
+			// The first day of the cycle at or after `from`, then on.
+			let number = startNumber + Math.ceil((from - startNumber) / interval) * interval;
+			for (let step = 0; step < 4; step++, number += interval) {
+				const instant = at(fromDayNumber(number));
+				if (instant > after) return instant;
+			}
+			return undefined;
+		}
+		case "weekly": {
+			const days = (rule.days ?? [WEEKDAYS[weekdayOf(start)]!]).map((day) => WEEKDAYS.indexOf(day));
+			// Monday of `start`'s week: week 0.
+			const weekZero = startNumber - ((weekdayOf(start) + 6) % 7);
+			let week = Math.floor((from - weekZero) / 7);
+			week -= week % interval;
+			for (let step = 0; step < 4; step++, week += interval) {
+				const monday = weekZero + week * 7;
+				const fires = days
+					.map((weekday) => monday + ((weekday + 6) % 7))
+					.filter((number) => number >= startNumber)
+					.sort((a, b) => a - b)
+					.map((number) => at(fromDayNumber(number)))
+					.filter((instant) => instant > after);
+				if (fires.length > 0) return fires[0];
 			}
 			return undefined;
 		}
 		case "monthly": {
-			const { hour, minute } = clock(rule.time);
-			const now = wallAt(after, zone);
-			for (let offset = 0; offset <= 48; offset++) {
-				const index = now.month - 1 + offset;
-				const year = now.year + Math.floor(index / 12);
+			const monthDay = rule.monthDay ?? start.day;
+			const startIndex = start.year * 12 + start.month - 1;
+			const fromDay = fromDayNumber(from);
+			let index = startIndex + Math.max(0, Math.floor((fromDay.year * 12 + fromDay.month - 1 - startIndex) / interval)) * interval;
+			// A day that some months lack: as many cycles as months it can miss in a row, and more.
+			for (let step = 0; step < 48; step++, index += interval) {
+				const year = Math.floor(index / 12);
 				const month = (index % 12) + 1;
 				const last = daysIn(year, month);
-				const day = rule.day === -1 ? last : rule.day;
+				const day = monthDay === -1 ? last : monthDay;
 				if (day > last) continue;
-				const at = instantOf(year, month, day, hour, minute, zone);
-				if (at > after) return at;
+				const date = { year, month, day };
+				if (dayNumber(date) < startNumber) continue;
+				const instant = at(date);
+				if (instant > after) return instant;
+			}
+			return undefined;
+		}
+		case "yearly": {
+			const month = rule.month ?? start.month;
+			const monthDay = rule.monthDay ?? start.day;
+			let year = start.year + Math.max(0, Math.floor((fromDayNumber(from).year - start.year) / interval)) * interval;
+			// Feb 29: one year in four, or fewer with an interval.
+			for (let step = 0; step < 40; step++, year += interval) {
+				const last = daysIn(year, month);
+				const day = monthDay === -1 ? last : monthDay;
+				if (day > last) continue;
+				const date = { year, month, day };
+				if (dayNumber(date) < startNumber) continue;
+				const instant = at(date);
+				if (instant > after) return instant;
 			}
 			return undefined;
 		}
@@ -234,20 +331,63 @@ export function parseDays(given: unknown): Weekday[] | undefined {
 }
 
 /** The schedule fields of a call, as the tool takes them. */
-export type ScheduleArgs = { at?: string; after?: string; every?: string; daily?: string; days?: unknown; monthly?: number; time?: string };
+export type ScheduleArgs = {
+	at?: string;
+	after?: string;
+	every?: string;
+	daily?: string;
+	monthly?: number;
+	yearly?: string;
+	repeat?: string;
+	days?: unknown;
+	time?: string;
+	interval?: number;
+	day?: number;
+	month?: number;
+	from?: string;
+};
+
+const WHEN = ["at", "after", "every", "daily", "monthly", "yearly", "repeat"] as const;
+const FREQUENCIES: readonly Frequency[] = ["daily", "weekly", "monthly", "yearly"];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Whether a call names a schedule at all. */
 export function namesSchedule(args: ScheduleArgs): boolean {
-	return args.at !== undefined || args.after !== undefined || args.every !== undefined || args.daily !== undefined || args.monthly !== undefined;
+	return WHEN.some((key) => args[key] !== undefined);
 }
 
-/** The rule a call names: exactly one of at, after, every, daily, monthly. */
+/** A day of the month as the model gives it: 1 to 31, or -1 for the last. */
+function monthDayOf(value: unknown, name: string): number {
+	const day = Number(value);
+	if (!Number.isInteger(day) || day === 0 || day < -1 || day > 31) throw new ScheduleError(`${name} is a day of the month, 1 to 31, or -1 for the last`);
+	return day;
+}
+
+/** `from`: the date a rule counts from, "2026-12-28", "2027-02" (its 1st), and a time when one is written. */
+function parseFrom(text: string): { start: Day; time?: string } {
+	const match = /^(\d{4})-(\d{2})(?:-(\d{2}))?(?:[ T](\d{1,2}:\d{2}))?$/.exec(text.trim());
+	if (match === null) throw new ScheduleError(`from ${text} is not a date: write it as 2026-12-28, 2027-02, or 2026-12-28 09:00`);
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	const day = match[3] === undefined ? 1 : Number(match[3]);
+	if (month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) throw new ScheduleError(`from ${text} is not a date`);
+	return { start: { year, month, day }, ...(match[4] === undefined ? {} : { time: normalTime(match[4]) }) };
+}
+
+/**
+ * The rule a call names: exactly one of at, after, every, daily, monthly, yearly and repeat. daily, monthly and yearly
+ * are repeat's shortest forms: daily with days is weekly.
+ */
 export function parseRule(args: ScheduleArgs, now: number, zone: string): Rule {
-	const named = (["at", "after", "every", "daily", "monthly"] as const).filter((key) => args[key] !== undefined);
-	if (named.length === 0) throw new ScheduleError("Name when: at, after, every, daily or monthly");
-	if (named.length > 1) throw new ScheduleError(`Name one of at, after, every, daily and monthly, not ${named.join(" and ")}`);
-	if (args.days !== undefined && args.daily === undefined) throw new ScheduleError("days goes with daily");
-	if (args.time !== undefined && args.monthly === undefined) throw new ScheduleError("time goes with monthly; daily takes its time itself (daily: \"09:00\")");
+	const named = WHEN.filter((key) => args[key] !== undefined);
+	if (named.length === 0) throw new ScheduleError("Name when: at, after, every, daily, monthly, yearly or repeat");
+	if (named.length > 1) throw new ScheduleError(`Name one of at, after, every, daily, monthly, yearly and repeat, not ${named.join(" and ")}`);
+	const kind = named[0]!;
+	const once = kind === "at" || kind === "after";
+	for (const key of ["days", "time", "interval", "day", "month"] as const) {
+		if (args[key] !== undefined && (once || kind === "every")) throw new ScheduleError(`${key} goes with daily, monthly, yearly or repeat, not ${kind}`);
+	}
+	if (args.from !== undefined && once) throw new ScheduleError(`from goes with a repeating schedule, not ${kind}`);
 	if (args.at !== undefined) {
 		const at = parseMoment(args.at, now, zone);
 		if (at <= now) throw new ScheduleError(`${args.at} has passed: it is ${formatTime(now, zone)} now`);
@@ -257,18 +397,68 @@ export function parseRule(args: ScheduleArgs, now: number, zone: string): Rule {
 	if (args.every !== undefined) {
 		const everyMs = parseDuration(args.every);
 		if (everyMs < MIN_EVERY_MS) throw new ScheduleError(`every is at least 5m; ${args.every} is shorter`);
-		return { kind: "every", everyMs, from: now + everyMs };
+		// From a moment written, or one interval from now.
+		return { kind: "every", everyMs, from: args.from === undefined ? now + everyMs : parseMoment(args.from, now, zone) };
 	}
-	if (args.daily !== undefined) {
-		clock(args.daily);
-		const days = parseDays(args.days);
-		return { kind: "daily", time: normalTime(args.daily), ...(days === undefined ? {} : { days }) };
+
+	// A repeating rule: its frequency, and what the shortest forms say.
+	let freq: Frequency;
+	let time = args.time;
+	let monthDay = args.day === undefined ? undefined : monthDayOf(args.day, "day");
+	let month = args.month;
+	if (kind === "daily") {
+		if (args.time !== undefined) throw new ScheduleError('daily takes its time itself: daily: "09:00"');
+		time = args.daily;
+		freq = args.days === undefined ? "daily" : "weekly";
+	} else if (kind === "monthly") {
+		freq = "monthly";
+		monthDay = monthDayOf(args.monthly, "monthly");
+	} else if (kind === "yearly") {
+		freq = "yearly";
+		const match = /^(\d{1,2})-(\d{1,2})$/.exec(args.yearly!.trim());
+		if (match === null) throw new ScheduleError(`yearly ${args.yearly} is not a date of the year: write it as 03-15`);
+		month = Number(match[1]);
+		monthDay = monthDayOf(Number(match[2]), "yearly's day");
+	} else {
+		const given = args.repeat!.trim().toLowerCase();
+		if (!FREQUENCIES.includes(given as Frequency)) throw new ScheduleError(`repeat is daily, weekly, monthly or yearly, not ${args.repeat}`);
+		freq = given as Frequency;
 	}
-	const day = Number(args.monthly);
-	if (!Number.isInteger(day) || day === 0 || day < -1 || day > 31) throw new ScheduleError("monthly is a day of the month, 1 to 31, or -1 for the last");
-	if (args.time === undefined) throw new ScheduleError("monthly needs a time: monthly: 15, time: \"09:00\"");
-	clock(args.time);
-	return { kind: "monthly", day, time: normalTime(args.time) };
+	if (args.days !== undefined && freq !== "weekly") throw new ScheduleError("days goes with a weekly schedule: daily with days, or repeat: \"weekly\"");
+	if (monthDay !== undefined && (freq === "daily" || freq === "weekly")) throw new ScheduleError("day goes with a monthly or yearly schedule");
+	if (month !== undefined && freq !== "yearly") throw new ScheduleError("month goes with a yearly schedule");
+	if (month !== undefined && (!Number.isInteger(month) || month < 1 || month > 12)) throw new ScheduleError("month is 1 to 12");
+	if (month !== undefined && monthDay !== undefined && monthDay > daysIn(2028, month)) throw new ScheduleError(`${MONTH_NAMES[month - 1]} has no ${monthDay}th`);
+	const interval = args.interval ?? 1;
+	if (!Number.isInteger(interval) || interval < 1 || interval > 1000) throw new ScheduleError("interval is a whole number, 1 or more: 2 for every other week");
+
+	// The date it counts from: `from`, else today for days and weeks (tomorrow when today's time has passed and it
+	// skips days), January of this year for months and years, so that every 3 months is the calendar's quarters.
+	const from = args.from === undefined ? undefined : parseFrom(args.from);
+	time ??= from?.time;
+	if (time === undefined) throw new ScheduleError(`${kind} needs a time: time: "09:00"`);
+	time = normalTime(time);
+	const today = wallAt(now, zone);
+	let start: Day;
+	if (from !== undefined) start = from.start;
+	else if (freq === "daily" || freq === "weekly") {
+		const { hour, minute } = clock(time);
+		const passed = instantOf(today.year, today.month, today.day, hour, minute, zone) <= now;
+		start = freq === "daily" && interval > 1 && passed ? addDays(today.year, today.month, today.day, 1) : { year: today.year, month: today.month, day: today.day };
+	} else start = { year: today.year, month: freq === "monthly" && interval === 1 ? today.month : 1, day: 1 };
+	if (from === undefined && (freq === "monthly" || freq === "yearly") && monthDay === undefined) throw new ScheduleError(`a ${freq} schedule needs a day: day: 15, or -1 for the last`);
+	if (freq === "yearly" && month === undefined && from === undefined) throw new ScheduleError("a yearly schedule needs a month: month: 3, or yearly: \"03-15\"");
+	const days = freq === "weekly" ? parseDays(args.days) : undefined;
+	return {
+		kind: "recur",
+		freq,
+		interval,
+		time,
+		start: dayText(start),
+		...(days === undefined ? {} : { days }),
+		...(monthDay === undefined ? {} : { monthDay }),
+		...(month === undefined ? {} : { month }),
+	};
 }
 
 function normalTime(time: string): string {
@@ -295,23 +485,47 @@ function interval(ms: number): string {
 	return minutes >= 1 ? `${minutes}m` : formatDuration(ms);
 }
 
-/** The rule in words, for the model and the apps: "Weekdays at 09:00", "Every 2h", "Once". */
+/** Days of the week in words: "Weekdays", "Weekends", "Mon", "Mon, Wed, Fri". */
+function daysText(days: readonly Weekday[]): string {
+	const set = WEEKDAYS.filter((day) => days.includes(day)).join(",");
+	if (set === "mon,tue,wed,thu,fri") return "Weekdays";
+	if (set === "sun,sat") return "Weekends";
+	return WEEKDAYS.filter((day) => days.includes(day)).map((day) => DAY_NAMES[day]).join(", ");
+}
+
+/**
+ * The rule in words, for the model and the apps: "Weekdays at 09:00", "Every 2 weeks on Mon at 09:00",
+ * "Every 3 months on the 1st at 09:00 (Jan, Apr, Jul, Oct)", "Every year on Mar 15 at 09:00", "Every 2h", "Once".
+ */
 export function describeRule(rule: Rule): string {
-	switch (rule.kind) {
-		case "once":
-			return "Once";
-		case "every":
-			return `Every ${interval(rule.everyMs)}`;
-		case "daily": {
-			const days = rule.days;
-			if (days === undefined) return `Every day at ${rule.time}`;
-			const set = days.join(",");
-			if (set === "mon,tue,wed,thu,fri") return `Weekdays at ${rule.time}`;
-			if (set === "sun,sat") return `Weekends at ${rule.time}`;
-			if (days.length === 1) return `Every ${DAY_NAMES[days[0]!]} at ${rule.time}`;
-			return `${days.map((day) => DAY_NAMES[day]).join(", ")} at ${rule.time}`;
+	const normal = normalRule(rule);
+	if (normal.kind === "once") return "Once";
+	if (normal.kind === "every") return `Every ${interval(normal.everyMs)}`;
+	if (normal.kind !== "recur") return "";
+	const start = dayOf(normal.start);
+	const n = normal.interval;
+	const at = `at ${normal.time}`;
+	switch (normal.freq) {
+		case "daily":
+			return n === 1 ? `Every day ${at}` : `Every ${n} days ${at}`;
+		case "weekly": {
+			const days = normal.days ?? [WEEKDAYS[weekdayOf(start)]!];
+			const text = daysText(days);
+			if (n === 1) return days.length === 1 ? `Every ${text} ${at}` : `${text} ${at}`;
+			return `Every ${n} weeks on ${text} ${at}`;
 		}
-		case "monthly":
-			return `Monthly on the ${ordinal(rule.day)} at ${rule.time}`;
+		case "monthly": {
+			const on = `on the ${ordinal(normal.monthDay ?? start.day)}`;
+			if (n === 1) return `Monthly ${on} ${at}`;
+			// Which months, when they come round each year; else the first.
+			const months = 12 % n === 0 ? ` (${Array.from({ length: 12 / n }, (_, index) => MONTH_NAMES[(start.month - 1 + index * n) % 12]).sort((a, b) => MONTH_NAMES.indexOf(a!) - MONTH_NAMES.indexOf(b!)).join(", ")})` : `, from ${MONTH_NAMES[start.month - 1]} ${start.year}`;
+			return `Every ${n} months ${on} ${at}${months}`;
+		}
+		case "yearly": {
+			const month = normal.month ?? start.month;
+			const day = normal.monthDay ?? start.day;
+			const on = day === -1 ? `on the last day of ${MONTH_NAMES[month - 1]}` : `on ${MONTH_NAMES[month - 1]} ${day}`;
+			return n === 1 ? `Every year ${on} ${at}` : `Every ${n} years ${on} ${at}, from ${start.year}`;
+		}
 	}
 }

@@ -705,6 +705,10 @@ enum TranscriptBuilder {
                         }
                         tool.channel = card
                     }
+                    // A timer set or changed: what it is about and its schedule as the server says it, in words.
+                    if tool.name == "timer", let timer = message.object("details")?.object("timer"), let schedule = timer.string("schedule"), ["set", "update"].contains(message.object("details")?.string("action") ?? "") {
+                        tool.summary = historyPlainMark + (timer.string("title") ?? "") + historyWordsMark + schedule
+                    }
                     // What send_file sent: shown as photos and files, not as a card (server/src/send-file.ts).
                     if tool.name == "send_file", let files = message.object("details")?.objects("files") {
                         tool.sentFiles = sentFiles(files, entryId: id)
@@ -1279,6 +1283,12 @@ enum TimerFireText {
                 when = "\(days((arguments["days"] as? [Any])?.compactMap { $0 as? String } ?? [])) \(daily)"
             } else if let monthly = arguments.int("monthly") {
                 when = (monthly == -1 ? "monthly, last day" : "monthly on \(monthly)") + (arguments.string("time").map { " \($0)" } ?? "")
+            } else if let yearly = arguments.string("yearly") {
+                when = "yearly \(yearly)" + (arguments.string("time").map { " \($0)" } ?? "")
+            } else if let repeat = arguments.string("repeat") {
+                // Until the result says it in words (the server's schedule), as the call has it.
+                let interval = arguments.int("interval").map { $0 > 1 ? " every \($0)" : "" } ?? ""
+                when = repeat + interval + (arguments.string("time").map { " \($0)" } ?? "")
             }
             return line(arguments.string("title") ?? "", when)
         case "update":

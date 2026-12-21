@@ -498,7 +498,9 @@ epoch ms.
 type TimerOut = {
   id: number; conversationId: number; title: string;
   schedule: string;                    // the rule in words: "Weekdays at 09:00", "Every 2h", "Once"
-  rule: { kind: "once", at } | { kind: "every", everyMs, from } | { kind: "daily", time, days? } | { kind: "monthly", day, time };
+  rule: { kind: "once", at } | { kind: "every", everyMs, from }
+      | { kind: "recur", freq: "daily" | "weekly" | "monthly" | "yearly", interval, time, start, days?, monthDay?, month? }
+      | { kind: "daily", time, days? } | { kind: "monthly", day, time };   // the last two: kept by the first timers
   state: "active" | "paused" | "ended" | "cancelled";
   nextAt?: number; until?: number; times?: number;
   fires: number; skipped: number;      // fires so far; those missed or dropped
