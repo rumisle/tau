@@ -456,7 +456,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                 guard let slot = self.context.store.server(of: self.conversationId)?.slot else {
                     return
                 }
-                let pending = TimerInfo(id: timerId, conversationId: self.conversationId, title: message.tool?.channel?.sender ?? "Timer", schedule: message.tool?.channel?.channel ?? "", state: .active, nextAt: nil, fires: 0, createdAt: Date())
+                let pending = TimerInfo(id: timerId, conversationId: (self.context.store as? MultiStore)?.realId(self.conversationId) ?? self.conversationId, title: message.tool?.channel?.sender ?? "Timer", schedule: message.tool?.channel?.channel ?? "", state: .active, nextAt: nil, fires: 0, createdAt: Date())
                 (self.navigationController as? NavigationController)?.pushViewController(TimerController(context: self.context, slot: slot, timer: pending, known: false))
             } else if let child = message.tool?.childConversationId {
                 // A subagent's own conversation, live, as any chat; a channel at the message, marked.

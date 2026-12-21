@@ -627,7 +627,11 @@ final class ServerStore: ConversationStore, TauServer {
         let slot = self.slot
         var params: JSONObject = [:]
         if let conversationId {
-            params["conversationId"] = MultiStore.split(conversationId).local
+            // A chat made in this launch is named by its draft's ID until it is opened again: its conversation's.
+            guard let local = self.realId(MultiStore.split(conversationId).local) else {
+                return .single([])
+            }
+            params["conversationId"] = local
         }
         return self.memoryRequest("timers.list", params) { value in
             return value.objects("timers").compactMap { TimerInfo(json: $0, globalId: { MultiStore.global(slot, $0) }) }
