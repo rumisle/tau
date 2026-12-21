@@ -1061,8 +1061,9 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             items.append(.separator)
         }
         if queued.mode != .newContext {
-            // pi's dequeue: the message comes back to the field to change and send again. Not a subagent's report.
-            if !queued.isReport {
+            // pi's dequeue: the message comes back to the field to change and send again. Not a subagent's report,
+            // nor one with photos or files, which the field cannot hold: they would be gone.
+            if !queued.isReport && queued.photoCount == 0 && queued.fileNames.isEmpty {
                 items.append(.action(ContextMenuActionItem(text: self.theme.presentationStrings.Conversation_MessageDialogEdit, icon: self.menuIcon("Chat/Context Menu/Edit"), action: { [weak self] _, f in
                     f(.default)
                     store.withdraw(queued, in: id, restore: true)
@@ -1760,6 +1761,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                 self.send(text: text, attachments: attachments)
             case .files:
                 let documentPicker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+                documentPicker.allowsMultipleSelection = true
                 documentPicker.delegate = self
                 self.view.window?.rootViewController?.present(documentPicker, animated: true)
             case .camera:
@@ -1793,7 +1795,18 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
         let attachments = urls.map { url -> MessageAttachment in
             return MessageAttachment(id: self.context.store.mintAttachmentId(), kind: .file(FileAttachment(local: url)))
         }
-        self.send(text: "", attachments: attachments)
+        self.send(text: self.takeCaption(), attachments: attachments)
+    }
+
+    /// What is written in the field goes with what the document picker or the camera gives, as it goes with photos
+    /// from the menu: alone, the file started a run before the words that said what to do with it.
+    private func takeCaption() -> String {
+        let inputPanel = self.controllerNode.inputPanelNode
+        let text = inputPanel.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty && self.editingMessageId == nil {
+            inputPanel.setText("")
+        }
+        return text
     }
 
     /// A file's row tapped, as Telegram's: fetch it, stop fetching it, or open it in Quick Look (DocumentPreviewController),
@@ -1816,7 +1829,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
     func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
         if let image = info[.originalImage] as? UIImage {
-            self.send(text: "", attachments: [MessageAttachment(id: self.context.store.mintAttachmentId(), kind: .image(image))])
+            self.send(text: self.takeCaption(), attachments: [MessageAttachment(id: self.context.store.mintAttachmentId(), kind: .image(image))])
         }
     }
 }

@@ -1680,14 +1680,19 @@ final class ServerStore: ConversationStore, TauServer {
         let queue = self.state(for: realId).queued
         let own = queue.compactMap(\.outgoingId)
         // A subagent's report never comes back: the server keeps it queued through the Stop, for the next run.
-        let others = queue.filter { $0.outgoingId == nil && $0.mode != .newContext && !$0.text.isEmpty && !$0.isReport }
+        let others = queue.filter { $0.outgoingId == nil && $0.mode != .newContext && !$0.isReport }
         self.outbox.interrupt(conversationId: realId, restoring: own, sendNow: sendNow) { [weak self] result in
             guard let self, case .success = result else {
                 return
             }
             let inbox = Set(self.replicas[realId]?.inboxItems.compactMap { $0.int("id") } ?? [])
             for message in others where !inbox.contains(message.submissionId ?? -1) {
-                self.emit(realId, .restoreInput(message.text))
+                if !message.text.isEmpty {
+                    self.emit(realId, .restoreInput(message.text))
+                }
+                if let carried = attachmentsSummary(photos: message.photoCount, files: message.fileNames) {
+                    self.emit(realId, .notice("Not sent: \(carried)"))
+                }
             }
         }
     }
@@ -1757,6 +1762,9 @@ final class ServerStore: ConversationStore, TauServer {
             if withdrawn {
                 if restore && !queued.text.isEmpty {
                     self.emit(realId, .restoreInput(queued.text))
+                }
+                if restore, let carried = attachmentsSummary(photos: queued.photoCount, files: queued.fileNames) {
+                    self.emit(realId, .notice("Not sent: \(carried)"))
                 }
             } else if case .success = result {
                 self.emit(realId, .notice("Already delivered"))

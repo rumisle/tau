@@ -71,7 +71,8 @@ height? }`. Called from a code mode script, whose calls' results stay out of the
 
 ## In the app
 
-- **Sending**: the attachment menu's File (the document picker), Share from another app (the share extension uploads
+- **Sending**: the attachment menu's File (the document picker, several files at once; what is written in the field
+  goes with them, as with photos, and with the camera's photo), Share from another app (the share extension uploads
   them itself; with the server out of reach it cannot keep files for the app, and says so), and the photo picker's Send
   as File (its `...` menu, as Telegram's), which sends the photos and videos as they are, the original's quality.
   Photos sent as photos are 2000 pixels at most (docs/media.md). A photo or video Photos has to fetch goes at once all

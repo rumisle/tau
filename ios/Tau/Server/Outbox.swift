@@ -692,11 +692,10 @@ final class Outbox {
             } else {
                 // Withdrawn by someone else: a Stop on another device. It returns to the input, as pi returns queued
                 // messages to the editor.
-                let text = self.items[index].text
-                let conversationId = self.items[index].conversationId
+                let item = self.items[index]
                 self.remove(at: index)
-                if let conversationId, !text.isEmpty {
-                    self.restored?(conversationId, text)
+                if let conversationId = item.conversationId {
+                    self.giveBack(item, in: conversationId)
                 }
             }
         default:
@@ -1171,8 +1170,19 @@ final class Outbox {
             return
         }
         self.remove(at: index)
-        if item.restoresOnWithdraw, let conversationId = item.conversationId, !item.text.isEmpty {
+        if item.restoresOnWithdraw, let conversationId = item.conversationId {
+            self.giveBack(item, in: conversationId)
+        }
+    }
+
+    /// A withdrawn message back in the input field: its text. Its photos and files cannot go there, and were gone
+    /// without a word; the chat says so.
+    private func giveBack(_ item: OutgoingMessage, in conversationId: Int) {
+        if !item.text.isEmpty {
             self.restored?(conversationId, item.text)
+        }
+        if let carried = attachmentsSummary(photos: item.photoCount, files: item.fileNames) {
+            self.notice?(conversationId, "Not sent: \(carried)")
         }
     }
 

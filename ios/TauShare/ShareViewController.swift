@@ -257,12 +257,15 @@ final class ShareViewController: UIViewController, UICollectionViewDataSource, U
         var texts: [String] = []
         var urls: [String] = []
         var images: [UIImage] = []
-        var files: [URL] = []
+        // In the order they were shared, whichever loads first.
+        var filesAt: [Int: URL] = [:]
+        var fileCount = 0
         let lock = NSLock()
-        for provider in providers {
+        for (position, provider) in providers.enumerated() {
             // A file that is no image, link or text (one from Files, a PDF from Safari): as it is, to upload.
             let isFile = provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
             if isFile || (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)) {
+                fileCount += 1
                 group.enter()
                 let keep: (URL, String?) -> Void = { url, name in
                     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -270,7 +273,7 @@ final class ShareViewController: UIViewController, UICollectionViewDataSource, U
                     let copy = directory.appendingPathComponent(name.map { name in (url.pathExtension.isEmpty || name.hasSuffix(".\(url.pathExtension)")) ? name : "\(name).\(url.pathExtension)" } ?? url.lastPathComponent)
                     if (try? FileManager.default.copyItem(at: url, to: copy)) != nil {
                         lock.lock()
-                        files.append(copy)
+                        filesAt[position] = copy
                         lock.unlock()
                     }
                 }
@@ -333,7 +336,9 @@ final class ShareViewController: UIViewController, UICollectionViewDataSource, U
             } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) { item, _ in
-                    if let text = item as? String {
+                    // A string, or the text as data or in a file, as apps give it.
+                    let text = (item as? String) ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) } ?? (item as? URL).flatMap { $0.isFileURL ? try? String(contentsOf: $0, encoding: .utf8) : nil }
+                    if let text {
                         lock.lock()
                         texts.append(text)
                         lock.unlock()
@@ -343,6 +348,7 @@ final class ShareViewController: UIViewController, UICollectionViewDataSource, U
             }
         }
         group.notify(queue: .main) {
+            let files = filesAt.keys.sorted().compactMap { filesAt[$0] }
             // A link shared with its page's title comes as both; the title, then the link.
             self.sharedText = (texts + urls.filter { url in !texts.contains(where: { $0.contains(url) }) }).joined(separator: "\n")
             self.sharedImages = images
@@ -361,6 +367,12 @@ final class ShareViewController: UIViewController, UICollectionViewDataSource, U
                 preview = parts.joined(separator: ", ")
             } else if !parts.isEmpty {
                 preview = parts.joined(separator: ", ") + ", " + preview
+            }
+            // A file the app gave no data for is said, not left out without a word.
+            let unreadable = fileCount - files.count
+            if unreadable > 0 {
+                let missing = unreadable == 1 ? "1 file could not be read" : "\(unreadable) files could not be read"
+                preview = preview.isEmpty ? missing : missing + ", " + preview
             }
             self.previewLabel.text = preview
             self.updateSendState()

@@ -18,6 +18,7 @@ The app and the extension exchange the servers and chats, and unsent shares, in 
 team's keychain groups but not App Groups. Unsent photos are kept at most four, 1280 px a side, to fit.
 
 Files (PDFs, archives, videos) and photos are uploaded (docs/files.md), once for all a server's chats, and named by the
-messages. What the server refuses
+messages, files in the order they were shared. Text an app gives as data or as a file is read as text; a file the app
+gives no data for is said in the preview ("1 file could not be read"), not left out without a word. What the server refuses
 (a file too large) the sheet says, and stays open. Unsent files are not left for the app: the keychain cannot hold
 them, so the sheet says to share them again.
