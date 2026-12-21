@@ -29,7 +29,8 @@ if [ "${1:-}" = "--device" ]; then
 		if command -v xcodegen >/dev/null; then xcodegen generate --quiet --spec .project-device.yml; else nix shell nixpkgs#xcodegen -c xcodegen generate --quiet --spec .project-device.yml; fi
 		rm -f .project-device.yml
 	fi
-	device="${TAU_DEVICE:-$(xcrun devicectl list devices 2>/dev/null | awk '/available \(paired\)/ {print $3; exit}')}"
+	# The paired device's identifier, wherever its column is: the Hostname column may be empty (macOS awk has no {n}).
+	device="${TAU_DEVICE:-$(xcrun devicectl list devices 2>/dev/null | awk '/available \(paired\)/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-F]+-[0-9A-F]+$/) {print $i; exit}}')}"
 	[ -n "$device" ] || { echo "no paired device available" >&2; exit 1; }
 	xcodebuild -project Tau.xcodeproj -scheme Tau -configuration Release \
 		-destination 'generic/platform=iOS' -derivedDataPath "$derived-device" \
