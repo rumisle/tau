@@ -55,6 +55,8 @@ enum SettingsIcon {
     static let about = renderSettingsIcon(name: "Item List/Icons/Faq", backgroundColors: [colorOrange])
     /// Memory (docs/memory.md): Telegram has no glyph for it; SF Symbols' brain, drawn as its masks are.
     static let memory = renderSettingsIcon(image: symbolMask("brain", pointSize: 17.0), backgroundColors: [colorPink])
+    /// Timers (docs/timers.md): Telegram's stopwatch, as its auto-delete timer has it.
+    static let timers = renderSettingsIcon(name: "Item List/Icons/Timer", backgroundColors: [colorOrange])
     static let blue = colorBlue
 }
 
@@ -147,6 +149,8 @@ final class SettingsRowItem: ListViewItem {
     var subtitleColor: UIColor?
     /// How many lines the second line may take.
     var subtitleLines = 1
+    /// How many lines the title may take, 0 for any: a text shown whole, as ItemListMultilineTextItem's.
+    var titleLines = 1
 
     init(theme: TauTheme, icon: UIImage?, title: String, subtitle: String? = nil, subtitleColor: UIColor? = nil, titleColor: UIColor? = nil, accessory: Accessory, position: SettingsRowPosition, action: (() -> Void)?, toggled: ((Bool) -> Void)? = nil) {
         self.subtitleColor = subtitleColor
@@ -302,7 +306,7 @@ final class SettingsRowItemNode: ListViewItemNode {
             let accessoryWidth: CGFloat = toggleValue != nil ? 51.0 : (showsArrow || showsCheck ? 22.0 : (pillImage.map { $0.size.width + 8.0 } ?? 0.0))
             let (labelLayout, labelApply) = makeLabelLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: labelText, font: Font.regular(item.theme.scaled(17.0)), textColor: theme.itemSecondaryTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: sectionWidth * 0.5, height: .greatestFiniteMagnitude)))
             let maxTitleWidth = sectionLeft + sectionWidth - rightInset - accessoryWidth - labelLayout.size.width - 10.0 - contentLeft
-            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: Font.regular(item.theme.scaled(17.0)), textColor: item.titleColor ?? theme.itemPrimaryTextColor), maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(20.0, maxTitleWidth), height: .greatestFiniteMagnitude)))
+            let (titleLayout, titleApply) = makeTitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.title, font: Font.regular(item.theme.scaled(17.0)), textColor: item.titleColor ?? theme.itemPrimaryTextColor), maximumNumberOfLines: item.titleLines, truncationType: .end, constrainedSize: CGSize(width: max(20.0, maxTitleWidth), height: .greatestFiniteMagnitude)))
 
             let (subtitleLayout, subtitleApply) = makeSubtitleLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: item.subtitle ?? "", font: Font.regular(item.theme.scaled(14.0)), textColor: item.subtitleColor ?? theme.itemSecondaryTextColor), maximumNumberOfLines: item.subtitleLines, truncationType: .end, constrainedSize: CGSize(width: max(20.0, maxTitleWidth), height: .greatestFiniteMagnitude)))
             let hasSubtitle = !(item.subtitle ?? "").isEmpty

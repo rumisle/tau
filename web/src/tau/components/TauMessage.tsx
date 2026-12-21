@@ -31,6 +31,7 @@ import CompactionCard from './CompactionCard';
 import ErrorCard from './ErrorCard';
 import MessageMenu from './MessageMenu';
 import SubagentCard from './SubagentCard';
+import TimerCard from './TimerCard';
 import ToolCard from './ToolCard';
 import WaitingTau from './WaitingTau';
 
@@ -101,6 +102,8 @@ const TauMessage = ({
         return <SubagentCard key={index} part={part} theme={theme} message={message} />;
       case 'channel':
         return <ChannelCard key={index} part={part} theme={theme} message={message} />;
+      case 'timer':
+        return <TimerCard key={index} part={part} theme={theme} message={message} />;
       case 'waiting':
         return <WaitingTau key="waiting" retry={part.retry} />;
       case 'error':

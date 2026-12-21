@@ -451,6 +451,13 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                 if retry {
                     self.retryAfterError(message)
                 }
+            } else if let timerId = message.tool?.timerId {
+                // A timer's fire: its timer's page (docs/timers.md), with the whole prompt, once the server says.
+                guard let slot = self.context.store.server(of: self.conversationId)?.slot else {
+                    return
+                }
+                let pending = TimerInfo(id: timerId, conversationId: self.conversationId, title: message.tool?.channel?.sender ?? "Timer", schedule: message.tool?.channel?.channel ?? "", state: .active, nextAt: nil, fires: 0, createdAt: Date())
+                (self.navigationController as? NavigationController)?.pushViewController(TimerController(context: self.context, slot: slot, timer: pending, known: false))
             } else if let child = message.tool?.childConversationId {
                 // A subagent's own conversation, live, as any chat; a channel at the message, marked.
                 if message.tool?.channel != nil {
@@ -1235,6 +1242,16 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                     return
                 }
                 controller?.pushItems(items: self.subagentItems(icon: icon))
+            })))
+        }
+        // Its timers (docs/timers.md): what it will do on its own, once or on a schedule.
+        if let timers = store.dialog(id)?.timers, timers > 0, let slot = store.server(of: id)?.slot {
+            items.append(.action(ContextMenuActionItem(text: "Timers", textLayout: .secondLineWithValue(timers == 1 ? "1 timer" : "\(timers) timers"), icon: icon("Chat/Input/Menu/ScheduleIcon"), action: { [weak self] _, f in
+                f(.default)
+                guard let self else {
+                    return
+                }
+                (self.navigationController as? NavigationController)?.pushViewController(TimersController(context: self.context, slot: slot, conversationId: id))
             })))
         }
         items.append(.separator)

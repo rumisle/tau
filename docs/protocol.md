@@ -235,6 +235,7 @@ type Dialog = {
   archived?: true;                    // in Archived Chats, out of the main list
   hidden?: true;                      // hidden by the user: out of every list and search
   pinned?: number;                    // pinned to the top of its list, higher first (when it was pinned, in ms)
+  timers?: number;                    // its timers that can still fire (docs/timers.md): the chat's menu offers them
   cache?: PromptCache;                // its prompt cache and its refreshes, once there is either (docs/cache.md)
 };
 type PromptCache = {
@@ -488,6 +489,31 @@ type Change = { seq: number; path: string; deleted?: true; redacted?: true; time
 - `memory.dream` -> `{ conversationId }`: starts a dream now; `bad_request` while memory is off or one runs
 - `memory.dreams` -> `{ dreams: { conversationId, started, ended?, ok?, files }[] }`, newest first: every dream, with how
   many files it changed
+
+### `timers.list`, `timer.*`
+Settings > Timers and a chat's menu (docs/timers.md). A timer's ID is the server's, the same from every chat. Times are
+epoch ms.
+
+```ts
+type TimerOut = {
+  id: number; conversationId: number; title: string;
+  schedule: string;                    // the rule in words: "Weekdays at 09:00", "Every 2h", "Once"
+  rule: { kind: "once", at } | { kind: "every", everyMs, from } | { kind: "daily", time, days? } | { kind: "monthly", day, time };
+  state: "active" | "paused" | "ended" | "cancelled";
+  nextAt?: number; until?: number; times?: number;
+  fires: number; skipped: number;      // fires so far; those missed or dropped
+  createdAt: number; lastAt?: number; endedAt?: number;
+};
+```
+
+- `timers.list { conversationId? }` -> `{ timers: TimerOut[] }`: every timer, or one chat's: active by next fire, paused,
+  then those ended or cancelled in the last 30 days
+- `timer.get { id }` -> `{ timer: TimerOut & { prompt, recent } }`: `recent` its last 10 fires, newest first,
+  `{ n?, at, due, dropped?, missed?, quiet?, status?: "waiting" | "running" | "answered" | "unanswered", entryId? }`;
+  a dropped fire has no `n`
+- `timer.run`, `timer.pause`, `timer.resume`, `timer.cancel { id }` -> `{ timer: TimerOut }`: as the user; `busy` for a
+  run while the last fire waits, a pause of a paused timer, a resume of an active one, any change to one that ended;
+  `not_found`
 
 ## Ops
 

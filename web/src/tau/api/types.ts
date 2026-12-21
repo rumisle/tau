@@ -95,6 +95,15 @@ export type ApiTauPart =
     isMention?: boolean;
     text?: ApiPageBlock[];
   }
+  // A timer's fire (server/src/timers.ts, docs/timers.md): the timer, its schedule, which fire, and the prompt read
+  | {
+    type: 'timer';
+    title: string;
+    schedule: string;
+    // "fire 12", "fire 12, late"
+    state: string;
+    prompt: ApiPageBlock[];
+  }
   // Where the answer will be, while the agent works and has written nothing yet
   | {
     type: 'waiting';

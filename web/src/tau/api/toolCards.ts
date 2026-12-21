@@ -15,7 +15,46 @@ export function toolCardTitle(name: string) {
     case 'subagent': return 'Subagent';
     case 'history_search': return 'History search';
     case 'history_read': return 'History read';
+    case 'timer': return 'Timer';
     default: return name;
+  }
+}
+
+/** A daily timer's days as few words say them, as iOS's: "weekdays", "weekends", "mon, wed" */
+function dayWords(days: string[]) {
+  const words = days.map((day) => day.toLowerCase());
+  if (words.includes('daily') || words.includes('everyday')) return 'daily';
+  if (words.length === 1 && (words[0] === 'weekdays' || words[0] === 'weekends')) return words[0];
+  const short = [...new Set(words.map((day) => day.slice(0, 3)))].sort();
+  if (short.length === 7) return 'daily';
+  if (short.join() === 'fri,mon,thu,tue,wed') return 'weekdays';
+  if (short.join() === 'sat,sun') return 'weekends';
+  return words.map((day) => day.slice(0, 3)).join(', ');
+}
+
+function monthlyText(day: number | undefined) {
+  if (day === undefined) return '';
+  return day === -1 ? 'monthly, last day' : `monthly on ${day}`;
+}
+
+/** A timer call's line, as the iOS app's (`TimerFireText.summary`): "Morning brief  daily 09:00", "Pause 3" */
+export function timerCallSummary(args: Record<string, any>) {
+  const id = typeof args.id === 'number' ? ` ${args.id}` : '';
+  switch (args.action) {
+    case 'set': {
+      const days = Array.isArray(args.days) ? dayWords(args.days.map(String)) : '';
+      const when = args.at ? `at ${args.at}` : args.after ? `in ${args.after}` : args.every ? `every ${args.every}`
+        : args.daily ? `${days || 'daily'} ${args.daily}` : monthlyText(args.monthly);
+      return [args.title, when].filter(Boolean).join('  ');
+    }
+    case 'update': return `Update${id}`;
+    case 'run': return `Run${id} now`;
+    case 'pause': return `Pause${id}`;
+    case 'resume': return `Resume${id}`;
+    case 'cancel': return `Cancel${id}`;
+    case 'list': return id ? `Timer${id}` : args.all ? 'Every chat\'s' : 'This chat\'s';
+    case 'quiet': return 'Nothing to tell: no notification';
+    default: return '';
   }
 }
 

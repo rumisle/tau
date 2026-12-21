@@ -1253,7 +1253,8 @@ function keepWaiting(each: Opened) {
 
 /** An entry that starts a run, as the user's message does: also a subagent's or a command's report (server/src/reports.ts) */
 function startsRun(entry: Entry) {
-  return entry.kind === 'pi.user' || entry.kind === 'tau.subagent-report' || entry.kind === 'tau.command';
+  return entry.kind === 'pi.user' || entry.kind === 'tau.subagent-report' || entry.kind === 'tau.command'
+    || entry.kind === 'tau.timer';
 }
 
 // MARK: Versions (docs/edits-and-forks.md, server/src/versions.ts)

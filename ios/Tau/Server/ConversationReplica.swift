@@ -548,7 +548,7 @@ enum TranscriptBuilder {
                 }
                 addNotes(before: id)
                 // A message after an error: the run had ended on it. A report starts a run as a message does.
-                if kind == "pi.user" || kind == "tau.subagent-report" || kind == "tau.command" {
+                if kind == "pi.user" || kind == "tau.subagent-report" || kind == "tau.command" || kind == "tau.timer" {
                     flushError()
                 }
                 let message = entry.objects("model").first ?? [:]
@@ -758,6 +758,24 @@ enum TranscriptBuilder {
                     tool.childEntryId = data.int("entry")
                     tool.channel = card
                     rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .tool(name: "channel"), text: "", date: at, tool: tool, entryId: id))
+                case "tau.timer":
+                    // A timer's fire (server/src/timers.ts): it starts a run as a message does. Its card says which
+                    // timer and which fire, with the prompt the chat read, and opens the timer.
+                    if turnStart == nil {
+                        turnStart = date
+                    }
+                    let data = entry.object("data") ?? [:]
+                    let prompt = TimerFireText.prompt(self.text(of: message["content"])) ?? ""
+                    var state = data.int("n").map { "fire \($0)" } ?? "fire"
+                    if let late = data.double("late"), late >= 60_000 {
+                        state += ", late"
+                    }
+                    var card = ChannelCard(kind: .received, channel: data.string("schedule") ?? "", sender: data.string("title") ?? "Timer", senderId: nil, text: prompt, state: state)
+                    card.isTimer = true
+                    var tool = ToolCallInfo(callId: "timer-\(id)", name: "timer", summary: "", status: .done, output: nil, childConversationId: nil)
+                    tool.timerId = data.int("id")
+                    tool.channel = card
+                    rows.append(ChatMessage(id: self.rowId(base: id, block: 0), role: .tool(name: "timer"), text: "", date: date, tool: tool, entryId: id))
                 case "tau.subagent":
                     // A subagent a script started, sent to, or stopped: the card the model's own call has.
                     let data = entry.object("data") ?? [:]
@@ -1202,6 +1220,8 @@ enum ToolSummary {
             return [call.code, call.words].filter { !$0.isEmpty }.joined(separator: "  ")
         case "send_file":
             return ((arguments["paths"] as? [Any]) ?? []).compactMap { ($0 as? String)?.split(separator: "/").last.map(String.init) }.joined(separator: ", ")
+        case "timer":
+            return TimerFireText.summary(arguments)
         case "subagent":
             // The background tool names its subagent; the earlier one took a task.
             if let name = arguments.string("name") {
@@ -1221,6 +1241,84 @@ enum ToolSummary {
                 return ""
             }
             return String(text.prefix(200))
+        }
+    }
+}
+
+/// A timer's fire and calls as the chat shows them (server/src/timers.ts, docs/timers.md).
+enum TimerFireText {
+    /// The prompt in `<tau:timer …>\nprompt\n</tau:timer>`, unescaped as the server escapes it.
+    static func prompt(_ text: String) -> String? {
+        guard text.hasPrefix("<tau:timer "), let headerEnd = text.range(of: ">\n") else {
+            return nil
+        }
+        var body = String(text[headerEnd.upperBound...])
+        if body.hasSuffix("\n</tau:timer>") {
+            body = String(body.dropLast("\n</tau:timer>".count))
+        }
+        return body.replacingOccurrences(of: "&lt;/tau:timer", with: "</tau:timer").replacingOccurrences(of: "&lt;tau:timer", with: "<tau:timer")
+    }
+
+    /// A call's card line, as a history card's: what it is about in the text font, then the rest dimmed
+    /// ("Morning brief", "weekdays 09:00"; "Pause 3"; "Nothing to tell", "no notification").
+    static func summary(_ arguments: JSONObject) -> String {
+        func line(_ about: String, _ words: String = "") -> String {
+            return historyPlainMark + about + (words.isEmpty ? "" : historyWordsMark + words)
+        }
+        let id = arguments.int("id").map { " \($0)" } ?? ""
+        switch arguments.string("action") {
+        case "set":
+            var when = ""
+            if let at = arguments.string("at") {
+                when = "at \(at)"
+            } else if let after = arguments.string("after") {
+                when = "in \(after)"
+            } else if let every = arguments.string("every") {
+                when = "every \(every)"
+            } else if let daily = arguments.string("daily") {
+                when = "\(days((arguments["days"] as? [Any])?.compactMap { $0 as? String } ?? [])) \(daily)"
+            } else if let monthly = arguments.int("monthly") {
+                when = (monthly == -1 ? "monthly, last day" : "monthly on \(monthly)") + (arguments.string("time").map { " \($0)" } ?? "")
+            }
+            return line(arguments.string("title") ?? "", when)
+        case "update":
+            return line("Update\(id)")
+        case "run":
+            return line("Run\(id) now")
+        case "pause":
+            return line("Pause\(id)")
+        case "resume":
+            return line("Resume\(id)")
+        case "cancel":
+            return line("Cancel\(id)")
+        case "list":
+            return line(arguments.int("id") != nil ? "Timer\(id)" : (arguments.bool("all") == true ? "Every chat's" : "This chat's"))
+        case "quiet":
+            return line("Nothing to tell", "no notification")
+        default:
+            return ""
+        }
+    }
+
+    /// The days of a daily timer as few words say them: "daily", "weekdays", "weekends", "mon, wed".
+    private static func days(_ days: [String]) -> String {
+        let words = days.map { $0.lowercased() }
+        if words.isEmpty || words.contains("daily") || words.contains("everyday") {
+            return "daily"
+        }
+        if words == ["weekdays"] || words == ["weekends"] {
+            return words[0]
+        }
+        let short = words.map { String($0.prefix(3)) }
+        switch Set(short) {
+        case ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]:
+            return "daily"
+        case ["mon", "tue", "wed", "thu", "fri"]:
+            return "weekdays"
+        case ["sat", "sun"]:
+            return "weekends"
+        default:
+            return short.joined(separator: ", ")
         }
     }
 }

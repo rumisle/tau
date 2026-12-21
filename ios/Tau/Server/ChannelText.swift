@@ -26,6 +26,9 @@ struct ChannelCard: Equatable {
     var state: String?
     /// It names this chat, so it woke it.
     var isMention = false
+    /// A timer's fire (docs/timers.md) rather than a channel's message: `sender` is the timer's title, `channel` its
+    /// schedule, `text` its prompt.
+    var isTimer = false
 }
 
 /// Channels' text (server/src/channels.ts, docs/channels.md): mentions, a call's card, a message as the server delivers it.

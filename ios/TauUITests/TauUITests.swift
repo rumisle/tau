@@ -447,6 +447,40 @@ final class TauUITests: XCTestCase {
         self.shot("usage-submenu")
     }
 
+    /// Timers (docs/timers.md), on the demo data: a chat its timer fires into, with the call that set it, a fire's card,
+    /// and a quiet fire's call; its menu's Timers and that list; a fire's card opening its timer; a timer's page, down to
+    /// its recent fires; Settings > Timers in the night theme.
+    func testTimers() {
+        self.launch(["-mock", "YES", "-theme", "light", "-openChat", "7"])
+        self.shot("timers-chat")
+        self.openChatMenu()
+        settle()
+        self.shot("timers-menu")
+        let menuRow = self.app.descendants(matching: .any)["Timers"].firstMatch
+        if menuRow.waitForExistence(timeout: 2) {
+            menuRow.tap()
+            settle()
+            self.shot("timers-chat-list")
+        }
+        // The fire's card opens its timer's page.
+        self.launch(["-mock", "YES", "-theme", "light", "-openChat", "7"])
+        let fire = self.app.descendants(matching: .any).matching(identifier: "timerFire").firstMatch
+        if fire.waitForExistence(timeout: 3) {
+            fire.tap()
+            settle()
+            self.shot("timers-fire-opens")
+        }
+        self.launch(["-mock", "YES", "-theme", "light", "-tab", "settings", "-timer", "2"])
+        settle()
+        self.shot("timers-page")
+        self.app.swipeUp()
+        settle()
+        self.shot("timers-page-fires")
+        self.launch(["-mock", "YES", "-theme", "tintedNight", "-tab", "settings", "-timers", "YES"])
+        settle()
+        self.shot("timers-settings-night")
+    }
+
     /// Settings > Appearance: the night theme and the code wrapping switch.
     func testAppearanceSettings() {
         self.launch(["-theme", "dark", "-tab", "settings"])

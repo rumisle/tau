@@ -18,7 +18,7 @@ import { buildMarkdownBlocks, buildParagraph } from './markdown';
 import { cleanModelError, compactionError } from './modelErrors';
 import { SUBAGENT_REPORT } from './queue';
 import {
-  callCount, historyCall, historyResult, nestedCall, scriptOutput, scriptSource, toolCardTitle,
+  callCount, historyCall, historyResult, nestedCall, scriptOutput, scriptSource, timerCallSummary, toolCardTitle,
 } from './toolCards';
 
 // The user's own account. Conversation IDs are entry IDs, far below it.
@@ -504,6 +504,28 @@ export function buildMessage(entry: Entry, context: MessageContext): ApiMessage 
         content: { richMessage: { blocks: buildChannelBlocks(data.text, context, data.named) } },
       };
     }
+    case 'tau.timer': {
+      // A timer's fire (server/src/timers.ts): it starts a run as a message does; its card says which timer and fire
+      const data = entry.data as TimerFireData;
+      const prompt = timerPrompt(userText(message.content));
+      return {
+        ...base,
+        isOutgoing: false,
+        senderId: chatId,
+        content: { text: { text: prompt } },
+        tau: {
+          role: 'assistant',
+          parts: [{
+            type: 'timer',
+            title: data.title,
+            schedule: data.schedule,
+            state: `fire ${data.n}${data.late !== undefined && data.late >= LATE_MS ? ', late' : ''}`,
+            prompt: buildMarkdownBlocks(prompt),
+          }],
+          copyText: prompt,
+        },
+      };
+    }
     case 'tau.channel': {
       // A channel's message as this chat got it: the channel, who said it, and what; marked when it names this chat
       const data = entry.data as ChannelDeliveryData;
@@ -753,6 +775,8 @@ function buildToolPart(
         meta: subagentMeta({ ...args, ...result?.details }),
       };
     }
+    case 'timer':
+      return { ...base, title: toolCardTitle('timer'), summary: timerCallSummary(args) };
     default: {
       const summary = Object.values(args).find((value): value is string => typeof value === 'string');
       return {
@@ -760,6 +784,17 @@ function buildToolPart(
       };
     }
   }
+}
+
+/** A timer's fire as its entry keeps it (server/src/timers.ts, `TimerFireData`) */
+type TimerFireData = { id: number; title: string; schedule: string; n: number; late?: number };
+// A fire says it was late from a minute on, as the server's text does
+const LATE_MS = 60_000;
+
+/** The prompt in `<tau:timer …>\nprompt\n</tau:timer>`, unescaped as the server escapes it */
+function timerPrompt(text: string) {
+  const match = /^<tau:timer [^>]*>\n([\s\S]*)\n<\/tau:timer>$/.exec(text.trim());
+  return (match?.[1] ?? text).replace(/&lt;(\/?)tau:timer/g, '<$1tau:timer');
 }
 
 /** A channel's message in its chat (server/src/channels.ts, `ChannelMessage`) */

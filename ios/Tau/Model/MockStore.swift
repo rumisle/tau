@@ -54,6 +54,9 @@ final class MockStore: TauStore, TauServer {
             self.dialogs[id] = DialogModel(id: id, title: seed.0, model: "claude-opus-5-5", last: nil, busy: false)
             self.refreshDialog(id)
         }
+        // The canned timers' chats (docs/timers.md), for their menus.
+        self.dialogs[2]?.timers = 1
+        self.dialogs[3]?.timers = 1
 
         // A long conversation, to scroll.
         let longId = seeds.count + 1
@@ -78,11 +81,47 @@ final class MockStore: TauStore, TauServer {
         self.conversations[mathId] = ConversationState(messages: mathMessages, streaming: nil, busy: false)
         self.dialogs[mathId] = DialogModel(id: mathId, title: "Math stress", model: "claude-opus-5-5", last: nil, busy: false)
         self.refreshDialog(mathId)
+        // A chat its timers fire into (docs/timers.md): the call that set one, a fire with something to say, and a quiet one.
+        let briefId = seeds.count + 3
+        self.conversations[briefId] = ConversationState(messages: self.briefMessages(now: now), streaming: nil, busy: false)
+        self.dialogs[briefId] = DialogModel(id: briefId, title: "Morning brief", model: "claude-opus-5-5", last: nil, busy: false)
+        self.dialogs[briefId]?.timers = 2
+        self.refreshDialog(briefId)
         // Some unread answers, and one chat in the archive, to show the badges and Archived Chats.
         self.dialogs[2]?.unreadCount = 2
         self.dialogs[3]?.markedUnread = true
         self.dialogs[seeds.count]?.archived = true
         self.publishDialogs()
+    }
+
+    /// The Morning brief chat: as the server's entries build it (ConversationReplica, `tau.timer`).
+    private func briefMessages(now: Date) -> [ChatMessage] {
+        let calendar = Calendar.current
+        let today = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: now)!
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today)!
+        let set = calendar.date(byAdding: .hour, value: -13, to: yesterday)!
+        func fire(_ n: Int, at date: Date) -> ChatMessage {
+            var card = ChannelCard(kind: .received, channel: "Weekdays at 09:00", sender: "Morning brief", senderId: nil, text: self.mockPrompts[1] ?? "", state: "fire \(n)")
+            card.isTimer = true
+            var tool = ToolCallInfo(callId: "timer-\(n)", name: "timer", summary: "", status: .done, output: nil, childConversationId: nil)
+            tool.timerId = 1
+            tool.channel = card
+            return ChatMessage(id: self.mintId(), role: .tool(name: "timer"), text: "", date: date, tool: tool)
+        }
+        func call(_ summary: String, output: String, at date: Date) -> ChatMessage {
+            let tool = ToolCallInfo(callId: "call-\(self.nextId)", name: "timer", summary: summary, status: .done, output: output, childConversationId: nil)
+            return ChatMessage(id: self.mintId(), role: .tool(name: "timer"), text: "", date: date, tool: tool)
+        }
+        return [
+            ChatMessage(id: self.mintId(), role: .user, text: "Every weekday at 9, brief me on the day: the weather, my calendar, and anything new in the chats I left working. Keep it short.", date: set),
+            call(TimerFireText.summary(["action": "set", "title": "Morning brief", "daily": "09:00", "days": ["mon", "tue", "wed", "thu", "fri"]]), output: "Set. Timer 1 \"Morning brief\": Weekdays at 09:00, next Mon 2026-12-21 09:00 GMT+8 (in 13h 0m).", at: set.addingTimeInterval(4)),
+            ChatMessage(id: self.mintId(), role: .assistant, text: "Set: **Morning brief**, weekdays at 9:00, from tomorrow. If a morning has nothing worth saying, I'll stay quiet.", date: set.addingTimeInterval(6)),
+            fire(11, at: yesterday),
+            ChatMessage(id: self.mintId(), role: .assistant, text: "**Monday.** 7°C and clear, rain from 17:00: take an umbrella.\n\n- 10:30 design review, 15:00 dentist\n- *Fix flaky login test* finished overnight: 50 runs pass", date: yesterday.addingTimeInterval(40)),
+            fire(12, at: today),
+            call(TimerFireText.summary(["action": "quiet"]), output: "Quiet: this answer will not notify the user. Answer briefly.", at: today.addingTimeInterval(20)),
+            ChatMessage(id: self.mintId(), role: .assistant, text: "Nothing new since yesterday.", date: today.addingTimeInterval(22)),
+        ]
     }
 
     static let mathAnswers: [String] = [
@@ -226,6 +265,78 @@ final class MockStore: TauStore, TauServer {
 
     func setTimeZone(_ zone: String?) {
         self.timeZone = zone
+    }
+
+    // MARK: - Timers (docs/timers.md): a few canned ones, changed in place.
+
+    private lazy var mockTimers: [TimerInfo] = {
+        let calendar = Calendar.current
+        let now = Date()
+        func at(days: Int, hour: Int, minute: Int = 0) -> Date {
+            let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now))!
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+        }
+        let tomorrowNine = at(days: 1, hour: 9)
+        return [
+            TimerInfo(id: 1, conversationId: 7, title: "Morning brief", schedule: "Weekdays at 09:00", state: .active, nextAt: tomorrowNine, fires: 12, createdAt: now.addingTimeInterval(-86_400 * 16), lastAt: at(days: 0, hour: 9)),
+            TimerInfo(id: 2, conversationId: 2, title: "Fare to Chengdu under ¥800", schedule: "Every 6h", state: .active, nextAt: now.addingTimeInterval(3_600 * 2 + 600), fires: 31, createdAt: now.addingTimeInterval(-86_400 * 8), lastAt: now.addingTimeInterval(-3_600 * 4 + 600), skipped: 2),
+            TimerInfo(id: 3, conversationId: 3, title: "See a doctor about the cough", schedule: "Every 3d", state: .active, nextAt: at(days: 2, hour: 19, minute: 30), fires: 4, createdAt: now.addingTimeInterval(-86_400 * 12), lastAt: at(days: -1, hour: 19, minute: 30)),
+            TimerInfo(id: 4, conversationId: 7, title: "Weekly review", schedule: "Every Sun at 20:00", state: .paused, nextAt: nil, fires: 3, createdAt: now.addingTimeInterval(-86_400 * 30), lastAt: at(days: -8, hour: 20)),
+            TimerInfo(id: 5, conversationId: 2, title: "Check the deploy's error rate", schedule: "Every 2h", state: .ended, nextAt: nil, fires: 12, createdAt: now.addingTimeInterval(-86_400 * 3), lastAt: at(days: -2, hour: 14), times: 12, endedAt: at(days: -2, hour: 14)),
+        ]
+    }()
+
+    private let mockPrompts: [Int: String] = [
+        1: "Brief me on the day: the weather in Shanghai, my calendar, and anything new in the chats I left working. Three short paragraphs at most. If there is nothing worth saying, go quiet.",
+        2: "Check the fares from Shanghai to Chengdu for Jan 18–20 (flights-cn). Tell me only when one is under ¥800, with the flight and how to book it. Otherwise go quiet.",
+        3: "They have coughed for three weeks and keep putting off a doctor. Check in: ask how the cough is, and bring one new thing each time (a clinic with a Saturday slot, a reason to go). Stop once they have been.",
+        4: "Go through the week's chats and commits and write a short review: what got done, what is stuck, what to do next week.",
+        5: "Look at the deploy's error rate over the last two hours. Say something only if it is above 0.5%.",
+    ]
+
+    func timers(conversationId: Int?) -> Signal<[TimerInfo], RequestError> {
+        return .single(self.mockTimers.filter { conversationId == nil || $0.conversationId == conversationId })
+    }
+
+    func timer(_ id: Int) -> Signal<TimerDetail, RequestError> {
+        guard let timer = self.mockTimers.first(where: { $0.id == id }) else {
+            return .fail(RequestError(code: "not_found", message: "No timer \(id)"))
+        }
+        let last = timer.lastAt ?? Date()
+        let step: TimeInterval = timer.id == 2 ? 6 * 3_600 : timer.id == 3 ? 3 * 86_400 : 86_400
+        var recent: [TimerFire] = []
+        for index in 0 ..< min(timer.fires, 6) {
+            let n = timer.fires - index
+            recent.append(TimerFire(n: n, at: last.addingTimeInterval(-step * Double(index)), quiet: timer.id == 2 && index != 3, status: .answered, entryId: nil))
+        }
+        if timer.id == 2 {
+            recent.insert(TimerFire(n: nil, at: last.addingTimeInterval(-step * 2.0 + 60), dropped: true, status: nil), at: 2)
+        }
+        return .single(TimerDetail(timer: timer, prompt: self.mockPrompts[id] ?? "", recent: recent))
+    }
+
+    func timerAction(_ id: Int, _ action: TimerAction) -> Signal<TimerInfo, RequestError> {
+        guard let index = self.mockTimers.firstIndex(where: { $0.id == id }) else {
+            return .fail(RequestError(code: "not_found", message: "No timer \(id)"))
+        }
+        var timer = self.mockTimers[index]
+        switch action {
+        case .run:
+            timer.fires += 1
+            timer.lastAt = Date()
+        case .pause:
+            timer.state = .paused
+            timer.nextAt = nil
+        case .resume:
+            timer.state = .active
+            timer.nextAt = Date().addingTimeInterval(3_600 * 14)
+        case .cancel:
+            timer.state = .cancelled
+            timer.nextAt = nil
+            timer.endedAt = Date()
+        }
+        self.mockTimers[index] = timer
+        return .single(timer)
     }
 
     // MARK: - Memory (docs/memory.md): a few canned files, changed in place.

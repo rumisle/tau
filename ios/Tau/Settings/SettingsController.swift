@@ -217,6 +217,12 @@ final class SettingsController: SettingsListController {
                 }
                 openMemory(from: self, context: self.context)
             }),
+            SettingsRowItem(theme: theme, icon: SettingsIcon.timers, title: "Timers", accessory: .disclosure(label: ""), position: middle, action: { [weak self] in
+                guard let self else {
+                    return
+                }
+                openTimers(from: self, context: self.context)
+            }),
             SettingsRowItem(theme: theme, icon: SettingsIcon.usage, title: "Usage", accessory: .disclosure(label: ""), position: middle, action: { [weak self] in
                 guard let self else {
                     return

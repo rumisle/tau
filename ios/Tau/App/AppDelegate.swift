@@ -333,6 +333,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 }
             }
         }
+        // -timers YES: Settings > Timers of the first server; -timer N: and that timer's page (docs/timers.md).
+        if defaults.bool(forKey: "timers") || defaults.object(forKey: "timer") != nil {
+            Queue.mainQueue().after(0.8) {
+                let slot = context.store.servers.first?.slot ?? 0
+                navigationController.pushViewController(TimersController(context: context, slot: slot), animated: false)
+                if defaults.object(forKey: "timer") != nil {
+                    let pending = TimerInfo(id: defaults.integer(forKey: "timer"), conversationId: 0, title: "Timer", schedule: "", state: .active, nextAt: nil, fires: 0, createdAt: Date())
+                    navigationController.pushViewController(TimerController(context: context, slot: slot, timer: pending, known: false), animated: false)
+                }
+            }
+        }
         // -pushChat N: open a chat from the list with the push animation, as a tap does.
         if defaults.object(forKey: "pushChat") != nil {
             let id = defaults.integer(forKey: "pushChat")

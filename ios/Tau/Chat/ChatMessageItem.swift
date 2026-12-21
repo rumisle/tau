@@ -2287,7 +2287,13 @@ final class ChatMessageItemNode: ListViewItemNode {
                     let stateWidth = stateText == nil ? 0.0 : stateLayout.size.width + 8.0
 
                     let header = NSMutableAttributedString()
-                    if isQuoted {
+                    if card.isTimer {
+                        // A timer's fire (docs/timers.md): the timer, then its schedule.
+                        header.append(NSAttributedString(string: card.sender ?? "", font: Font.semibold(14.0), textColor: accent))
+                        if !card.channel.isEmpty {
+                            header.append(NSAttributedString(string: "  " + card.channel, font: Font.regular(14.0), textColor: theme.toolCardTextColor))
+                        }
+                    } else if isQuoted {
                         header.append(NSAttributedString(string: card.sender ?? "", font: Font.semibold(14.0), textColor: accent))
                         header.append(NSAttributedString(string: "  in ", font: Font.regular(14.0), textColor: theme.toolCardTextColor))
                         header.append(NSAttributedString(string: "#" + card.channel, font: Font.regular(14.0), textColor: accent))
@@ -2313,7 +2319,8 @@ final class ChatMessageItemNode: ListViewItemNode {
                     if !card.text.isEmpty {
                         var style = MarkdownStyle(fontSize: 15.0, textColor: theme.toolCardTitleColor, linkColor: theme.linkTextColor, accentColor: accent)
                         style.maxWidth = bodyWidth
-                        let (layout, apply) = makeSubagentAnswerLayout(InteractiveTextNodeLayoutArguments(attributedString: MarkdownText.render(card.text, style: style), maximumNumberOfLines: item.isExpanded ? 0 : 12, truncationType: .end, constrainedSize: CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)))
+                        // A timer's prompt comes with every fire: three lines of it, the rest on a tap.
+                        let (layout, apply) = makeSubagentAnswerLayout(InteractiveTextNodeLayoutArguments(attributedString: MarkdownText.render(card.text, style: style), maximumNumberOfLines: item.isExpanded ? 0 : (card.isTimer ? 3 : 12), truncationType: .end, constrainedSize: CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)))
                         bodyLayout = layout
                         bodyApply = apply
                     }
@@ -2351,7 +2358,7 @@ final class ChatMessageItemNode: ListViewItemNode {
                         self.setTimerTick(nil)
                         self.showTimer(nil, color: accent, maxX: 0.0, midY: 0.0)
                         self.isAccessibilityElement = true
-                        self.accessibilityIdentifier = isQuoted ? "channelMessage" : "channelCall"
+                        self.accessibilityIdentifier = card.isTimer ? "timerFire" : isQuoted ? "channelMessage" : "channelCall"
                         self.accessibilityLabel = [header.string, stateText ?? "", card.text].filter { !$0.isEmpty }.joined(separator: "\n")
 
                         self.toolBackgroundNode.backgroundColor = theme.toolCardBackgroundColor
@@ -3783,7 +3790,7 @@ func toolCardContent(name: String, tool: ToolCallInfo?, fallbackText: String, is
             let fromStart = name == "subagent"
             body.append(NSAttributedString(string: clippedLines(output, count: isExpanded ? limit : (isActive ? 4 : 6), fromStart: fromStart, cuts: isExpanded ? cuts : nil), font: toolFont, textColor: textColor))
         }
-        return (name == "subagent" ? "Subagent" : name, tool?.summary ?? "", body)
+        return (toolCardTitle(name), tool?.summary ?? "", body)
     }
 }
 

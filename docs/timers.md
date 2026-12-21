@@ -1,6 +1,8 @@
 # Timers
 
-Status: design, not built.
+Status: built: the server (`server/src/timers.ts`, `schedule.ts`, `timers-protocol.ts`) and the iOS app
+(`ios/Tau/Settings/TimersController.swift`, the fire's card, the chat's menu). The web app draws a fire's card and the
+tool's; Settings > Timers is the iOS app's.
 
 A conversation can set a timer: once, or on a schedule. When it fires, a message goes into that conversation and
 starts a run. Repetition is the main case: a morning brief, a daily watch, a weekly review, a check every two hours.
@@ -36,15 +38,16 @@ when the baseline moves, such as a fourth child born. After that, the watch look
 | `after: "20m"` | Once, this long from now; stored as the instant it comes to |
 | `every: "2h"` | On a grid from when it was set: 10:00, 12:00, 14:00, not from when the last run ended |
 | `daily: "09:00"`, `days?: ["mon", …]` | Every day, or the days listed, at this wall-clock time |
-| `monthly: 15`, `at: "09:00"` | That day of each month; `-1` is the last day; a month without the day is skipped |
+| `monthly: 15`, `time: "09:00"` | That day of each month; `-1` is the last day; a month without the day is skipped |
 | `until`, `times` | Optional end: a time, or a number of fires |
 
 There are no cron expressions. They can't say "every 90 minutes" or "every other week", models get the field order
-wrong, and a rule like these reads in the app as "每个工作日 09:00". The shortest interval is 5 minutes.
+wrong, and a rule like these reads in words: "Weekdays at 09:00" (`describeRule`). The shortest interval is 5 minutes.
+`at` also takes "09:00" for the next time the clock shows it; `until` takes a date for the end of that day.
 
-The result echoes what the server understood:
-`{ id: 3, schedule: "每个工作日 09:00 (Asia/Shanghai)", next: "Tue 2026-12-22 09:00, in 14h" }`. A model that got the
-date or the zone wrong sees it at once.
+The result echoes what the server understood, as a line:
+`Set. Timer 3 "Morning brief": Weekdays at 09:00, next Tue 2026-12-22 09:00 GMT+8 (in 14h 0m).` A model that got the
+date or the zone wrong sees it at once. A schedule that would never fire before its end is refused.
 
 ### Time zone
 
@@ -83,9 +86,10 @@ fire. It costs a few hundred tokens a fire.
 
 ## What the user sees
 
-- **In the chat**: a card for each fire, drawn like a report: `⏰ 早报 · 第 12 次`, with the prompt folded under it.
-  The answer follows as any answer does.
-- **The chat list's preview**: `⏰ 早报` until the answer comes.
+- **In the chat**: a card for each fire, drawn as a channel message the chat got (a quote): the timer's title in the
+  accent, its schedule after it, `fire 12` on the right (`fire 12, late` when it was), and three lines of the prompt
+  (all of it on a tap). A tap opens the timer's page. The answer follows as any answer does.
+- **The chat list's preview**: `Timer: 早报` until the answer comes.
 - **Push**: the fire itself doesn't notify. The answer does, as any top-level run's end does (docs/notifications.md),
   unless it is silent (below).
 - **Settings > Timers** and the chat's menu (below).
@@ -98,11 +102,9 @@ IDs are server-wide numbers (`12`), so `cancel 12` means the same thing from eve
 
 ### For the model
 
-- **`list`**: this chat's timers. With `all: true`, every chat's, each with its chat (link and title). A timer is
-  listed as:
-  `{ id, title, chat, schedule: "每个工作日 09:00", next: "Tue 09:00, in 14h", state: "active" | "paused" | "ended", fires, skipped, last?: <the last fire's entry link>, prompt }`,
-  with the prompt cut to a line. `list` with an `id` gives one timer with its whole prompt and its last 10 fires
-  (time, entry link, quiet or not).
+- **`list`**: this chat's timers that can still fire. With `all: true`, every chat's, each with its chat (link and
+  title). A line each, as the set's result, with its prompt cut to a line. `list` with an `id` gives one timer with
+  its whole prompt and its last 10 fires (when, its number, quiet or dropped).
 - **It knows without asking**: the chat's system prompt has a short section naming its active timers (id, title,
   schedule), which durable updates with a delta when they change, as skills' section is (docs/skills.md). That keeps
   the model from setting the same one twice, and from forgetting it has one. A fire's run already knows its timer
@@ -116,28 +118,26 @@ IDs are server-wide numbers (`12`), so `cancel 12` means the same thing from eve
 As Settings > Memory is the place for what the agent remembers, Settings > Timers is the place for what it will do
 on its own.
 
-- **The list**: Active, then Paused, then Ended (the last 30 days). A row is the title, the schedule and next fire
-  (`每个工作日 09:00 · 明天 09:00`), and the chat's title under it. A timer whose last fire went unanswered or failed
-  says so in the destructive color.
-- **A timer's page**:
-  - its title and prompt, both editable, so the user can correct the baseline or the tone without asking the agent;
-  - its schedule, in words;
-  - its next fire, with the fires so far (each opening the chat at that fire; quiet ones dimmed, skipped ones counted);
-  - Open Chat, Run Now, Pause or Resume, and Cancel (destructive, confirmed).
-- **Editing the schedule** is the agent's in v1 ("改成每周一"). A form for rules can come later, once it is clear
-  which rules people use.
-- **Changes the user makes** reach the timer as the tool's do (the same signal), and the fire's tag carries the new
-  prompt. The model isn't told separately: the next fire reads what is now there.
-- **The chat's ⋯ menu**: Timers (N) when it has any, the same list for this chat. A fire's card opens its timer's
-  page. The chat list marks a chat with an active timer by a small clock beside its time.
+- **The list**: Active (by next fire), then Paused, then Ended (ended or cancelled, for 30 days). A row is the
+  title, `Weekdays at 09:00, next tomorrow at 9:00`, and the chat's title under it. With several servers, a page
+  each, as Settings > Memory has. Read again every 30 seconds while open, as fires move the next one on.
+- **A timer's page**: Schedule, Next (or Paused, Ended), Ends (after so many fires, or a time), Fired (and how many
+  skipped), and its Chat, which opens it; the prompt, read-only (to change it, the user asks the chat); Run Now and
+  Pause or Resume; Cancel Timer, confirmed in Telegram's action sheet; and the recent fires, newest first, each opening
+  the chat at it: `Fire 12`, `Fire 12, nothing to tell` (quiet, dimmed), `Skipped: the last fire was still running`,
+  `not answered` in red.
+- **Nothing is edited in the app**: the title, the prompt and the schedule are the chat's to change ("改成每周一").
+- **The chat's ⋯ menu**: Timers, `2 timers`, when it has any that can fire (the Dialog's `timers`): that list for this
+  chat.
 
 ### Protocol
 
-- `timers.list { conversationId? }` → `{ timers: Timer[] }`
-- `timer.get { id }` → `Timer & { prompt, fires: Fire[] }`
-- `timer.update { id, title?, prompt?, paused? }`, `timer.run { id }`, `timer.cancel { id }`: as the user.
-- A push when any timer changes (`timers` with its version), so Settings and the menu stay live as the chat list does.
-- A Dialog: `timers?: number`, its active timers, for the menu and the clock mark.
+- `timers.list { conversationId? }` → `{ timers: TimerOut[] }`: `{ id, conversationId, title, schedule, rule, state, nextAt?, until?, times?, fires, skipped, createdAt, lastAt?, endedAt? }`
+- `timer.get { id }` → `{ timer: TimerOut & { prompt, recent: { n?, at, due, dropped?, missed?, quiet?, status?, entryId? }[] } }`,
+  `recent` newest first, `status` the fire's submission's (`waiting`, `running`, `answered`, `unanswered`)
+- `timer.run`, `timer.pause`, `timer.resume`, `timer.cancel { id }` → `{ timer: TimerOut }`: as the user; `busy` for a
+  Run Now while the last fire waits, a pause of a paused timer, any change to an ended one; `not_found`.
+- A Dialog: `timers?: number`, its timers that can still fire.
 
 ## Silence
 
@@ -149,9 +149,9 @@ structured, in the transcript, and can't be misspelled.
   round, a model that forgot to say "notify" would hide the one fire that mattered.
 - **Only in a fire's run**, and only when every input of the run is a fire: when the user's message joined the run
   (a steer, a follow-up placed with it), the answer is theirs too and notifies. Elsewhere the call fails and says so.
-- A quiet run doesn't push and doesn't count as unread. The app folds it into the fire's card
-  (`⏰ 早报 · 没有新消息`).
-- The fire's text says how: `Nothing worth telling the user: call timer({ action: "quiet" }) and answer briefly.`
+- A quiet run doesn't push and doesn't count as unread. Its call's card says `Timer  Nothing to tell: no
+  notification`, and the timer's page marks the fire.
+- The tool's description says when to call it: "when there is nothing worth telling them, then answer briefly".
 
 OpenClaw's heartbeat does it in the text: an answer of `HEARTBEAT_OK` is dropped, which needs the token stripped at
 either end of a reply. tau takes the call instead.
@@ -181,81 +181,86 @@ and sleeps again.
 
 **The document.** `tau.timers`, session-scoped, as the channels' index is (`src/channels.ts`), since IDs are
 server-wide and Settings lists every chat's:
-`{ nextId, timers: { [id]: { conversationId, title, prompt, rule, createdAt, by, taskId, rev, state, nextAt, fires, skipped, recent: Fire[] } } }`,
-with `by` the chat and tool call that set it, or the user, and `recent` the last 10 fires (time, submission, quiet).
-It is the source of truth for the rule and the prompt, and what `list`, the Dialog, the system prompt section and the
-apps read. A fork has no timers: they name their conversation, and the fork is another.
+`{ nextId, timers: { [id]: { conversationId, title, prompt, rule, until?, times?, createdAt, by, taskId, rev, sleep, state, runNow?, nextAt?, fires, skipped, recent: Fire[], endedAt? } } }`,
+with `by` the chat and tool call that set it, and `recent` the last 10 fires (when, due, submission, dropped, missed,
+quiet). It is the source of truth for the rule and the prompt, and what `list`, the system prompt section and the
+apps read. Each commit that changes a chat's timers also writes how many can still fire into its meta
+(`MetaState.timers`), which its Dialog carries; ended ones go after 30 days, at the next write. A fork has no
+timers: they name their conversation, and the fork is another (its meta is `fork: "initial"`).
 
 **The task.** `tau.timer`, one per timer, created by the tool in its commit:
 `tx.createTask(Timer, { id }, { ownership: { kind: "conversation" }, background: true })`. Because it is background,
-the conversation's Stop and idle waits leave it alone (spec.md §5.4), as they leave the watcher and subagents.
+the conversation's Stop and idle waits leave it alone (spec.md §5.4), as they leave the watcher and subagents. Being
+the chat's, its `runtime.conversationId` is where the fire goes.
 
-- **arm**: read the document, work out `nextAt` (the rule's next instant after `runtime.now()`, in the zone now), write
-  it into the document, and in the same commit sleep:
-  `{ status: "sleeping", until: nextAt, signals: [Changed.key(String(rev))], checkpoint: { phase: "fire", due: nextAt } }`.
+- **arm**: work out the next fire (`nextWithin`: the rule's next instant after `runtime.now()`, in the zone now, within
+  `until` and `times`), write it into the document, and in the same commit sleep:
+  `{ status: "sleeping", until: nextAt, signals: [Changed.key("s<sleep>")], checkpoint: { phase: "fire", due: nextAt } }`.
+  A paused timer sleeps on the signal alone. No next fire: the timer ends.
 - **fire**, woken with `wake.reason`:
-  - `signal`: the timer was changed (update, run now, a new time zone). Go back to arm, or fire at once for run now.
-  - `time` / `expired`: read the previous fire's submission (`tx.submission(last)`). If it is still queued or placed,
-    count a skip. Otherwise admit the input
-    (`{ type: "input", content, whenBusy: "followUp", onAbort: "keep", entry: { kind: "tau.timer", data }, requestId: "timer:<task>:<fire>" }`).
-    Then, in the same commit, update the document and sleep until the next fire, or end the task when there is none.
-    The admission comes first in the commit, since durable requires it before any table write (spec.md §6). The request
-    ID makes a phase rerun after a crash admit once.
-- **abort** (cancel, or the conversation gone): mark the timer cancelled in the document and end.
+  - `signal` without `runNow`: the timer was changed (update, pause, resume, cancel, a new time zone): arm again.
+  - `time` / `expired`, or `runNow`: read the last fire's submission (`tx.submission`). If it is still queued or placed,
+    the fire is dropped and counted. Otherwise admit the input
+    (`{ type: "input", content, whenBusy: "followUp", onAbort: "keep", entry: { kind: "tau.timer", data }, requestId: "timer:<id>:<fire>" }`).
+    The fires missed between `due` and now (`firesBetween`) are counted. Then, in the same commit, update the
+    document and arm. The admission comes first in the commit, since durable requires it before any table write
+    (spec.md §6). The request ID makes a phase rerun after a crash admit once.
+- **abort** (the conversation's work aborted with its background): the timer is cancelled.
 
 **Changing a timer without aborting it.** Before its `until`, a sleep is woken by a value under one of its signals
-(spec.md §5.6). So update and run now don't abort the task and start a new one. The tool, in one commit, signals the
-key the task sleeps on (`Changed.key(String(rev))`, before any write, as `tx.signal` requires), then bumps `rev` and
-writes the change. Either order of the two commits works:
+(spec.md §5.6). So no change aborts the task and starts a new one, cancel included: the tool or the protocol, in one
+commit, signals the key the task sleeps on (before any table write, as `tx.signal` requires), then writes the change
+and bumps `rev`; the task reads the document when it wakes and does what it says. Either order of the two commits
+works:
 
-- the task already sleeps on `rev`: the signal wakes it;
-- the task is firing at that moment: it reads the new `rev` and sleeps on that, and the old key's value is never used.
+- the task already sleeps on that key: the signal wakes it;
+- the task is firing at that moment: its commit reads the change, and the key, past its deadline, is closed.
 
-Each key is used for one wait, as §5.7 requires. Cancel is `abortTask`. A change of time zone in Settings signals
-every timer (`scanTasks({ kind: "tau.timer" })`, as bash scans its watchers).
+**A key per sleep.** A sleep whose `until` comes first marks its listed keys expired for good (§5.6), so the next
+sleep can't use the same key: the task counts its sleeps (`sleep`) and sleeps on `s<sleep>`, which the document
+names for whoever signals it. A change of time zone in Settings signals every active timer (`Timers.zoneChanged`).
 
 **Restarts and downtime.** Sleeps survive any number of reopens. A server down across fires wakes once when it
 starts. The next fire is worked out as after now, so the ones missed are counted in `skipped` and never fire. The one
 that does fire says how `late` it is.
 
 **The clock.** Every time comes from `runtime.now()`, the Harness clock, never `Date.now()` (bash's watcher uses
-`Date.now()`; timers mustn't). `openHost` gains `now` and `setTimer` options and passes them to `Harness.open`
-(`HarnessOptions.now`, `setTimer`), so tests run on a fake clock.
+`Date.now()`; timers mustn't). `openHost({ now })` passes it to `Harness.open`, so tests move a clock instead of
+waiting; after moving it, `harness.resume()` makes what is due runnable, as a host's alarm would.
 
-**Wall-clock arithmetic** is already written once: dreaming's 5:12 (`src/memory/dream.ts`, `instant()` and
-`parts()`) turns a wall-clock time in a zone into an instant, DST included. Those functions move to `src/time.ts`
-and `nextFire()` builds on them. Dreaming could become a timer of the server's later. It runs on an in-memory
-`setTimeout` today and catches up at start.
+**Wall-clock arithmetic** is `src/schedule.ts`'s own (`wallAt`, `instantOf`): dreaming's `instant()`
+(`src/memory/dream.ts`) takes the later of a repeated hour, and a timer fires at the first, so it was not reused.
 
 **Elsewhere in the server.**
 
 - `src/time.ts`: `<tau:timer ` counts as a report, not the user, for the gap.
-- `src/reports.ts`: the preview `⏰ <title>`.
-- **Quiet**: the tool reads the run's inputs (`LiveDoc.run.inputs`) and their submissions; when each is a fire (request
-  ID `timer:…`), it marks the run quiet in the document (`quiet: { [run task ID]: timer ID }`). `src/notifier.ts`
-  doesn't push a quiet run's end, and `dialogs.ts` doesn't count it unread.
+- `src/reports.ts`: the preview `Timer: <title>`.
+- `src/subagent.ts`: subagents' agents remove the timers extension (`TimersSelection`).
+- `src/dev-model.ts`: a fire is answered as its prompt, so a test's prompt can be a command (`!tool timer …`).
+- **Quiet**: the tool reads the run's inputs (`LiveDoc.run.inputs`); when each is a fire of some timer, it marks the
+  fires quiet and puts their submissions in the chat's `MetaState.quietInputs` (the last 20). A run's model calls are
+  tasks of their own, so a mark by task would miss the answer; the inputs are what the answer settles. The notifier
+  doesn't push an answer that a quiet input settled with (`answersQuietly`), and the Dialogs don't count it unread:
+  a quiet input settling makes the chat be read again.
 
 ## Tests
 
-1. **`nextFire(rule, after, zone)`**, a pure function, table-tested: every grid that skips missed fires; `daily` with
-   and without days; `monthly` on the 31st across February, and `-1`; `at` with and without an offset; DST gap and
-   overlap in America/New_York; a change of zone; `until` and `times`.
-2. **The task, on a fake clock** (`server/test/timers.test.ts`, the dev model, `openHost({ now, setTimer })`), moving
-   the clock instead of waiting, so the file runs in a second or two:
-   - one-shot fires once and ends;
-   - daily fires each day, with `fire` counting;
-   - a fire while the conversation works waits for its answer;
-   - a fire due while the previous is queued is skipped and counted;
-   - a server closed across three fires and reopened on the same storage fires once, `late`, `skipped="2"`;
-   - a phase rerun after a crash admits once (the request ID);
-   - update moves the next fire without a new task; run now fires and keeps the schedule;
-   - cancel while sleeping;
-   - Stop keeps a queued fire;
-   - `quiet` in a fire's run doesn't push or count unread; in a run the user's message joined, or outside a fire,
-     it fails and the answer notifies;
-   - a change of zone moves `daily` and not `every`.
-3. **One real-clock test**: `after: "2s"` on the real clock, so the fake clock and the real one can't drift apart.
-4. **The apps**: the dev model's `!tool timer action=set …` drives the cards, Settings > Timers and the chat menu in UI tests.
+1. **`server/test/schedule.test.ts`**: wall clock to instant across a DST gap and a repeated hour; `daily` with and
+   without days and across DST; `every`'s grid and `firesBetween`; `monthly` on the 31st and `-1`; `until` and
+   `times`; what the model writes (durations, moments, days, rules) and what is refused.
+2. **`server/test/timers.test.ts`**, the dev model on a clock the test moves (6 s for the file):
+   - a fire's text and its escaping;
+   - once: not before its time, then into its chat, answered, ended, and the Dialog's count gone;
+   - daily: three days, three fires, numbered, each with its next;
+   - a fire waits for the answer going on, and one due while it waits is dropped, and the next says `skipped="1"`;
+   - a server closed across fires, reopened on its database: one fire, `late="25m" skipped="2"`;
+   - update, run now (the schedule stays), pause (no fires), resume, list, cancel; the model's and the user's;
+   - any chat lists and manages another's timer;
+   - quiet: refused outside a fire; in one, its answer is the quiet one and not unread;
+   - a subagent has no timer tool;
+   - a change of time zone moves a daily timer to 09:00 by the new zone's clock;
+   - on the real clock, `after: "2s"` fires about two seconds later.
+3. **`server/test/push.test.ts`**: a quiet fire's answer isn't pushed; the next timer's is.
 
 ## Not in v1
 

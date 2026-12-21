@@ -39,6 +39,8 @@ struct DialogModel: Equatable {
     var channel: String?
     /// Memory is on in it (docs/memory.md), fixed when it was created.
     var memory: Bool = false
+    /// Its timers that can still fire (docs/timers.md): its menu offers them.
+    var timers: Int = 0
     /// A channel's members, by conversation, in the order they joined.
     var members: [Int] = []
 
@@ -196,6 +198,8 @@ struct ToolCallInfo: Equatable {
     var nested: [NestedToolCall] = []
     /// A channel's message (docs/channels.md): a call of the channel tool, or one this chat got.
     var channel: ChannelCard?
+    /// A timer's fire (docs/timers.md), drawn as a channel message it got is: the card opens the timer.
+    var timerId: Int?
     /// A command its call left running (server/src/bash.ts): its state entries say how it goes, not the call's live
     /// slot. Not the call's activity any more: no spinner, "background" by its time, and no hold on the waiting τ.
     var leftRunning = false

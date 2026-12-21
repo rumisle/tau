@@ -2,7 +2,7 @@ import UIKit
 import SwiftSignalKit
 
 /// One tau server: its connection, and what it keeps for all its clients.
-protocol TauServer: MemoryService {
+protocol TauServer: MemoryService, TimerService {
     /// Stable among the configured servers; part of every conversation ID from it (MultiStore).
     var slot: Int { get }
     /// What the app calls it: the name given, else the computer's name.

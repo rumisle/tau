@@ -621,6 +621,36 @@ final class ServerStore: ConversationStore, TauServer {
         }
     }
 
+    // MARK: - Timers (docs/timers.md)
+
+    func timers(conversationId: Int?) -> Signal<[TimerInfo], RequestError> {
+        let slot = self.slot
+        var params: JSONObject = [:]
+        if let conversationId {
+            params["conversationId"] = MultiStore.split(conversationId).local
+        }
+        return self.memoryRequest("timers.list", params) { value in
+            return value.objects("timers").compactMap { TimerInfo(json: $0, globalId: { MultiStore.global(slot, $0) }) }
+        }
+    }
+
+    func timer(_ id: Int) -> Signal<TimerDetail, RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("timer.get", ["id": id]) { value in
+            guard let json = value.object("timer"), let timer = TimerInfo(json: json, globalId: { MultiStore.global(slot, $0) }) else {
+                return nil
+            }
+            return TimerDetail(timer: timer, prompt: json.string("prompt") ?? "", recent: json.objects("recent").compactMap(TimerFire.init(json:)))
+        }
+    }
+
+    func timerAction(_ id: Int, _ action: TimerAction) -> Signal<TimerInfo, RequestError> {
+        let slot = self.slot
+        return self.memoryRequest("timer.\(action.rawValue)", ["id": id]) { value in
+            return value.object("timer").flatMap { TimerInfo(json: $0, globalId: { MultiStore.global(slot, $0) }) }
+        }
+    }
+
     // MARK: - Accounts (docs/accounts.md)
 
     private let accountsPromise = ValuePromise<AccountsState?>(nil, ignoreRepeated: true)
@@ -983,6 +1013,7 @@ final class ServerStore: ConversationStore, TauServer {
             archived: raw.bool("archived") ?? false
         )
         dialog.memory = raw.bool("memory") ?? false
+        dialog.timers = raw.int("timers") ?? 0
         dialog.hidden = self.pendingHides[id] ?? raw.bool("hidden") ?? false
         dialog.pinned = raw.double("pinned")
         dialog.spentBefore = raw.double("spentBefore")

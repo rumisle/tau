@@ -37,7 +37,7 @@ export function reportPreview(entry: EntryRecord): string | undefined {
 	}
 	if (entry.kind === TIMER_FIRE_KIND) {
 		const data = entry.data as { title?: string } | undefined;
-		return `⏰ ${data?.title ?? "Timer"}`;
+		return `Timer: ${data?.title ?? ""}`;
 	}
 	if (entry.kind === COMMAND_REPORT_KIND) {
 		const data = entry.data as { command?: string; state?: string; code?: number; signal?: string } | undefined;
