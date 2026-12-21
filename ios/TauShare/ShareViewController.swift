@@ -264,19 +264,43 @@ final class ShareViewController: UIViewController, UICollectionViewDataSource, U
             let isFile = provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
             if isFile || (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)) {
                 group.enter()
-                let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .data) == true } ?? UTType.data.identifier
-                provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
-                    if let url {
-                        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                        let copy = directory.appendingPathComponent(provider.suggestedName.map { name in (url.pathExtension.isEmpty || name.hasSuffix(".\(url.pathExtension)")) ? name : "\(name).\(url.pathExtension)" } ?? url.lastPathComponent)
-                        if (try? FileManager.default.copyItem(at: url, to: copy)) != nil {
-                            lock.lock()
-                            files.append(copy)
-                            lock.unlock()
-                        }
+                let keep: (URL, String?) -> Void = { url, name in
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let copy = directory.appendingPathComponent(name.map { name in (url.pathExtension.isEmpty || name.hasSuffix(".\(url.pathExtension)")) ? name : "\(name).\(url.pathExtension)" } ?? url.lastPathComponent)
+                    if (try? FileManager.default.copyItem(at: url, to: copy)) != nil {
+                        lock.lock()
+                        files.append(copy)
+                        lock.unlock()
                     }
-                    group.leave()
+                }
+                // The file's own data, by a type that is not a URL: public.url conforms to public.data, and a file
+                // URL's "file representation" is a bookmark of the file, not the file (a .hsaco from iCloud Drive came
+                // as a 300-byte "file URL").
+                if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0).map { $0.conforms(to: .data) && !$0.conforms(to: .url) } ?? false }) {
+                    provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                        if let url {
+                            keep(url, provider.suggestedName)
+                        }
+                        group.leave()
+                    }
+                } else {
+                    // Only a file URL (a type Files knows no data type for): the file it names, read while access lasts,
+                    // through a file coordinator, which has iCloud Drive download it first.
+                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
+                        let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                        if let url, url.isFileURL {
+                            let scoped = url.startAccessingSecurityScopedResource()
+                            var error: NSError?
+                            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) { readable in
+                                keep(readable, url.lastPathComponent)
+                            }
+                            if scoped {
+                                url.stopAccessingSecurityScopedResource()
+                            }
+                        }
+                        group.leave()
+                    }
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 group.enter()
