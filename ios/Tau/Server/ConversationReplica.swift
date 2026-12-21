@@ -1285,10 +1285,10 @@ enum TimerFireText {
                 when = (monthly == -1 ? "monthly, last day" : "monthly on \(monthly)") + (arguments.string("time").map { " \($0)" } ?? "")
             } else if let yearly = arguments.string("yearly") {
                 when = "yearly \(yearly)" + (arguments.string("time").map { " \($0)" } ?? "")
-            } else if let repeat = arguments.string("repeat") {
+            } else if let frequency = arguments.string("repeat") {
                 // Until the result says it in words (the server's schedule), as the call has it.
                 let interval = arguments.int("interval").map { $0 > 1 ? " every \($0)" : "" } ?? ""
-                when = repeat + interval + (arguments.string("time").map { " \($0)" } ?? "")
+                when = frequency + interval + (arguments.string("time").map { " \($0)" } ?? "")
             }
             return line(arguments.string("title") ?? "", when)
         case "update":
