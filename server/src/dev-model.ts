@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import { FOLLOW_UP_OPENING } from "./compaction.ts";
 import { withoutTimes } from "./time.ts";
+import { firePrompt } from "./timers.ts";
 
 export const DEV_MODEL = { provider: "dev", modelId: "echo" } as const;
 /** With `--dev-cache-ttl`, the dev model's twin without a declared cache lifetime. */
@@ -31,7 +32,7 @@ export const DEV_UNCACHED_MODEL_ID = "echo-uncached";
 export const DEV_SECOND_MODEL_ID = "parrot";
 
 /** `!tool`'s arguments that are lists, so one value is a list of one. */
-const LIST_ARGUMENTS = new Set(["kinds", "paths"]);
+const LIST_ARGUMENTS = new Set(["kinds", "paths", "days"]);
 
 /** Errors made so far for each `!overloaded` message. */
 const failures = new Map<string, number>();
@@ -271,9 +272,11 @@ function reply(messages: readonly Message[], who: string) {
 		const output = last.content.map((part) => (part.type === "text" ? part.text : `[${part.type}]`)).join("");
 		return fauxAssistantMessage([fauxText(`Ran it${last.isError ? " (it failed)" : ""}:\n\n\`\`\`\n${output.trimEnd()}\n\`\`\``)]);
 	}
-	const text = last?.role === "user" ? userText(last.content) : "";
+	// A timer's fire (src/timers.ts) is answered as its prompt, as if the user wrote it.
+	const fired = last?.role === "user" ? firePrompt(userText(last.content)) : undefined;
+	const text = fired ?? (last?.role === "user" ? userText(last.content) : "");
 	// Commands are what the user wrote, after any attachments block.
-	const command = last?.role === "user" ? ownText(last.content).trim() : "";
+	const command = fired?.trim() ?? (last?.role === "user" ? ownText(last.content).trim() : "");
 	if (command.startsWith("!send ")) {
 		return fauxAssistantMessage([fauxToolCall("send_file", { paths: command.slice(6).trim().split(/\s+/) })], { stopReason: "toolUse" });
 	}

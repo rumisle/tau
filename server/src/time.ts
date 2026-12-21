@@ -29,6 +29,8 @@ const COMPACTED = "The conversation history before this point was compacted into
 const REPORT = "<subagent ";
 /** A channel's message (src/channels.ts): no more the user's than a report. */
 const CHANNEL = "<tau:channel ";
+/** A timer's fire (src/timers.ts): not the user either. */
+const TIMER = "<tau:timer ";
 const HARNESS_OPEN = "<harness>\n";
 const HARNESS_CLOSE = "\n</harness>";
 const TIME = /^<time>[^<\n]*<\/time>$/;
@@ -104,7 +106,7 @@ export function withTimes(messages: readonly Message[], zone: string): Message[]
 			if (text.startsWith(COMPACTED)) return message;
 			const at = message.timestamp;
 			const gap = previous !== undefined && at - previous >= GAP_MS ? `, ${formatDuration(at - previous)} after the previous message` : "";
-			if (!text.startsWith(REPORT) && !text.startsWith(CHANNEL)) previous = at;
+			if (!text.startsWith(REPORT) && !text.startsWith(CHANNEL) && !text.startsWith(TIMER)) previous = at;
 			const time: TextContent = { type: "text", text: `<time>${formatTime(at, zone)}${gap}</time>` };
 			const content = typeof message.content === "string" ? [{ type: "text", text: message.content } as const] : message.content;
 			return { ...message, content: [time, ...content] };

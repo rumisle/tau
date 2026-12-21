@@ -50,6 +50,7 @@ import { isNested, modelCallId, SubagentEntry } from "./shown.ts";
 import { formatDuration } from "./time.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
 import { MemorySelection, selectsMemory } from "./memory/extension.ts";
+import { TimersSelection } from "./timers.ts";
 
 function taskTitle(task: string): string {
 	const line = task.replace(/\s+/g, " ").trim();
@@ -180,7 +181,8 @@ async function subagentAgent(tx: Tx, name: string, leader: ConversationId, depth
 	const instructions = forked
 		? `You are the subagent "${name}", forked from ${chat}: the messages before the task are that chat's, up to where it started you. At the end of each run, your last message goes back to it as your report.`
 		: `You are the subagent "${name}" of ${chat}, which started you with the message below. At the end of each run, your last message goes back to that chat as your report.`;
-	return { extensions: depth < limit ? { add: [Subagent, ...memory] } : { add: memory, remove: [Subagent] }, instructions };
+	// No timers: a subagent's would fire into a chat the user does not see (docs/timers.md); it asks its leader for one.
+	return { extensions: depth < limit ? { add: [Subagent, ...memory], remove: [TimersSelection] } : { add: memory, remove: [Subagent, TimersSelection] }, instructions };
 }
 
 /** The conversation's subagents by name, and the `Reporter` of each message sent before run-end reports. */

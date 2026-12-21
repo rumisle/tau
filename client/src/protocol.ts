@@ -48,6 +48,8 @@ export type Dialog = {
 	pinned?: number;
 	/** Memory is on in this chat (docs/memory.md), fixed when it was created. */
 	memory?: true;
+	/** Timers of this chat that can still fire (docs/timers.md): its menu offers them. */
+	timers?: number;
 	cache?: JsonObject;
 };
 

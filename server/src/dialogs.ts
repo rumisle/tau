@@ -25,6 +25,7 @@ import { onCommit } from "./commits.ts";
 import { hiddenIn, VersionsDoc } from "./versions.ts";
 import { COMMAND_STATE_KIND, reportPreview } from "./reports.ts";
 import { selectsMemory } from "./memory/extension.ts";
+import { quietAnswers } from "./timers.ts";
 
 const PREVIEW_CHARS = 200;
 /** Unread counts stop here; a badge shows 99 at most. */
@@ -102,6 +103,10 @@ export class Dialogs {
 				else if (change.type === "conversation") this.#change(change.value.id).reread = true;
 				else if (change.type === "submission") {
 					for (const listener of this.#submissionListeners) listener(change.value);
+					// A quiet fire answered (docs/timers.md): its answer is not unread, which a reading of the chat says.
+					const record = change.value;
+					const quiet = this.#kept.get(record.conversationId)?.state.meta?.quietInputs;
+					if (record.status === "done" && quiet?.includes(Number(record.id)) === true) this.#change(record.conversationId).reread = true;
 				} else if (change.type === "document" && change.conversationId !== undefined) {
 					const kind = change.record.kind;
 					// tau.versions: an edit or a switch hides entries the last message may be among.
@@ -273,6 +278,9 @@ export class Dialogs {
 		// Entries of versions not shown (src/versions.ts) are neither the last message nor unread.
 		const hidden = (await harness.snapshot(VersionsDoc, conversation.id, context))?.hidden ?? [];
 		const counts = (entry: EntryRecord) => !hiddenIn(hidden, entry.id);
+		// A timer's run that had nothing to say (docs/timers.md) is not unread.
+		const quiet = await quietAnswers(this.#host.storage, meta?.quietInputs, context);
+		const unread = (entry: EntryRecord) => isAnswer(entry) && counts(entry) && !quiet.has(Number(entry.id));
 		const state: DialogState = {
 			conversation,
 			meta,
@@ -306,7 +314,7 @@ export class Dialogs {
 			scan: for (;;) {
 				for (const entry of page.items) {
 					if (entry.id <= read || state.unreadCount >= MAX_UNREAD) break scan;
-					if (isAnswer(entry) && counts(entry)) state.unreadCount += 1;
+					if (unread(entry)) state.unreadCount += 1;
 				}
 				scanned += page.items.length;
 				if (page.next === undefined || scanned >= MAX_UNREAD_SCAN) break;
@@ -325,6 +333,7 @@ export class Dialogs {
 			...(meta?.channel === undefined ? {} : { channel: meta.channel, members: meta.members ?? [] }),
 			...(state.last === undefined ? {} : { last: state.last }),
 			...(agent?.memory === true ? { memory: true as const } : {}),
+			...(typeof meta?.timers === "number" && meta.timers > 0 ? { timers: meta.timers } : {}),
 			agent: {
 				...(agent?.model === undefined ? {} : { model: agent.model }),
 			},

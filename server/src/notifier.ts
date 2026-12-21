@@ -12,6 +12,7 @@ import { type ActivityRecord, type ActivityRow, type DeviceRecord, DevicesDoc, V
 import { type Host, MetaDoc } from "./host.ts";
 import { withoutQuotes } from "./quotes.ts";
 import { onCommit } from "./commits.ts";
+import { answersQuietly } from "./timers.ts";
 
 /** What sends to Apple: the APNs client, or a stand-in in tests. */
 export type PushSender = Pick<Apns, "send">;
@@ -254,6 +255,8 @@ export class Notifier {
 		const meta = await harness.snapshot(MetaDoc, id, context);
 		// A hidden chat (a memory review, docs/memory.md) tells no one.
 		if (meta?.hidden === true) return;
+		// A timer's run with nothing to say (docs/timers.md, `timer quiet`): the answer its quiet fire settled with.
+		if (await answersQuietly(storage, meta?.quietInputs, entry.id, context)) return;
 		const title = meta?.title ?? "tau";
 		const failed = message.stopReason === "error" || message.stopReason === "aborted";
 		const text = failed ? `Failed: ${message.errorMessage ?? "the model stopped"}` : textOf(message);

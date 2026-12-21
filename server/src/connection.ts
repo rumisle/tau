@@ -39,6 +39,7 @@ import { channelOf, postAsUser } from "./channels.ts";
 import { CreatesDoc, type Host, MetaDoc } from "./host.ts";
 import { MemorySelection, selectsMemory } from "./memory/extension.ts";
 import { MEMORY_METHODS, memoryRequest } from "./memory/protocol.ts";
+import { TIMER_METHODS, timerRequest } from "./timers-protocol.ts";
 import type { ActivityRow } from "./devices.ts";
 import type { Notifier } from "./notifier.ts";
 import { isPushKey } from "./seal.ts";
@@ -602,6 +603,7 @@ export class Connection {
 			}
 			default:
 				if (MEMORY_METHODS.has(method)) return memoryRequest(this.#host, method, params);
+				if (TIMER_METHODS.has(method)) return timerRequest(this.#host, method, params);
 				throw new ProtocolError("bad_request", `Unknown method ${method}`);
 		}
 	}

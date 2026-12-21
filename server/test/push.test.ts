@@ -172,6 +172,31 @@ describe("pushes", () => {
 		await client.close();
 	});
 
+	test("a timer's run that goes quiet pushes nothing; one with something to say does", async () => {
+		const client = await TauClient.connect(server.url);
+		await client.request("devices.register", { deviceId: "phone", environment: "development", topic: "com.example.tau", token: "t-phone" });
+		const { dialog } = await client.request("conversation.create", { title: "Watch" });
+		const replica = new ConversationReplica(dialog.conversation.id);
+		await replica.sync(client);
+		const fired = () => replica.ordered().filter((entry) => entry.kind === "tau.timer").length;
+		const set = async (prompt: string, requestId: string) => {
+			const before = pushes.length;
+			await chat(client, replica, `!tool timer ${JSON.stringify({ action: "set", title: "Watch", prompt, after: "1s" })}`, requestId);
+			await until(() => pushes.length > before);
+		};
+		await set('!tool timer {"action":"quiet"}', "t1");
+		const quiet = pushes.length;
+		await until(() => fired() === 1 && idle(replica));
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		assert.equal(pushes.length, quiet, "the quiet run's answer is not pushed");
+		await set("anything new?", "t2");
+		const loud = pushes.length;
+		await until(() => fired() === 2 && idle(replica));
+		await until(() => pushes.length > loud);
+		assert.match((aps(pushes.at(-1)!.push).alert as { body: string }).body, /You said: anything new\?/);
+		await client.close();
+	});
+
 	test("an answer to a device with a push key is sealed: only the app can read it", async () => {
 		const client = await TauClient.connect(server.url);
 		const key = randomBytes(32).toString("base64");

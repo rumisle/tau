@@ -48,6 +48,7 @@ import { CommandScopes } from "./scopes.ts";
 import { FileStore } from "./files.ts";
 import { sendFileExtension } from "./send-file.ts";
 import { Channels } from "./channels.ts";
+import { Timers } from "./timers.ts";
 import { MemoryStore } from "./memory/store.ts";
 import { MEMORY_EXTENSION, memoryExtension, selectsMemory } from "./memory/extension.ts";
 import { Dreamer, type DreamScope } from "./memory/dream.ts";
@@ -79,6 +80,13 @@ export type MetaState = {
 	pinned?: number;
 	/** A fork's: what the history it started with cost, in the conversations it came from. */
 	spentBefore?: number;
+	/** Timers of this chat that can still fire (src/timers.ts): the chat's menu offers its Timers. */
+	timers?: number;
+	/**
+	 * Fires (their submissions) whose runs said they had nothing to tell (`timer quiet`), newest last: the answer each
+	 * settles with neither pushes nor counts as unread.
+	 */
+	quietInputs?: number[];
 	/**
 	 * Request IDs withdrawn before any submission had them, newest last: a submit that arrives later with one is
 	 * refused, so a message cancelled while its submit was in flight can never be admitted.
@@ -172,6 +180,11 @@ export type HostOptions = {
 	providers?: readonly string[];
 	/** Where a skipped provider file's reason goes; default stderr. */
 	log?: (line: string) => void;
+	/**
+	 * The Harness clock, epoch milliseconds; default `Date.now`. Sleeping tasks (timers, docs/timers.md) store their
+	 * deadlines on it, so tests move it instead of waiting, and every open of one database must use the same one.
+	 */
+	now?: () => number;
 };
 
 export type Host = {
@@ -226,6 +239,8 @@ export type Host = {
 	readonly images: ImageProcessor;
 	/** history_read and history_search (src/history.ts); search once a server gives it the index. */
 	readonly history: History;
+	/** Timers (docs/timers.md): what Settings > Timers lists and does. */
+	readonly timers: Timers;
 	/** Memory (docs/memory.md): the store, the dreams, and the server's switch. */
 	readonly memory: {
 		readonly store: MemoryStore;
@@ -362,6 +377,13 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		storage: () => storage,
 	});
 	registry.install(memory);
+	// Timers (docs/timers.md): every top-level chat's; subagents go without (src/subagent.ts).
+	const clock = options.now ?? Date.now;
+	const timers = new Timers({ timeZone: () => timeZone ?? systemTimeZone(), now: clock, storage: () => storage }, () => {
+		if (opened === undefined) throw new Error("The server is still starting");
+		return opened.harness;
+	});
+	registry.install(timers.extension);
 	const historyTools = registry.snapshot().extension("history")!;
 
 	// A dev server's (the app's tests): a provider to sign in to without a browser, with usage.
@@ -410,6 +432,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			registry,
 			settings: () => settings,
 			env: ({ cwd: conversationCwd }) => new NodeExecutionEnv({ cwd: conversationCwd ?? cwd, shellPath: commandFacts.shellPath }),
+			...(options.now === undefined ? {} : { now: options.now }),
 			conversationCreated: async (tx, conversation) => {
 				const meta = await tx.doc(MetaDoc, conversation.id);
 				meta.createdAt ??= Date.now();
@@ -545,6 +568,8 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 				else settings.timeZone = zone;
 			}, context);
 			timeZone = zone;
+			// Wall-clock timers fire by the new zone's clock.
+			await timers.zoneChanged();
 		},
 		async setCompactionThreshold(threshold) {
 			await harness.commit(async (tx) => {
@@ -557,6 +582,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		files,
 		images,
 		history,
+		timers,
 		memory: {
 			store: memoryStore,
 			dreamer,

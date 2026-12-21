@@ -14,6 +14,9 @@ export const COMMAND_REPORT_KIND = "tau.command";
  */
 export const COMMAND_STATE_KIND = "tau.command-state";
 
+/** A timer's fire (src/timers.ts): `<tau:timer id="…" title="…" …>prompt</tau:timer>`. */
+export const TIMER_FIRE_KIND = "tau.timer";
+
 /** The text of a user message, its text parts joined. */
 function text(message: Message | undefined): string {
 	if (message?.role !== "user") return "";
@@ -31,6 +34,10 @@ export function reportPreview(entry: EntryRecord): string | undefined {
 	if (entry.kind === SUBAGENT_REPORT_KIND) {
 		const match = /^<subagent name="([^"]*)"[^>]*>\n?([\s\S]*?)\n?<\/subagent>/.exec(text(entry.model?.[0] as Message | undefined));
 		return match === null ? undefined : `${match[1]}: ${match[2]}`;
+	}
+	if (entry.kind === TIMER_FIRE_KIND) {
+		const data = entry.data as { title?: string } | undefined;
+		return `⏰ ${data?.title ?? "Timer"}`;
 	}
 	if (entry.kind === COMMAND_REPORT_KIND) {
 		const data = entry.data as { command?: string; state?: string; code?: number; signal?: string } | undefined;
