@@ -388,7 +388,13 @@ struct QueuedMessage: Equatable {
     let id: String
     var mode: Mode
     var text: String
-    var imageCount: Int
+    /// What it carries, for its row without text ("Photo", "report.pdf"): this device's message as its uploads count
+    /// them, another's as its attachments block names them.
+    var photoCount: Int
+    var fileNames: [String]
+    /// Another device's message's photos and files as the server keeps them: they go again by their IDs when it is
+    /// moved or sent now from here. Empty for this device's, which the outbox moves itself.
+    var attachmentLines: [AttachmentLine] = []
     /// On its way to the server: the clock; queued: one check.
     var isSending: Bool
     /// The outgoing message this device sent; nil when another device sent it.
@@ -403,7 +409,8 @@ struct QueuedMessage: Equatable {
         return self.outgoingId == nil && (SubagentReport(self.text) != nil || ChannelDelivery(self.text) != nil)
     }
 
-    /// The text to show: a report as its subagent's answer, a channel's message as who said what there.
+    /// The text to show: a report as its subagent's answer, a channel's message as who said what there; without text,
+    /// what it carries.
     var displayText: String {
         if self.outgoingId == nil, let report = SubagentReport(self.text) {
             return "\(report.name) \(report.status): \(report.text)"
@@ -411,8 +418,26 @@ struct QueuedMessage: Equatable {
         if self.outgoingId == nil, let delivery = ChannelDelivery(self.text) {
             return "#\(delivery.channel) \(delivery.sender): \(delivery.text)"
         }
+        if self.text.isEmpty {
+            return attachmentsSummary(photos: self.photoCount, files: self.fileNames) ?? ""
+        }
         return self.text
     }
+}
+
+/// A message of attachments alone, in words: "Photo", "3 Photos", a file's name, "2 Files", or both ("2 Photos, 1
+/// File"); nil for none. Its queue row, its chat's last message in the list, a new chat's title.
+func attachmentsSummary(photos: Int, files: [String]) -> String? {
+    var parts: [String] = []
+    if photos > 0 {
+        parts.append(photos == 1 ? "Photo" : "\(photos) Photos")
+    }
+    if files.count == 1 && photos == 0 {
+        parts.append(files[0])
+    } else if !files.isEmpty {
+        parts.append(files.count == 1 ? "1 File" : "\(files.count) Files")
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: ", ")
 }
 
 /// What a chat screen renders: committed entries plus the answer still streaming (`pi.live.generation`).

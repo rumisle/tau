@@ -81,11 +81,11 @@ final class ShareBridge {
                 return UIImage(data: data).map { MessageAttachment(id: store.mintAttachmentId(), kind: .image($0)) }
             }
             for id in share.chatIds {
-                store.send(share.text, attachments: attachments, to: id, mode: .followUp)
+                store.send(share.text, attachments: attachments, to: id, mode: .steer)
             }
             if let newChat = share.newChat {
                 let id = store.createConversation(server: newChat.slot)
-                store.send(share.text, attachments: attachments, to: id, mode: .followUp)
+                store.send(share.text, attachments: attachments, to: id, mode: .steer)
             }
         }
     }

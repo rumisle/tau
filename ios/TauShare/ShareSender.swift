@@ -54,7 +54,7 @@ enum ShareSender {
             }
             for chat in chatsHere {
                 do {
-                    try await submit(chat.localId, busy: "followUp")
+                    try await submit(chat.localId, busy: "steer")
                 } catch {
                     failedChats.append(chat)
                 }

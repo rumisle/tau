@@ -357,10 +357,12 @@ enum TranscriptBuilder {
                 if case .withdrawing = item.state {
                     continue
                 }
-                result.append(QueuedMessage(id: item.requestId, mode: item.mode == .steer ? .steer : .followUp, text: item.text, imageCount: item.photoCount, isSending: false, outgoingId: item.requestId, submissionId: submissionId, isHeld: replica.isHeld))
+                result.append(QueuedMessage(id: item.requestId, mode: item.mode == .steer ? .steer : .followUp, text: item.text, photoCount: item.photoCount, fileNames: item.fileNames, isSending: false, outgoingId: item.requestId, submissionId: submissionId, isHeld: replica.isHeld))
             } else {
                 let (text, images) = self.userContent(raw["content"])
-                result.append(QueuedMessage(id: "s\(submissionId)", mode: mode, text: text, imageCount: images.count, isSending: false, outgoingId: nil, submissionId: submissionId, isHeld: replica.isHeld))
+                let lines = self.attachmentLines(raw["content"])
+                let photos = lines.isEmpty ? images.count : lines.filter { $0.kind == .image }.count
+                result.append(QueuedMessage(id: "s\(submissionId)", mode: mode, text: text, photoCount: photos, fileNames: lines.filter { $0.kind == .file }.map(\.name), attachmentLines: lines, isSending: false, outgoingId: nil, submissionId: submissionId, isHeld: replica.isHeld))
             }
         }
         for item in items.sorted(by: { $0.seq < $1.seq }) where !shown.contains(item.requestId) {
@@ -371,9 +373,9 @@ enum TranscriptBuilder {
                 if replica.isSynced && !item.needsRefresh {
                     continue
                 }
-                result.append(QueuedMessage(id: item.requestId, mode: item.mode == .steer ? .steer : .followUp, text: item.text, imageCount: item.photoCount, isSending: false, outgoingId: item.requestId, submissionId: submissionId))
+                result.append(QueuedMessage(id: item.requestId, mode: item.mode == .steer ? .steer : .followUp, text: item.text, photoCount: item.photoCount, fileNames: item.fileNames, isSending: false, outgoingId: item.requestId, submissionId: submissionId))
             case .pending where item.showsInQueue:
-                result.append(QueuedMessage(id: item.requestId, mode: item.mode == .steer ? .steer : .followUp, text: item.text, imageCount: item.photoCount, isSending: true, outgoingId: item.requestId, submissionId: nil))
+                result.append(QueuedMessage(id: item.requestId, mode: item.mode == .steer ? .steer : .followUp, text: item.text, photoCount: item.photoCount, fileNames: item.fileNames, isSending: true, outgoingId: item.requestId, submissionId: nil))
             default:
                 break
             }

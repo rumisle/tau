@@ -1036,7 +1036,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                 case .newContext:
                     title = "New Context"
                 }
-                let text = queued.mode == .newContext ? "The model forgets this chat" : (queued.text.isEmpty ? "Photo" : queued.displayText.replacingOccurrences(of: "\n", with: " "))
+                let text = queued.mode == .newContext ? "The model forgets this chat" : queued.displayText.replacingOccurrences(of: "\n", with: " ")
                 items.append(.action(ContextMenuActionItem(text: text, textLayout: .secondLineWithValue(title), icon: { _ in nil }, action: { [weak self] controller, _ in
                     guard let self else {
                         return
@@ -1410,7 +1410,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
                 if case .failed = message.delivery {
                     store.discard(outgoingId, in: id)
                 } else {
-                    store.withdraw(QueuedMessage(id: outgoingId, mode: .steer, text: message.text, imageCount: 0, isSending: true, outgoingId: outgoingId, submissionId: nil), in: id, restore: false)
+                    store.withdraw(QueuedMessage(id: outgoingId, mode: .steer, text: message.text, photoCount: 0, fileNames: [], isSending: true, outgoingId: outgoingId, submissionId: nil), in: id, restore: false)
                 }
             })))
             let source = ChatMessageContextExtractedContentSource(chatNode: self.controllerNode, messageId: message.id)

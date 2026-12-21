@@ -838,7 +838,7 @@ final class MockStore: TauStore, TauServer {
         }
         if self.streams[id] != nil {
             // Queued until the answer ends, as the server's inbox holds it.
-            state.queued.append(QueuedMessage(id: "mock\(self.mintId())", mode: mode == .steer ? .steer : .followUp, text: text, imageCount: 0, isSending: false, outgoingId: nil, submissionId: nil))
+            state.queued.append(QueuedMessage(id: "mock\(self.mintId())", mode: mode == .steer ? .steer : .followUp, text: text, photoCount: 0, fileNames: [], isSending: false, outgoingId: nil, submissionId: nil))
             self.conversations[id] = state
             self.publish(id)
             return

@@ -549,9 +549,6 @@ final class ChatInputPanelNode: ASDisplayNode, UITextViewDelegate {
         } else if let first = self.queue.first {
             var title: String
             var text = first.displayText
-            if text.isEmpty {
-                text = first.imageCount == 1 ? "Photo" : "\(first.imageCount) Photos"
-            }
             switch first.mode {
             case .steer:
                 title = "Steer"

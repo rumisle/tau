@@ -1020,15 +1020,7 @@ final class ServerStore: ConversationStore, TauServer {
         guard let latest = items.max(by: { $0.seq < $1.seq }) else {
             return nil
         }
-        var text = latest.text
-        if text.isEmpty {
-            let files = latest.uploads.filter { $0.kind == .file }
-            if let first = files.first {
-                text = files.count > 1 ? "\(files.count) Files" : first.name
-            } else {
-                text = latest.photoCount > 1 ? "\(latest.photoCount) Photos" : "Photo"
-            }
-        }
+        let text = latest.text.isEmpty ? attachmentsSummary(photos: latest.photoCount, files: latest.fileNames) ?? "" : latest.text
         let held = (self.replicas[id]?.isHeld ?? false) && items.allSatisfy { if case .queued = $0.state { return true } else { return false } }
         return DialogModel.Outgoing(text: text, date: latest.date, failed: self.hasFailedMessage(id), held: held)
     }
@@ -1677,7 +1669,7 @@ final class ServerStore: ConversationStore, TauServer {
                     return
                 }
                 self.interrupt(realId, sendNow: nil)
-                self.outbox.enqueue(text: queued.text, attachments: [], conversationId: realId, createRequestId: nil, mode: .steer, showsInQueue: false)
+                self.outbox.enqueue(text: queued.text, attachments: self.serverAttachments(queued), conversationId: realId, createRequestId: nil, mode: .steer, showsInQueue: false)
             }
         }
     }
@@ -1722,9 +1714,26 @@ final class ServerStore: ConversationStore, TauServer {
             self.outbox.move(outgoingId, to: outboxMode)
         } else {
             self.withdrawOther(queued, in: realId, restore: false) { [weak self] withdrawn in
-                if withdrawn {
-                    self?.outbox.enqueue(text: queued.text, attachments: [], conversationId: realId, createRequestId: nil, mode: outboxMode, showsInQueue: true)
+                guard let self, withdrawn else {
+                    return
                 }
+                self.outbox.enqueue(text: queued.text, attachments: self.serverAttachments(queued), conversationId: realId, createRequestId: nil, mode: outboxMode, showsInQueue: true)
+            }
+        }
+    }
+
+    /// Another device's queued message's photos and files, which go again by the server's IDs: a moved message of
+    /// files alone was empty, and refused.
+    private func serverAttachments(_ queued: QueuedMessage) -> [MessageAttachment] {
+        return queued.attachmentLines.compactMap { line -> MessageAttachment? in
+            guard let fileId = line.fileId else {
+                return nil
+            }
+            switch line.kind {
+            case .image:
+                return MessageAttachment(id: self.mintAttachmentId(), kind: .remote(self.media.fileImage(id: fileId, mimeType: line.mimeType, bytes: Int(line.bytes), pixelSize: line.pixelSize)))
+            case .file:
+                return MessageAttachment(id: self.mintAttachmentId(), kind: .file(line.file))
             }
         }
     }
@@ -2538,20 +2547,13 @@ final class EntryCache {
     }
 }
 
-/// A message of attachments alone, as a title: "Photo", "3 Photos", or its file's name.
+/// A message of attachments alone, as a title: what it carries (attachmentsSummary).
 func attachmentsTitle(_ attachments: [MessageAttachment]) -> String {
-    var photos = 0
-    var file: String?
-    for attachment in attachments {
-        switch attachment.kind {
-        case .image, .remote:
-            photos += 1
-        case let .file(attachment):
-            file = file ?? attachment.name
+    let files = attachments.compactMap { attachment -> String? in
+        if case let .file(file) = attachment.kind {
+            return file.name
         }
+        return nil
     }
-    if photos > 0 {
-        return photos == 1 ? "Photo" : "\(photos) Photos"
-    }
-    return file ?? "New chat"
+    return attachmentsSummary(photos: attachments.count - files.count, files: files) ?? "New chat"
 }

@@ -93,6 +93,10 @@ struct OutgoingMessage: Codable, Equatable {
         return self.uploads.filter { $0.kind == .photo }.count
     }
 
+    var fileNames: [String] {
+        return self.uploads.filter { $0.kind == .file }.map(\.name)
+    }
+
     /// Its photos and files, as its entry's attachments block counts them.
     var attachmentCount: Int {
         return self.uploads.count
