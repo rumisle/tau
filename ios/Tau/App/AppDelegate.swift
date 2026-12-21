@@ -18,6 +18,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     private let answersDisposable = MetaDisposable()
     private var navigationController: NavigationController?
 
+    // Apple's scene life cycle, which an app built with the iOS 27 SDK must adopt or it does not launch (it exits at
+    // once): the app's state, its store and its pushes, at launch; its window when its one scene connects
+    // (SceneDelegate), which is where Telegram's window stack is made.
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         TauTiming.startFrameMonitor()
         // Display only knows the NavigationBar protocol; the app picks the implementation, as Telegram's AppDelegate does.
@@ -26,16 +29,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         installTelegramComponentFactories()
 
-        // Telegram's window stack: a native window hosting Display's Window1, which drives layout (keyboard, status bar,
-        // safe areas) for every ViewController as a ContainerViewLayout.
-        let (window, hostView) = nativeWindowHostView()
-        let statusBarHost = ApplicationStatusBarHost(scene: window.windowScene)
-        self.statusBarHost = statusBarHost
-        self.mainWindow = Window1(hostView: hostView, statusBarHost: statusBarHost)
-        self.window = window
-
         let themeContext = ThemeContext()
-        themeContext.observeSystemStyle(hostView.systemUserInterfaceStyle)
         themeContext.observeTextSize()
         let context = AppContext(store: makeStore(), themeContext: themeContext)
         self.context = context
@@ -55,6 +49,31 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
             SharedDisplayLinkDriver.shared.updateForegroundState(false)
         }
+        return true
+    }
+
+    /// The one scene's configuration, as Info.plist's scene manifest names it: SceneDelegate.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = SceneDelegate.self
+        return configuration
+    }
+
+    /// The app's window in its scene: Telegram's window stack, a native window hosting Display's Window1, which drives
+    /// layout (keyboard, status bar, safe areas) for every ViewController as a ContainerViewLayout. Made once.
+    func connect(_ windowScene: UIWindowScene) -> UIWindow? {
+        guard self.window == nil, let context = self.context else {
+            return self.window
+        }
+        let themeContext = context.themeContext
+        let (window, hostView) = nativeWindowHostView()
+        window.windowScene = windowScene
+        window.frame = windowScene.coordinateSpace.bounds
+        let statusBarHost = ApplicationStatusBarHost(scene: windowScene)
+        self.statusBarHost = statusBarHost
+        self.mainWindow = Window1(hostView: hostView, statusBarHost: statusBarHost)
+        self.window = window
+        themeContext.observeSystemStyle(hostView.systemUserInterfaceStyle)
 
         let makeRoot: () -> (RootTabController, ChatListController) = {
             let chatList = ChatListController(context: context)
@@ -107,7 +126,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
         window.makeKeyAndVisible()
         self.applyDebugLaunchArguments(context: context, chatList: chatList, root: root, navigationController: navigationController)
-        return true
+        return window
     }
 
     /// A chat's new answer, as Telegram's ApplicationContext shows a message: not for the chat on screen, a banner for
@@ -146,7 +165,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     /// tau's links (TauLink, docs/links.md): what a push or the Live Activity opens (server/src/notifier.ts), a link
-    /// tapped in a chat, or one from anywhere else.
+    /// tapped in a chat, or one from anywhere else. With scenes the system gives them to the scene (SceneDelegate), which
+    /// passes them here.
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         guard let link = TauLink(url) else {
             return false
@@ -414,6 +434,32 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             }
         }
         completionHandler()
+    }
+}
+
+/// The app's one window scene (Apple's scene life cycle): its window, and the links it is opened with, at launch and
+/// after.
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene, let app = UIApplication.shared.delegate as? AppDelegate else {
+            return
+        }
+        self.window = app.connect(windowScene)
+        // A link that launched the app: a push's, the Live Activity's, another app's.
+        for context in connectionOptions.urlContexts {
+            _ = app.application(UIApplication.shared, open: context.url)
+        }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        guard let app = UIApplication.shared.delegate as? AppDelegate else {
+            return
+        }
+        for context in URLContexts {
+            _ = app.application(UIApplication.shared, open: context.url)
+        }
     }
 }
 

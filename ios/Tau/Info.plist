@@ -27,6 +27,25 @@
 	<array>
 		<string>INSendMessageIntent</string>
 	</array>
+	<!-- Apple's scene life cycle, which an app built with the iOS 27 SDK must adopt to launch: one window scene
+	(SceneDelegate, in App/AppDelegate.swift). -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<!-- A notification's reply is sent while tau runs in the background. -->
 	<key>UIBackgroundModes</key>
 	<array>
