@@ -857,6 +857,42 @@ final class SendingUITests: XCTestCase {
         XCTAssertFalse(self.userMessage("two").exists, "the server hid the earlier version")
     }
 
+    /// A message queued when the app went away, and placed so long ago that the subscribe's page starts after it, is in
+    /// the history above, not at the bottom under everything said since.
+    func testPlacedBeforeGap() throws {
+        let server = try DevServerClient(url: devServer)
+        let id = try server.create("Gap")
+        self.launch(["-openChat", "\(id)"])
+        self.focusInput()
+        self.type("$ sleep 15")
+        self.send()
+        self.app.waitForBusy()
+        self.type("left behind")
+        self.send()
+        XCTAssertTrue(self.app.staticTexts["accessoryTitle"].firstMatch.waitForExistence(timeout: 5), "queued")
+        settle()
+        self.app.terminate()
+        // Four entries each: more than the hundred a subscribe brings and the hundred the app may load before them by
+        // itself.
+        for _ in 1 ... 65 {
+            _ = try server.submit(id, "$ true")
+        }
+        _ = try server.submit(id, "caught up")
+        XCTAssertTrue(waitUntil(120) { (try? server.lastText(id))?.contains("You said: caught up") == true }, "the server is done")
+        self.launch(["-openChat", "\(id)"])
+        XCTAssertTrue(self.answer(to: "caught up").waitForExistence(timeout: 15))
+        // The end of the list follows what is sent.
+        self.focusInput()
+        self.type("back again")
+        self.send()
+        XCTAssertTrue(self.answer(to: "back again").waitForExistence(timeout: 15))
+        self.app.waitForIdle()
+        self.app.swipeUp()
+        settle()
+        self.shot("gap-0-reopened")
+        XCTAssertFalse(self.userMessage("left behind").exists, "an old message at the bottom")
+    }
+
     /// An edit changes this chat (docs/edits-and-forks.md): the message says edited, and Versions in its menu shows the
     /// earlier version back, its answer with it, and the later one again.
     func testEditVersions() {
@@ -3254,6 +3290,13 @@ final class DevServerClient {
     func lastEntry(_ id: Int) throws -> Int {
         let entries = try self.request("conversation.history", ["conversationId": id, "limit": 5])["entries"] as? [[String: Any]] ?? []
         return entries.last?["id"] as? Int ?? -1
+    }
+
+    /// What the chat's newest entry says.
+    func lastText(_ id: Int) throws -> String {
+        let entry = (try self.request("conversation.history", ["conversationId": id, "limit": 1])["entries"] as? [[String: Any]])?.last
+        let message = (entry?["model"] as? [[String: Any]])?.first
+        return (message?["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
     }
 
     deinit {

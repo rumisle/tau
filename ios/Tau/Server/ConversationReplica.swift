@@ -42,6 +42,12 @@ final class ConversationReplica {
         self.entriesVersion += 1
     }
 
+    /// Whether an entry is still to come: newer than all of these. One that is neither here nor newer is in the history
+    /// not loaded (a subscribe whose gap dropped it, docs/protocol.md), and comes when the user scrolls up to it.
+    func awaits(_ entryId: Int) -> Bool {
+        return entryId > self.maxId ?? 0
+    }
+
     func removeAll() {
         self.entries.removeAll()
         self.entriesVersion += 1
@@ -499,7 +505,7 @@ enum TranscriptBuilder {
             case .pending:
                 return true
             case let .placed(entryId):
-                return replica.entries[entryId] == nil
+                return replica.awaits(entryId)
             default:
                 return false
             }
@@ -917,7 +923,7 @@ enum TranscriptBuilder {
                 rows.append(self.row(for: item, outbox: outbox))
             case .pending where !item.showsInQueue:
                 rows.append(self.row(for: item, outbox: outbox))
-            case let .placed(entryId) where replica.entries[entryId] == nil:
+            case let .placed(entryId) where replica.awaits(entryId):
                 rows.append(self.row(for: item, outbox: outbox))
             default:
                 break

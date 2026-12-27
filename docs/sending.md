@@ -80,7 +80,9 @@ Rules that keep it predictable:
    not arrived yet, the server remembers the ID and refuses the submit if it comes later. Without that last case a
    message cancelled while its submit was in flight could still be sent.
 6. **Records only move forward.** A queued record that arrives after the message was placed is ignored. A placed
-   message stays in the outbox until its entry reaches the replica, so its row keeps its ID.
+   message stays in the outbox while its entry is still to come, so its row keeps its ID. Still to come means newer
+   than every entry here: one placed while the device was away can be older, behind the gap of the subscribe that
+   brought the newest hundred. It is in the history then, which comes when the user scrolls up, not on its way.
 7. **Pushes for every conversation.** The server reports submission changes of all conversations to a client that
    subscribed to the chat list, so a chat that is not open still learns what became of its messages. After a reconnect,
    every queued message asks again.

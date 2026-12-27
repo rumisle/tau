@@ -14,7 +14,7 @@ struct OutgoingMessage: Codable, Equatable {
         case pending
         /// In the server's inbox.
         case queued(submissionId: Int)
-        /// In the transcript; kept until the entry reaches the replica, so the row keeps its ID.
+        /// In the transcript; kept while its entry is on its way to the replica, so the row keeps its ID.
         case placed(entryId: Int)
         /// Refused for good; the row offers Resend and Delete.
         case failed(code: String, message: String)
@@ -719,16 +719,14 @@ final class Outbox {
         }
     }
 
-    /// The entries a conversation's replica holds now: messages placed as one of them are rows of the transcript.
-    func settle(conversationId: Int, entries: Set<Int>) {
+    /// Done with the messages placed as entries the replica no longer waits for: rows of the transcript, or in the
+    /// history before what is loaded.
+    func settle(_ replica: ConversationReplica) {
         let done = self.items.filter { item in
-            guard item.conversationId == conversationId, case let .placed(entryId) = item.state else {
+            guard item.conversationId == replica.id, case let .placed(entryId) = item.state else {
                 return false
             }
-            return entries.contains(entryId)
-        }
-        guard !done.isEmpty else {
-            return
+            return !replica.awaits(entryId)
         }
         for item in done {
             if let index = self.items.firstIndex(where: { $0.requestId == item.requestId }) {

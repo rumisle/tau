@@ -324,6 +324,10 @@ final class ServerStore: ConversationStore, TauServer {
             for photo in outbox.photoData(requestId) {
                 self.media.seed(fileId: photo.fileId, data: photo.data)
             }
+            // Placed while this device was away, its entry may be behind a gap: no commit is to come that would settle it.
+            if let replica = self.replicas[id], replica.isSynced {
+                outbox.settle(replica)
+            }
         }
         outbox.restored = { [weak self] id, text in
             self?.emit(id, .restoreInput(text))
@@ -943,7 +947,7 @@ final class ServerStore: ConversationStore, TauServer {
             if !users.isEmpty {
                 self.outbox.matchPlacements(conversationId: id, removedSubmissions: Array(inboxBefore.subtracting(inboxAfter)), newUserEntries: users)
             }
-            self.outbox.settle(conversationId: id, entries: Set(replica.entries.keys))
+            self.outbox.settle(replica)
             self.publish(id)
             self.cache.scheduleSave(replica)
         case "accounts":
@@ -959,7 +963,7 @@ final class ServerStore: ConversationStore, TauServer {
             }
             self.outbox.apply(record: record)
             if let replica = self.replicas[id] {
-                self.outbox.settle(conversationId: id, entries: Set(replica.entries.keys))
+                self.outbox.settle(replica)
             }
             self.publish(id)
         default:
@@ -1426,7 +1430,7 @@ final class ServerStore: ConversationStore, TauServer {
             // Queued here but no longer unsettled there: it settled while this chat was not subscribed.
             self.outbox.refreshSettled(conversationId: id, unsettled: Set(replica.submissions.keys))
             replica.isSynced = true
-            self.outbox.settle(conversationId: id, entries: Set(replica.entries.keys))
+            self.outbox.settle(replica)
             self.publish(id)
             self.cache.scheduleSave(replica)
         }

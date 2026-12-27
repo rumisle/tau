@@ -30,6 +30,14 @@ export class ConversationReplica {
 		return max;
 	}
 
+	/**
+	 * Whether an entry is still to come: newer than all of these. One that is neither here nor newer is in the history
+	 * not loaded (behind a gap), and comes when the user scrolls up to it.
+	 */
+	awaits(entryId: number): boolean {
+		return entryId > this.maxId;
+	}
+
 	/** Entries in transcript order. */
 	ordered(): Entry[] {
 		return [...this.entries.values()].sort((a, b) => a.id - b.id);

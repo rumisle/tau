@@ -1297,7 +1297,7 @@ function editingFrom(each: Opened) {
     if (item.editOf === undefined) continue;
     const { state } = item;
     const isOnItsWay = state.type === 'pending' || state.type === 'queued'
-      || (state.type === 'placed' && !each.replica.entries.has(state.entryId));
+      || (state.type === 'placed' && each.replica.awaits(state.entryId));
     if (isOnItsWay) from = Math.min(from ?? item.editOf, item.editOf);
   }
   return from;
@@ -2244,10 +2244,15 @@ function onCreated(create: PendingCreate, conversationId: number) {
   if (wasOpen) getActions().openChat({ id: buildChatId(conversationId), shouldReplaceLast: true });
 }
 
-/** A message reached the model; when its entry already shows on its own, the bubble that stood for it goes */
+/**
+ * A message reached the model; when its entry already shows on its own, or is in the history not loaded (placed while
+ * this browser was away, behind the subscribe's gap), the bubble that stood for it goes
+ */
 function onPlaced(item: OutgoingMessage, entryId: number) {
   const each = item.conversationId === undefined ? undefined : opened.get(item.conversationId);
-  if (!each?.seen.has(entryId)) return;
+  if (!each) return;
+  const isBehind = each.isSynced && !each.replica.entries.has(entryId) && !each.replica.awaits(entryId);
+  if (!each.seen.has(entryId) && !isBehind) return;
   const local = shown.get(item.requestId);
   shown.delete(item.requestId);
   outboxOf(item.conversationId!).settle(item.requestId);

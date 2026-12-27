@@ -1,9 +1,9 @@
 // Sending (docs/sending.md): the composer's message goes through the outbox, with Telegram's clock until the server has
 // it and its checks once it is in the transcript; while the agent works, Send steers and Stop ends the run.
-import type { Page } from '@playwright/test';
+import type { Page, WebSocketRoute } from '@playwright/test';
 
 import { ConversationReplica } from '../../client/src/replica.ts';
-import { expect, SMOKE, test } from './fixtures.ts';
+import { type Api, expect, SMOKE, test } from './fixtures.ts';
 
 // Answers, without the typing draft that streamed them
 const row = '[data-tau-row="assistant"]:not([data-tau-draft])';
@@ -148,4 +148,63 @@ test('while the agent works and has written nothing, the τ is where its answer 
   await expect(app.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await expect(waiting).toHaveCount(0);
   replica.detach();
+});
+
+/**
+ * A chat the page lost the server's answers of just as it sent something, then its connection, while more than a
+ * subscribe's page of entries came: what it sent is behind the gap once it is back.
+ */
+async function awayAfter(app: Page, api: Api, title: string, act: () => Promise<void>, sent: string) {
+  let isDeaf = false;
+  let current: WebSocketRoute | undefined;
+  await app.routeWebSocket(/\/socket$/, (socket) => {
+    current = socket;
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (!isDeaf) socket.send(message);
+    });
+  });
+  const id = await api.chat(title, ['alpha', 'beta']);
+  await app.reload();
+  await app.locator('.chat-list .ListItem').filter({ hasText: title }).click();
+  await expect(own(app, 'beta')).toBeVisible();
+  isDeaf = true;
+  await act();
+  await expect.poll(async () => {
+    const { entries } = await api.client.request<{ entries: unknown[] }>('conversation.history', { conversationId: id });
+    return JSON.stringify(entries);
+  }).toContain(sent);
+  for (let n = 1; n <= 55; n++) await api.send(id, `filler ${n}`);
+  isDeaf = false;
+  await current!.close();
+  // Of the page a subscribe brings, some show at once
+  await expect(own(app, 'filler').first()).toBeVisible({ timeout: 15_000 });
+}
+
+test('a message placed behind the gap of a reconnect leaves no bubble on its way', async ({ app, api }) => {
+  await awayAfter(app, api, 'Left behind', async () => {
+    await app.locator(field).fill('left behind');
+    await app.keyboard.press('Enter');
+    await expect(own(app, 'left behind')).toBeVisible();
+  }, 'left behind');
+  await expect(own(app, 'left behind')).toHaveCount(0);
+});
+
+test('an edit placed behind the gap of a reconnect does not hide what came after it', async ({ app, api }) => {
+  await awayAfter(app, api, 'Edited behind', async () => {
+    await own(app, 'beta').click({ button: 'right' });
+    await app.locator('.tau-message-menu .MenuItem:visible').filter({ hasText: 'Edit' }).click();
+    await expect(app.locator(field)).toHaveText('beta');
+    await app.locator(field).click();
+    await app.keyboard.press('ControlOrMeta+A');
+    await app.keyboard.type('beta again');
+    // Web A's composer has what was typed a frame after the field shows it
+    await expect(app.locator(field)).toHaveText('beta again');
+    await app.evaluate(() => new Promise((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }));
+    await app.keyboard.press('Enter');
+    await expect(own(app, 'beta again')).toBeVisible();
+  }, 'beta again');
+  await expect(own(app, 'beta again')).toHaveCount(0);
 });

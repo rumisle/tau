@@ -21,7 +21,7 @@ const WEB = process.env.TAU_E2E_WEB_DEV
 export const TOKEN = 'e2e-token-0123456789abcdef';
 
 type Server = { origin: string; port: number; home: string };
-type Api = {
+export type Api = {
   client: TauClient;
   /** A new chat with `messages` sent one after another, each answered */
   chat(title: string, messages: string[]): Promise<number>;

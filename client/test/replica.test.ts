@@ -34,6 +34,9 @@ test("a replica subscribes after its newest entry, keeps a gap as a hole, fills 
 	await replica.sync(server.client);
 	assert.equal(server.requests[0]!.params.after, 10);
 	assert.deepEqual(replica.holes, [{ after: 10, before: 50 }]);
+	assert.equal(replica.awaits(61), true);
+	// Behind the gap: not here, and not to come by itself
+	assert.equal(replica.awaits(20), false);
 	await replica.fillHole(server.client);
 	assert.deepEqual(replica.holes, []);
 	assert.deepEqual(replica.ordered().map((each) => each.id), [5, 10, 20, 30, 50, 60]);
