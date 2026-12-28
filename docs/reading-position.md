@@ -149,3 +149,25 @@ What turned out different from the design above, and why.
 - **The down button held** goes to the end through Telegram's context gesture on the button (its tap recognizer would
   take a plain long press as a tap), with a light haptic; the return points are left behind.
 
+## On the desktop
+
+`desktop/src/reading.ts`, `src/scroll.ts` and `ui/chat/scroller.ts`, by the same rules, with what a desk changes:
+
+- A chat leaves the screen with its tab or pane, and several may be on screen. Each is left with the row at the top of
+  its view and how far into it, whether it was following the end (then also the last row on screen and how far down it the
+  view reached: rows above may take other heights), and a stamp of how much there was. A row is a part of a turn.
+- **It opens as left.** At the end with nothing new, at the end; at the end with more since, from the last lines that
+  were on screen; right after asking, from what was asked. Scrolled back, exactly as it was.
+- **It is held there** while the rows take their heights and the server's copy comes in (two seconds at most, or until
+  the user scrolls): put once, it ended wherever the content reached at that moment.
+- **What came meanwhile is there at once.** An answer still streaming when the chat was left had its text brought in
+  again from its first letter; only what comes while the chat is watched is paced.
+- **Following is a state**, not a place: scrolling up ends it, reaching the end begins it. The place alone lies while
+  the list runs after its end, some way above it.
+- **In a window behind another** a chat follows its end only until something unseen would leave the view.
+- The down button has a dot while something under the view has not been on screen: something that came, not a step
+  that was opened or a pane that got narrower.
+- **Read is what was in view.** A chat opened above its newest stays unread, with the button's dot, until that is reached;
+  left before, it is so again the next time.
+- What is read stays where it is while the field grows, the pane splits and joins, and older turns load above.
+- At the end, the end stays in the pane on every frame as its room changes (a split, a pane dragged, the window).

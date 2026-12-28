@@ -32,3 +32,9 @@ tau://new?text=…&server=d0003019&model=anthropic/claude-opus-5-5
   panel's place; its ✕ hides the preview of that link while the chat is open.
 
 The message is sent as written: the model reads the link as text. Reading the linked chat is for later.
+
+## On the desktop
+
+`desktop/src/links.ts` and `src/chat.ts` (`copyLink`): a tab's, a pane's and the palette's Copy Chat Link, a message's
+and an answer's Copy Message Link. Links written in a message or an answer are pressed, `tau://` ones too (bare or as
+Markdown), and one pasted into ⌘P opens. `tau://new` fills in a new tab. No cards yet.

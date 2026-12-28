@@ -19,6 +19,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `client/` | The protocol client in TypeScript, no Node or DOM: the connection, a conversation's replica (cache, holes, ops), the chat list by version; the state machine the iOS app implements, shared by the web app and the server's tests |
 | `server/src/client.ts` | That client on Node's `ws`, for the tests and the CLI |
 | `web/` | The web client: Telegram Web A at the commit in `web/UPSTREAM`, edited only at `tau:` marks; tau's own code in `web/src/tau`, its end-to-end tests in `web/e2e` (docs/web.md) |
+| `desktop/` | The Mac client, in NSH (desktop/README.md) |
 | `scripts/web/` | The web client's workflows: `dev.sh`, `test.sh`, `build.sh`, `upstream.ts` (import, update, diff of Web A), `parity.sh` (`web/PARITY.md`) |
 | `relay/` | The push relay, a Cloudflare Worker that holds the APNs key, for servers without it (docs/notifications.md) |
 | `vendor/pi` | pi at the commit in `PI_REVISION` (gitignored); the server links durable, pi-ai, and chord from it |

@@ -82,3 +82,10 @@ and prefix heuristics are cached for a minute.
 - **In a chat**: Search in the chat's menu (⋯). The field fills the bar (Telegram's ChatSearchNavigationContentNode),
   "3 of 12" with Up and Down replaces the input panel, and the newest match is shown first, its words marked as
   Telegram marks them (LinkHighlightingNode in the theme's text highlight color). Up goes to older matches.
+
+## On the desktop
+
+⌘P searches the chats of every server, ⌘F the pane's (`desktop/src/find.ts`). The server says which entries match; what
+is stepped through, the newest first, is each mark in them, counted in their text as it is drawn. A message picked in
+⌘P opens with its find at the place where the words asked are closest together. Matches in a version of a message that
+is not shown are left out, and new text is looked through as it comes.

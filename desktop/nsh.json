@@ -1,0 +1,56 @@
+{
+  "name": "tau",
+  "id": "dev.tau.desktop",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "system",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
+    },
+    "windows": true,
+    "clipboard": true,
+    "picker": true,
+    "notifications": true,
+    "application": true,
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https",
+        "mailto",
+        "x-apple.systempreferences"
+      ]
+    }
+  },
+  "singleInstance": true,
+  "icon": {
+    "macos": "assets/tau.icon",
+    "linux": "assets/icon.png",
+    "windows": "assets/icon.png"
+  },
+  "theme": "theme.json",
+  "schemes": [
+    "tau"
+  ],
+  "dependencies": {
+    "keychain": {
+      "path": "ext/keychain"
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.productivity",
+      "NSHumanReadableCopyright": "Free software under the GNU General Public License, version 3."
+    }
+  }
+}

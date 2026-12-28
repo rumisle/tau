@@ -14,7 +14,7 @@ curl -fsSL https://github.com/rumisle/tau/releases/latest/download/install.sh | 
 It checks Node, downloads the latest release, checks that it starts, and runs `tau setup`: a token in
 `~/.config/tau/token`, the server's options in `~/.config/tau/flags`, and the systemd user service `tau-server`
 (started, and from boot with `loginctl enable-linger`). It prints the address (the tailnet name when Tailscale runs) and
-the token for the app. The service runs `tau serve` through a login, interactive shell, so API keys set in the shell's
+the token for the app, and a link with both, which the desktop app's first page takes as pasted. The service runs `tau serve` through a login, interactive shell, so API keys set in the shell's
 startup files reach the server and its agents. The service has `OOMPolicy=continue`: when the kernel kills a
 command an agent ran for memory, the server goes on (systemd's default, `OOMPolicy=stop`, stops the whole unit, every
 run with it; docs/command-isolation.md). A service set up before has the line added by running `tau setup` again, or by

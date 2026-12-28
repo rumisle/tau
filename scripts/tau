@@ -507,7 +507,8 @@ UNIT
 	port="$(sed 's/#.*//' "$config/flags" | grep -o -- '--port[ =][0-9]*' | grep -o '[0-9]*$' || true)"
 	say ""
 	say "tau $(current_version) runs as the $unit service."
-	say "In the app: Settings > Servers > Add, with"
+	say "In the Mac app, paste: http://${name:-$(hostname)}:${port:-7878}/#token=$(cat "$config/token")"
+	say "In the iOS app: Settings > Servers > Add, with"
 	say "  address  ${name:-$(hostname)}:${port:-7878}"
 	say "  token    $(cat "$config/token")"
 	# The web app (docs/web.md): a secure context only, so HTTPS from Tailscale away from this machine. The link's

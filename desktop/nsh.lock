@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "keychain",
+      "version": "0.1.0",
+      "path": "ext/keychain",
+      "module": "keychain"
+    }
+  ]
+}
