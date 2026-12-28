@@ -48,6 +48,7 @@ import {
 	type AgentPatch,
 	type ErrorCode,
 	int,
+	minutesEast,
 	limit,
 	obj,
 	PROTOCOL_VERSION,
@@ -398,7 +399,7 @@ export class Connection {
 				return {};
 			case "usage.report": {
 				if (this.#search === undefined) throw new ProtocolError("bad_request", "Usage is not available");
-				return this.#search.report(Math.max(0, int(params, "days", true) ?? 30), int(params, "tzOffset", true) ?? 0);
+				return this.#search.report(Math.max(0, int(params, "days", true) ?? 30), minutesEast(params));
 			}
 			case "usage.background": {
 				if (this.#search === undefined) throw new ProtocolError("bad_request", "Usage is not available");

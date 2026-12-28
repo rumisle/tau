@@ -248,7 +248,8 @@ type PromptCache = {
   warms?: number; cost?: number; saved?: number; // refreshes over the conversation's life, their cost, what they saved
   failures?: number;                  // refreshes that failed, when any did
 };
-type EntrySummary = { id: number; kind: string; role?: string; text: string; timestamp?: number };
+type EntrySummary = { id: number; kind: string; role?: string; text: string; timestamp?: number;
+  ended?: "failed" | "stopped" };      // an answer that did not come to its end
 ```
 
 Conversations owned by a task (subagents) have `owner`; a chat list usually hides them. The server's `subagent` tool

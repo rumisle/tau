@@ -3,6 +3,7 @@
 // conversation, through any number of reconnects. Network failures never fail a message; only the server refusing it.
 // Pure: the caller gives it a connection while there is one, keeps its state where it lasts, and shows what it says.
 import { RequestError } from "./connection.ts";
+import { clone } from "./ops.ts";
 import type { JsonObject } from "./protocol.ts";
 
 export type SendMode = "steer" | "followUp";
@@ -897,7 +898,7 @@ export class Outbox {
 
 	/** Writes a copy, in order after every earlier write: a request goes out once what led to it is written. */
 	#save(): void {
-		const snapshot = structuredClone(this.state);
+		const snapshot = clone(this.state as unknown as JsonObject) as unknown as OutboxState;
 		this.#saved = this.#saved.then(() => this.#persist(snapshot)).catch(() => undefined);
 	}
 }

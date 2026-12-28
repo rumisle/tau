@@ -33,7 +33,15 @@ export class ProtocolError extends Error {
 	}
 }
 
-export type EntrySummary = { id: EntryId; kind: string; role?: string; text: string; timestamp?: number };
+export type EntrySummary = {
+	id: EntryId;
+	kind: string;
+	role?: string;
+	text: string;
+	timestamp?: number;
+	/** An answer that did not come to its end: the model failed, or the run was stopped. */
+	ended?: "failed" | "stopped";
+};
 
 export type Dialog = {
 	conversation: ConversationRecord;
@@ -82,6 +90,15 @@ export function int(params: Record<string, unknown>, key: string, optional?: tru
 	if (value === undefined && optional) return undefined;
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
 		throw new ProtocolError("bad_request", `${key} must be a non-negative integer`);
+	}
+	return value;
+}
+
+/** A client's `tzOffset`: its minutes east of UTC, fewer than none west of it; none given, UTC. */
+export function minutesEast(params: Record<string, unknown>): number {
+	const value = params.tzOffset ?? 0;
+	if (typeof value !== "number" || !Number.isInteger(value) || Math.abs(value) > 24 * 60) {
+		throw new ProtocolError("bad_request", "tzOffset must be minutes east of UTC, within a day");
 	}
 	return value;
 }

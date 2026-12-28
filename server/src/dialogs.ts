@@ -331,7 +331,8 @@ export class Dialogs {
 			...(meta?.title === undefined ? {} : { title: meta.title }),
 			...(meta?.createdAt === undefined ? {} : { createdAt: meta.createdAt }),
 			...(meta?.channel === undefined ? {} : { channel: meta.channel, members: meta.members ?? [] }),
-			...(state.last === undefined ? {} : { last: state.last }),
+			// (While it runs, an attempt that failed is made again.)
+			...(state.last === undefined ? {} : { last: state.busy && state.last.ended !== undefined ? { ...state.last, ended: undefined } : state.last }),
 			...(agent?.memory === true ? { memory: true as const } : {}),
 			...(typeof meta?.timers === "number" && meta.timers > 0 ? { timers: meta.timers } : {}),
 			agent: {
@@ -395,6 +396,8 @@ export function summarize(entry: EntryRecord): EntrySummary {
 	if (message !== undefined) {
 		summary.role = message.role;
 		summary.timestamp = message.timestamp;
+		if (message.role === "assistant" && message.stopReason === "error") summary.ended = "failed";
+		if (message.role === "assistant" && message.stopReason === "aborted") summary.ended = "stopped";
 	}
 	// A channel's message (src/channels.ts) carries its time, and the user's reads as theirs.
 	const posted = entry.kind === CHANNEL_MESSAGE ? (entry.data as { from: unknown; at: number }) : undefined;

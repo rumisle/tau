@@ -2,17 +2,24 @@
 // to keep the spec honest.
 import type { Json, Op } from "./protocol.ts";
 
+/** A copy of a JSON value: not every engine the clients run on has `structuredClone` (NSH's has not) */
+export function clone<T extends Json | readonly Json[]>(value: T): T {
+	if (Array.isArray(value)) return value.map(clone) as unknown as T;
+	if (!value || typeof value !== "object") return value;
+	return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, clone(each as Json)])) as T;
+}
+
 export function applyOps(value: Json, ops: readonly Op[]): Json {
-	let root = structuredClone(value);
+	let root = clone(value);
 	for (const op of ops) {
 		if (op[0] === "r") {
-			root = structuredClone(op[1]);
+			root = clone(op[1]);
 			continue;
 		}
 		const path = op[1];
 		if (op[0] === "p" || op[0] === "m") {
 			const array = resolve(root, path) as Json[];
-			if (op[0] === "p") array.splice(op[2], op[3], ...structuredClone(op[4]));
+			if (op[0] === "p") array.splice(op[2], op[3], ...clone(op[4]));
 			else {
 				const old = [...array];
 				op[2].forEach((from, to) => {
@@ -25,7 +32,7 @@ export function applyOps(value: Json, ops: readonly Op[]): Json {
 		const key = path.at(-1)!;
 		switch (op[0]) {
 			case "s":
-				parent[key] = structuredClone(op[2]);
+				parent[key] = clone(op[2]);
 				break;
 			case "d":
 				if (Array.isArray(parent)) parent.splice(key as number, 1);

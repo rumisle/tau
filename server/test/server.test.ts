@@ -842,6 +842,8 @@ describe("tau server", () => {
 		assert.equal(mine.replies, 1);
 		assert.ok(report.models.some((each: { model: string }) => each.model === "dev/echo"));
 		assert.ok(Object.keys(report.days.at(-1).models).includes("dev/echo"));
+		// West of UTC, the offset is below zero.
+		assert.equal((await client.request("usage.report", { days: 7, tzOffset: -480 })).total.replies, report.total.replies);
 		await client.close();
 	});
 
@@ -867,6 +869,8 @@ describe("tau server", () => {
 		await until(replica, () => idle(replica) && live()?.runFailure !== undefined);
 		assert.equal(live()!.runFailure!.reason, "model_error");
 		assert.match(live()!.runFailure!.detail ?? "", /flaky for once/);
+		const ended = async () => (await client.request("dialogs.subscribe")).dialogs.find((each: { conversation: { id: number } }) => each.conversation.id === replica.id).last.ended;
+		assert.equal(await ended(), "failed", "the list says that the answer failed");
 		// Twice with one request ID, as a client sends it again after a dropped connection: one run.
 		const [first, again] = await Promise.all([
 			client.request("conversation.continue", { conversationId: replica.id, requestId: "k-continue" }),
@@ -876,6 +880,7 @@ describe("tau server", () => {
 		assert.equal(first.submission.type, "continue");
 		await until(replica, () => replica.submissions.get(first.submission.id)?.status === "done" && idle(replica));
 		assert.equal(live()?.runFailure, undefined, "a run that starts clears it");
+		assert.equal(await ended(), undefined);
 		assert.equal(replica.ordered().filter((entry) => entry.kind === "pi.user").length, 1, "the message is in once");
 		assert.match(assistantText(replica.ordered().findLast((entry) => entry.kind === "pi.assistant")), /hi/);
 		// After an answer there is nothing to answer: the run ends without asking the model.

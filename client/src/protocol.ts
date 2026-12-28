@@ -21,7 +21,15 @@ export type Op =
 /** A frame the server sends without a request: `conv.commit`, `dialog`, `submission`. */
 export type Push = { event: string; [key: string]: unknown };
 
-export type EntrySummary = { id: EntryId; kind: string; role?: string; text: string; timestamp?: number };
+export type EntrySummary = {
+	id: EntryId;
+	kind: string;
+	role?: string;
+	text: string;
+	timestamp?: number;
+	/** An answer that did not come to its end: the model failed, or the run was stopped. */
+	ended?: "failed" | "stopped";
+};
 
 export type ConversationRecord = {
 	id: number;
