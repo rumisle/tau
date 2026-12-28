@@ -62,6 +62,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `docs/folders.md` | Chat folders: tabs by server or chat over the list, and Settings > Chat Folders |
 | `docs/dictation.md` | Dictation in the composer: the field with the microphone in it and Send that morphs in; off until a provider is chosen in Settings |
 | `docs/appearance.md` | Themes and accent colors, as Telegram's Appearance: each built-in theme with its own accent, the Live Activity in it |
+| `docs/desktop-design.md` | The Mac client's design system: room, corners, lines, states, heights, what stands on one line, and how to choose |
 | `docs/typography.md` | How answers are set: clreq's and Butterick's rules, what Core Text does and what tau adds, and iOS's text size |
 | `docs/edits-and-forks.md` | Design, not built: an edit changes the chat (versions in one conversation, Versions in the message menu), a fork makes another with copies of its subagents; what edit forks did to two servers' lists, subagents and cost counters |
 | `docs/web.md` | The web client: Telegram Web A vendored in `web/` with marked edits, a shared `client/` package, served by the server on its port; tests, workflows, M0 then a walk through tau's history (`web/PARITY.md`), risks |
