@@ -14,7 +14,7 @@ const DOT = { width: 7, height: 7, borderRadius: 3.5 };
 
 /** Three dots that light up in turn. */
 export function Working(props: { color?: string }) {
-  const turn = beat(1200);
+  const turn = beat(1200, 5);
   /** 1 when it is dot n's turn, 0 when it is another's. */
   const lit = (n: number) => Math.max(0, 1 - Math.abs(((3 * turn() - n + 4.5) % 3) - 1.5));
   return (
