@@ -15,7 +15,7 @@ import * as S from "../../state";
 import * as X from "../../transcript";
 import { zoom } from "../../zoom";
 import { spotOf } from "./Marks";
-import { opening } from "./parts";
+import { folds, opening } from "./parts";
 
 /** A position is held until rows have kept their height for SETTLES ms, but no longer than HOLDS. */
 const SETTLES = 300;
@@ -40,6 +40,12 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
   const mode = signal(now.mode);
   const unseen = signal(false);
   const away = signal(false);
+  const spare = signal(0);
+  /** What of the content the list last told of is spare. */
+  let spared = 0;
+  const trim = () => {
+    if (spare()) spare.set(Scroll.spareOf(now, spare()));
+  };
   const become = (next: Scroll.Scroll) => {
     now = next;
     batch(() => {
@@ -145,8 +151,16 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
     }
     size = is;
   });
+  /** The row that is opened or closed stays; what is under it moves. */
+  const folding = (open: boolean) => {
+    take();
+    become({ ...now, mode: "reading" });
+    if (!open) spare.set(now.height);
+    void note();
+  };
   const toEnd = () => {
     take();
+    spare.set(0);
     become({ ...now, mode: "following", unseen: false, seen: undefined });
     list?.scrollToEnd({ animated: true });
   };
@@ -258,9 +272,11 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
     const mine = { message: messageBy, page: pageBy, top: toTop };
     moves.set(pane, mine);
     ends.set(pane, toEnd);
+    folds.set(pane, folding);
     return () => {
       if (moves.get(pane) === mine) moves.delete(pane);
       if (ends.get(pane) === toEnd) ends.delete(pane);
+      if (folds.get(pane) === folding) folds.delete(pane);
       release();
       sticks = 0;
       const p = placeOf(view);
@@ -272,6 +288,7 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
     follows: () => mode() === "following",
     away,
     unseen,
+    spare,
     toEnd,
     startsAtEnd: !left,
     list: (r: ListRef) => void (list = r),
@@ -288,11 +305,21 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
     scrolled(e: { offset: { y: number }; size: { height: number }; contentSize: { height: number } }) {
       // Before the chat has loaded there is a placeholder, which can scroll in a low pane.
       if (!untracked(rows).length) return;
-      become(Scroll.scrolled(now, { offset: e.offset.y, height: e.size.height, content: e.contentSize.height }, { held: !!held, behind: isBehind && isCaughtUp(view), foot: CHAT.bottom }));
+      become(Scroll.scrolled(now, { offset: e.offset.y, height: e.size.height, content: e.contentSize.height - spared }, { held: !!held || !!untracked(spare), behind: isBehind && isCaughtUp(view), foot: CHAT.bottom }));
+      untracked(trim);
       void note();
     },
     grew(content: number) {
-      become({ ...now, content });
+      const closed = content - untracked(spare) < now.content;
+      spared = untracked(spare);
+      become({ ...now, content: content - spared });
+      untracked(trim);
+      // What came into the empty space is on screen.
+      if (untracked(spare) && now.unseen && !isBehind) become({ ...now, unseen: false });
+      if (!untracked(spare) && (closed || spared) && now.mode === "reading") {
+        become(Scroll.settled(now));
+        void note();
+      }
       if (held) hold(held);
       else if (Scroll.outgrew(now)) put("end");
     },

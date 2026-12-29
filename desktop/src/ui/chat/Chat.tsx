@@ -82,7 +82,7 @@ export function Chat(props: { pane: string; view: string; focused: boolean }) {
           footer={
             <Column pane={width()}>
               <Waiting view={props.view} pane={props.pane} />
-              <View style={{ height: CHAT.bottom }} />
+              <View style={{ height: CHAT.bottom + at.spare() }} />
             </Column>
           }
         >
@@ -98,7 +98,7 @@ export function Chat(props: { pane: string; view: string; focused: boolean }) {
                   {(r) => (
                     <Known id={untracked(r).id} at={at}>
                       <If when={asPost(r())}>{(p) => <PostView post={p().post} follows={p().follows} view={props.view} pane={props.pane} />}</If>
-                      <If when={asCompaction(r())}>{(c) => <CompactionView item={c().compaction} view={props.view} />}</If>
+                      <If when={asCompaction(r())}>{(c) => <CompactionView item={c().compaction} view={props.view} pane={props.pane} />}</If>
                       <If when={r().kind !== "post" && r().kind !== "compaction"}>
                         <TurnRow row={r()} view={props.view} pane={props.pane} last={r().of === lastTurn()} hovered={pointed() === r().of} />
                       </If>

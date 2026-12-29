@@ -1,6 +1,6 @@
 // Shared parts of a chat, and how times and amounts are written.
 
-import { computed, Clipboard, createMotion, effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { batch, computed, Clipboard, createMotion, effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { Collapsible } from "nsh/base";
 import { CHAT, CONTROL, INK, OFF, PACE, QUIET, RADIUS } from "../../look";
 import { z } from "../../zoom";
@@ -67,6 +67,15 @@ export function opening(id: string) {
   }
   return s;
 }
+
+/** By pane: told before a row in it opens or closes. */
+export const folds = new Map<string, (open: boolean) => void>();
+/** Opens or closes a row for the user, whose line stays under the pointer. */
+export const fold = (pane: string, row: ReturnType<typeof opening>, open: boolean) =>
+  batch(() => {
+    folds.get(pane)?.(open);
+    row.set(open);
+  });
 
 export function Mark(props: { icon?: IconName; strong?: boolean; chevron: boolean; open: boolean }) {
   const turn = createMotion({ initial: { rotate: props.open ? 90 : 0 } });

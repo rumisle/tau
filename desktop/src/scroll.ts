@@ -46,4 +46,7 @@ export function behind(s: Scroll, is: boolean, foot: number): Scroll {
   return s.height && s.mode !== "opening" && atEnd(s) ? { ...s, seen: s.offset + s.height - foot } : s;
 }
 
+/** Empty space under the end that keeps a row where it is when what was under it closes. It only shrinks. */
+export const spareOf = (s: Geometry, spare: number) => Math.min(spare, Math.max(0, Math.round(-below(s))));
+
 export const came = (s: Scroll): Scroll => (s.mode === "reading" || s.mode === "going" ? { ...s, unseen: true } : s);

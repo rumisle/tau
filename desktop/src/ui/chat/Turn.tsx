@@ -83,7 +83,7 @@ export function TurnRow(props: { row: Row; view: string; pane: string; last: boo
       <If when={asStep(props.row, "compaction")}>
         {(step) => (
           <View style={{ paddingVertical: CHAT.space.work }}>
-            <CompactionView item={step().item} view={props.view} />
+            <CompactionView item={step().item} view={props.view} pane={props.pane} />
           </View>
         )}
       </If>

@@ -30,7 +30,7 @@ put("v1", range(100, 130));
 put("v2", range(200, 202));
 S.know(...["v1", "v2", "v3"].map((id) => ({ id, kind: "chat" as const, title: id })));
 
-const next = (v: string) => Number(items(v).at(-1)!.id.slice(1)) + 1;
+const next = (v: string) => Number(items(v).at(-1)?.id.slice(1) ?? 299) + 1;
 const older = (v: string) => put(v, [...range(Number(items(v)[0].id.slice(1)) - 10, Number(items(v)[0].id.slice(1))), ...items(v)]);
 const last = (v: string, f: (t: Turn) => Turn) => put(v, items(v).map((t, i, all) => (i === all.length - 1 ? f(t as Turn) : t)));
 
@@ -56,12 +56,16 @@ function behind(...then: (() => void)[]) {
   then.forEach((f, i) => setTimeout(f, 400 * (i + 1)));
 }
 
+const ran = (t: string, n: number) => ({ id: `${t}s${n}`, kind: "tool", tool: "bash", about: `echo ${n}`, output: "one\ntwo\nthree", at: n * 1000, ms: 900 }) as Step;
 const acts: Record<string, (v: string) => void> = {
   "answer": (v) => put(v, [...items(v), turn(next(v), 3)]),
   "long answer": (v) => put(v, [...items(v), turn(next(v), 14)]),
   "ask": (v) => put(v, [...items(v), turn(next(v), 0, { ended: undefined })]),
   "say more": (v) => last(v, (t) => ({ ...t, ended: undefined, steps: [{ id: `a${t.id.slice(1)}`, kind: "text", at: 0, markdown: said(Number(t.id.slice(1)), linesOf(t) + 1), streaming: true } as Step] })),
   "finish": (v) => last(v, (t) => ({ ...turn(Number(t.id.slice(1)), linesOf(t)), id: t.id })),
+  "work": (v) => put(v, [...items(v), turn(next(v), 2, { steps: [...Array.from({ length: 20 }, (_, i) => ran(`t${next(v)}`, i)), ...turn(next(v), 2).steps] })]),
+  "start work": (v) => put(v, [...items(v), turn(next(v), 0, { ended: undefined, steps: [ran(`t${next(v)}`, 0)] })]),
+  "step": (v) => last(v, (t) => ({ ...t, steps: [...t.steps, ran(t.id, t.steps.length)] })),
   "older": older,
   "narrow": () => pane.set({ ...pane(), w: 420 }),
   "low": () => pane.set({ ...pane(), h: 350 }),
@@ -105,7 +109,7 @@ function Fixture() {
   return (
     <View class="flex-1 flex-row">
       <View style={{ width: 200 }}>
-        <Each of={Object.keys(acts)}>{(a) => <View role="button" accessibilityLabel={`do ${a()}`} onPress={() => acts[a()](shown() || was)} style={{ height: 20 }} />}</Each>
+        <Each of={Object.keys(acts)}>{(a) => <View role="button" accessibilityLabel={`do ${a()}`} onPress={() => acts[a()](shown() || was)} style={{ height: 16 }} />}</Each>
       </View>
       <View style={{ width: pane().w, height: pane().h }}>
         <Each of={shown() ? [shown()] : []} key={(v) => v}>{(v) => <Chat pane="p1" view={v()} focused />}</Each>

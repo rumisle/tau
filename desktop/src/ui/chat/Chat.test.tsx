@@ -239,3 +239,64 @@ test("the page a chat begins with, scrolled in a low pane with its window behind
   const { place, newest, n } = JSON.parse(app.texts("id:probe").join(""));
   expect([n, place.end, newest]).toEqual([30, true, true]);
 }, SLOW);
+
+test("a run of steps opens and closes under the pointer: at the end, further up, and with too little below it", async () => {
+  const c = await chat("work");
+  const at = () => Math.round(c.app.layout("label:Ran 20 commands")!.y);
+  const press = async () => {
+    await c.app.press("label:Ran 20 commands");
+    // On every frame of the way, not only after it.
+    const ys = [];
+    for (let i = 0; i < 20; i++) {
+      await c.app.wait(16);
+      ys.push(at());
+    }
+    return [...new Set(ys)];
+  };
+  const y = at();
+  expect(await press()).toEqual([y]);
+  expect((await c.run()).follows).toBe(false);
+  expect(await press()).toEqual([y]);
+  expect(state(await c.run())).toEqual(END);
+  await press();
+  await c.run(200);
+  expect(await press()).toEqual([y - 200]);
+  expect((await c.run()).button).toBe(false);
+  // The empty space goes as one scrolls up.
+  await c.run(-80);
+  expect(at()).toBe(y - 120);
+  await c.app.scroll("id:transcript", 60).catch(() => {});
+  await c.run();
+  expect(at()).toBe(y - 120);
+}, SLOW);
+
+test("what comes fills the empty space a closed run left, is read there, and then is followed", async () => {
+  const c = await chat("work");
+  await c.app.press("label:Ran 20 commands");
+  await c.run(200);
+  await c.app.press("label:Ran 20 commands");
+  const was = await c.run();
+  const now = await c.run("ask");
+  expect([now.top, now.seen]).toEqual([was.top, true]);
+  expect(state(await c.run(...Array(8).fill("say more")))).toEqual(END);
+}, SLOW);
+
+test("opened while the agent works, a run stays where it is as steps come; closed, its end is followed again", async () => {
+  const c = await chat("start work");
+  const at = () => Math.round(c.app.layout("label:Working")!.y);
+  const y = at();
+  await c.app.press("label:Working");
+  const more = await c.run("step", "step", "step", "step");
+  expect([at(), more.follows]).toEqual([y, false]);
+  await c.app.press("label:Working");
+  expect(state(await c.run("step"))).toEqual(END);
+}, SLOW);
+
+test("in a chat that never scrolled, a step opened and closed leaves it following", async () => {
+  const c = await chat("empty", "start work");
+  await c.app.press("label:Working");
+  await c.app.wait(700);
+  await c.app.press("label:Working");
+  await c.run("step", "ask");
+  expect(state(await c.run(...Array(24).fill("say more")))).toEqual(END);
+}, SLOW);

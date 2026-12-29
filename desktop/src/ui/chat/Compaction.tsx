@@ -8,9 +8,9 @@ import * as X from "../../transcript";
 import { Icon } from "../Icon";
 import { PARTS, sizes } from "./Answer";
 import { Ring } from "./Context";
-import { elapsed, Glint, Mark, opening, tokens } from "./parts";
+import { elapsed, fold, Glint, Mark, opening, tokens } from "./parts";
 
-export function CompactionView(props: { item: X.Compaction; view: string }) {
+export function CompactionView(props: { item: X.Compaction; view: string; pane: string }) {
   const chosen = opening(untracked(() => props.item.id));
   const open = () => !!chosen();
   const c = () => props.item;
@@ -20,7 +20,7 @@ export function CompactionView(props: { item: X.Compaction; view: string }) {
     <Collapsible open={open() && !!c().done} reveal revealSpring={SPRING_PHYSICS} content={<If when={c().done}>{(d) => <Summary done={d()} window={M.choiceOf(props.view).model.window} />}</If>}>
       <View style={{ gap: z(8) }} class="flex-row items-center">
         <View style={{ height: RULE.width, flex: 1, backgroundColor: RULE.color }} />
-        <If when={c().unused} else={<If when={c().done} else={<Compacting since={c().since} />}><Compacted enters={!was} open={open()} onPress={() => chosen.set(!open())} /></If>}>
+        <If when={c().unused} else={<If when={c().done} else={<Compacting since={c().since} />}><Compacted enters={!was} open={open()} onPress={() => fold(props.pane, chosen, !open())} /></If>}>
           {(why) => (
             <View style={{ height: CHAT.row.height, flexShrink: 1, paddingHorizontal: CHAT.row.reach }} class="justify-center">
               <Text style={{ numberOfLines: 1, fontSize: CHAT.small, color: INK.quiet }}>{why()}</Text>

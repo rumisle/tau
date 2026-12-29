@@ -4,6 +4,8 @@
 
 - Photos: a click on one in the message field opens it, as in the chat. Copy (⌘C) and Save As… (⌘S) in the viewer, and in
   the right-click menu, which files have too. Wide ones are no longer cropped in the chat.
+- Opening or closing a run of steps leaves its line under the pointer, also at the end of a chat, so a second click
+  closes what the first one opened.
 - Stop is in the accent colour, as Send is, and so is "working for" above a chat.
 
 ## 0.1.1

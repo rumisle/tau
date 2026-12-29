@@ -169,5 +169,8 @@ What turned out different from the design above, and why.
   that was opened or a pane that got narrower.
 - **Read is what was in view.** A chat opened above its newest stays unread, with the button's dot, until that is reached;
   left before, it is so again the next time.
+- **What is opened or closed stays under the pointer.** Opening a run of steps ends following, and what is under its line
+  moves down. Closing it, the line stays too: where too little is left under it to fill the pane, there is empty space,
+  which goes as one scrolls up or as something comes.
 - What is read stays where it is while the field grows, the pane splits and joins, and older turns load above.
 - At the end, the end stays in the pane on every frame as its room changes (a split, a pane dragged, the window).

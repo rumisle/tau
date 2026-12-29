@@ -15,7 +15,7 @@ import { marksOf } from "../../find";
 import { PARTS, plainOf, sizes } from "./Answer";
 import { Marked, marksIn, Spot, standsAt } from "./Marks";
 import { Files } from "./Files";
-import { arrival, duration, elapsed, Glint, Mark, opening, plural, Row } from "./parts";
+import { arrival, duration, elapsed, fold, Glint, Mark, opening, plural, Row } from "./parts";
 import { DragPill } from "../Dragged";
 
 const TOOLS: Record<string, { name: string; icon: IconName }> = {
@@ -44,8 +44,8 @@ const spanOf = (steps: X.Step[]) => {
 };
 
 export function Run(props: { steps: X.Step[]; going: boolean; pane: string; retry?: string }) {
-  // A single step is shown as itself.
-  const alone = () => (!props.going && props.steps.length === 1 ? props.steps[0] : undefined);
+  // A single step is shown as itself, unless it was opened as a run while the agent worked.
+  const alone = () => (!props.going && props.steps.length === 1 && !opening(`run:${props.steps[0].id}`)() ? props.steps[0] : undefined);
   return (
     <View style={{ paddingTop: CHAT.space.work }}>
       <If when={X.detailOf(props.pane) === "every"} else={<If when={alone()} else={<Line {...props} />}>{(step) => <StepRow step={step()} every={false} pane={props.pane} />}</If>}>
@@ -85,7 +85,7 @@ function Line(props: { steps: X.Step[]; going: boolean; pane: string; retry?: st
         time={props.going ? (!open() && props.steps.some(X.isRunning) ? running() : "") : spanOf(props.steps) ? duration(spanOf(props.steps)) : ""}
         opens={props.steps.length > 0}
         open={open()}
-        onToggle={() => chosen().set(!open())}
+        onToggle={() => fold(props.pane, chosen(), !open())}
         face={(hot, opened) => (
           <Ticker
             item={front}
@@ -323,7 +323,7 @@ function StepRow(props: { step: X.Step; every: boolean; pane: string }) {
       bad={!!bad() || (s().kind === "notice" && !!(s() as X.StepOf<"notice">).notice.failed)}
       opens={holds()}
       open={open()}
-      onToggle={() => chosen.set(props.every ? !whole() : !open())}
+      onToggle={() => fold(props.pane, chosen, props.every ? !whole() : !open())}
       face={(hot, opened) => (
         <View style={{ gap: CHAT.row.gap, flexShrink: 1, minWidth: 0 }} class="flex-row items-center">
           <Mark icon={markOf(untracked(s))} strong={X.isRunning(s())} chevron={hot()} open={props.every ? whole() : opened()} />
