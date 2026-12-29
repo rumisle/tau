@@ -5,6 +5,7 @@ import { failed } from "../../notice";
 import { allowed, askToNotify, notifying, setNotifying } from "../../server/notify";
 import { order, setOrder } from "../../recent";
 import * as S from "../../state";
+import { NOTIFICATION_SETTINGS, SYSTEM_SETTINGS } from "../../system";
 import { type Appearance, appearance, setAppearance } from "../../theme";
 import { setZoom, zoom, ZOOMS } from "../../zoom";
 import { Picture, PICTURE_RING, Sketch } from "../Sketch";
@@ -23,7 +24,6 @@ const ORDERS = [
   { value: "bar" as const, label: "The next tab" },
   { value: "used" as const, label: "The last used tab" },
 ];
-const SYSTEM_NOTIFICATIONS = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 
 export function General() {
   const heading = (words: string) => <Text style={{ paddingLeft: PICTURE_RING, paddingBottom: SPACE.near, fontSize: 12.5, lineHeight: 16, fontWeight: "500", color: INK.soft }}>{words}</Text>;
@@ -69,12 +69,12 @@ export function General() {
         </Row>
       </Group>
       <Group title="Notifications">
-        <Row label="When a chat finishes" detail={allowed() === "denied" ? "Turned off in System Settings" : undefined}>
+        <Row label="When a chat finishes" detail={allowed() === "denied" ? `Turned off in ${SYSTEM_SETTINGS}` : undefined}>
           <If
             when={allowed() === "denied"}
             else={<Toggle label="When a chat finishes" on={allowed() === "granted" && notifying()} onChange={(on) => (setNotifying(on), on && allowed() !== "granted" && void askToNotify())} />}
           >
-            <Press label="Open System Settings" onPress={() => void openUrl(SYSTEM_NOTIFICATIONS).catch(failed("Couldn't open System Settings"))} />
+            <Press label={`Open ${SYSTEM_SETTINGS}`} onPress={() => void openUrl(NOTIFICATION_SETTINGS).catch(failed(`Couldn't open ${SYSTEM_SETTINGS}`))} />
           </If>
         </Row>
       </Group>

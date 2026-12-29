@@ -125,3 +125,10 @@ would make it look like one more of them.
 
 Where arithmetic and the eye disagree the eye is right: an icon sits half a point
 under its row's middle in a header (`DROP`), a tab's title one above (`LIFT`).
+
+## On Windows
+
+The same design, with what the system does itself left to it: the window's edge and its buttons, Mica behind the window
+(`backdrop: "sidebar"`), Segoe UI. Popups are opaque, as Windows blurs nothing within a window. The window's buttons are on
+the right, where panes have theirs, so without a title bar the panes start below a strip (`STRIP`). There is no menu bar:
+the command palette has every command.

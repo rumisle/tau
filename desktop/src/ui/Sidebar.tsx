@@ -8,7 +8,7 @@ import { ChatDot } from "./chat/ChatDot";
 import { openSettings } from "../settings";
 import * as S from "../state";
 import { isNamed } from "./Chats";
-import { Icon, type IconName, iconOf, TabIcon } from "./Icon";
+import { Icon, type IconName, iconOf, PALETTE, TabIcon } from "./Icon";
 import { NewsDot, Hint } from "./TitleBar";
 import { tabMenu } from "./Menus";
 import { type Dragged, dragged, dropped } from "./drag";
@@ -49,7 +49,7 @@ export function SideBar() {
       <Button icon="sidebar" label={S.sidebarShown() ? "Hide Sidebar" : "Show Sidebar"} command="Toggle Sidebar" x={SIDE.toggle} onPress={S.toggleSidebar} />
       <If when={S.sidebarShown()}>
         <Button icon="inbox" label="Show Activity" command="Show Activity" x={SIDE.buttons[0]} lit={popupIn(w) === "activity"} dot={anyUnread()} onPress={() => openPopup(w, "activity")} />
-        <Button icon="command" label="Command Palette" command="Command Palette…" x={SIDE.buttons[1]} lit={popupIn(w) === "palette"} onPress={() => openPopup(w, "palette")} />
+        <Button icon={PALETTE} label="Command Palette" command="Command Palette…" x={SIDE.buttons[1]} lit={popupIn(w) === "palette"} onPress={() => openPopup(w, "palette")} />
         <Button icon="plus" label="New Tab" command="New Tab" x={SIDE.buttons[2]} onPress={() => S.newTab(w)} />
       </If>
     </View>

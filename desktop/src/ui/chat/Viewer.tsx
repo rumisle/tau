@@ -1,8 +1,9 @@
 import { createMotion, effect, Image, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { photo } from "../../commands";
 import type { FileRef } from "../../files";
-import { CONTROL, DARK } from "../../look";
+import { CONTROL, DARK, STRIP } from "../../look";
 import { SPRING_PHYSICS } from "../../motion";
+import { MAC } from "../../system";
 import { copyPhoto, fileMenu, open, saveAs } from "../../taking";
 import { Icon, type IconName } from "../Icon";
 import { Hint } from "../TitleBar";
@@ -50,10 +51,10 @@ function Large(props: { files: FileRef[]; at: number; view: string }) {
       <If when={props.at < props.files.length - 1}>
         <Round icon="chevron" label="Next" style={{ right: 18, top: "50%", marginTop: -17 }} onPress={() => step(1)} />
       </If>
-      <Round icon="copy" label="Copy Photo" keys="⌘C" style={{ right: 150, top: 14 }} onPress={() => copyPhoto(file(), props.view)} />
-      <Round icon="download" label="Save As…" keys="⌘S" style={{ right: 106, top: 14 }} onPress={() => saveAs(file(), props.view)} />
-      <Round icon="openIn" label="Open in Preview" style={{ right: 62, top: 14 }} onPress={() => open(file(), props.view)} />
-      <Round icon="x" label="Close" style={{ right: 18, top: 14 }} onPress={close} />
+      <Round icon="copy" label="Copy Photo" keys={keymap.label("mod+c")} style={{ right: 150, top: STRIP + 14 }} onPress={() => copyPhoto(file(), props.view)} />
+      <Round icon="download" label="Save As…" keys={keymap.label("mod+s")} style={{ right: 106, top: STRIP + 14 }} onPress={() => saveAs(file(), props.view)} />
+      <Round icon="openIn" label={MAC ? "Open in Preview" : "Open"} style={{ right: 62, top: STRIP + 14 }} onPress={() => open(file(), props.view)} />
+      <Round icon="x" label="Close" style={{ right: 18, top: STRIP + 14 }} onPress={close} />
     </View>
   );
 }

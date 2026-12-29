@@ -1,7 +1,7 @@
 // The workspace: windows show sessions, sessions have tabs, and tabs have panes. These are plain functions; state.ts
 // applies them. Actions take the ID of the window they happen in, and modify a `Change`.
 
-import { BAR, SIDEBAR } from "./look";
+import { BAR, SIDEBAR, STRIP } from "./look";
 import * as T from "./tree";
 import type { Dir, Place, Rect, Tree } from "./tree";
 
@@ -107,7 +107,7 @@ export type Sizes = Record<string, { w: number; h: number }>;
 export function area(ws: Workspace, sizes: Sizes, w: string): Rect {
   const { w: width, h } = sizes[w] ?? { w: 1600, h: 900 };
   const left = chrome(ws, w) === "sidebar" ? SIDEBAR : T.GAP;
-  const top = chrome(ws, w) === "tabs" ? BAR : T.GAP;
+  const top = chrome(ws, w) === "tabs" ? BAR : STRIP || T.GAP;
   return { x: left, y: top, w: width - left - T.GAP, h: h - top - T.GAP };
 }
 

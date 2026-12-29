@@ -5,6 +5,7 @@ import { type Command, COMMANDS, keysFor, usedBy } from "../../commands";
 import { canonical, forgetRecorded, record, recorded, unfit } from "../../keys";
 import { BUTTON, CONTROL, INK, QUIET, RADIUS, TONE } from "../../look";
 import { recording } from "../../menu";
+import { MAC } from "../../system";
 import { Hint } from "../TitleBar";
 import { Icon } from "../Icon";
 import { Empty, Focus, Group, Row, Search, SET, sure } from "./parts";
@@ -53,7 +54,7 @@ export function Shortcuts() {
   const groups = computed(() => {
     const words = query().trim().toLowerCase();
     // Matches names and keys, written either way: "cmd+k" or "⌘K".
-    const shown = COMMANDS.filter((c) => [c.label, ...keysFor(c).flatMap((k) => [k.replace("mod", "cmd"), keymap.label(k)])].join(" ").toLowerCase().includes(words));
+    const shown = COMMANDS.filter((c) => [c.label, ...keysFor(c).flatMap((k) => [k.replace("mod", MAC ? "cmd" : "ctrl"), keymap.label(k)])].join(" ").toLowerCase().includes(words));
     return [
       { title: "Window", commands: shown.filter((c) => !c.group) },
       { title: "Panes", commands: shown.filter((c) => c.group) },

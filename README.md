@@ -44,6 +44,11 @@ tau status
 [Download tau.dmg](https://github.com/rumisle/tau/releases/latest/download/tau.dmg) (Apple silicon, macOS 14 or later). It
 updates itself. Building it: desktop/README.md.
 
+## Windows app
+
+[Download tau-setup.exe](https://github.com/rumisle/tau/releases/latest/download/tau-setup.exe) (Windows 11, x64). It
+updates itself. It is not signed, so Windows warns the first time: More info > Run anyway.
+
 ## iOS app
 
 TestFlight by invitation, or build `ios/` (ios/README.md). Add the server in Settings > Servers.

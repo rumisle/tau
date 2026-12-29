@@ -2,6 +2,7 @@
 
 ## 0.1.3
 
+- tau for Windows 11: `tau-setup.exe` on the release page. It updates itself as the Mac app does.
 - Stop is ⇧Esc now, the same on every system. It was ⌃C.
 
 ## 0.1.2

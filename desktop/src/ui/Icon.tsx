@@ -1,4 +1,5 @@
 import { Image, View } from "nsh";
+import { MAC } from "../system";
 import { type IconName, ICONS } from "./icons";
 export type { IconName } from "./icons";
 
@@ -29,6 +30,9 @@ export function Icon(props: { name: IconName; size: number; color: string; drop?
     />
   );
 }
+
+/** The palette's icon: a Mac keyboard has the other one on it. */
+export const PALETTE: IconName = MAC ? "command" : "search";
 
 export const iconOf = (kind: string | undefined): IconName => (kind === "new" ? "newTab" : kind === "channel" ? "hash" : "chatTab");
 

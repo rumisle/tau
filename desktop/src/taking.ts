@@ -6,6 +6,7 @@ import { FileDialog, Menu, openPath, revealPath } from "nsh/desktop";
 import { linkOf } from "./chat";
 import { type FileRef, readBytes, WRITES } from "./files";
 import { failed, say } from "./notice";
+import { SHOW_FILE } from "./system";
 
 /** Its path here, downloaded first if needed, or a temporary URL if it is too large to keep. */
 const place = async (f: FileRef, view: string) => f.path ?? (await linkOf(view)!.file(f));
@@ -41,7 +42,7 @@ export const fileMenu = (f: FileRef, view: string, at: { x: number; y: number })
       { label: "Save As…", onSelect: () => saveAs(f, view) },
       { type: "separator" as const },
       { label: "Open", onSelect: () => open(f, view) },
-      { label: "Show in Finder", onSelect: () => void place(f, view).then(revealPath).catch(failed(`Couldn't show ${f.name}`)) },
+      { label: SHOW_FILE, onSelect: () => void place(f, view).then(revealPath).catch(failed(`Couldn't show ${f.name}`)) },
     ],
     at,
   );

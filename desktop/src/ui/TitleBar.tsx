@@ -7,7 +7,7 @@ import { hintOf, openPopup, popupIn } from "../commands";
 import { Tooltip } from "nsh/base";
 import { isMarked } from "../chat";
 import * as S from "../state";
-import { Icon, iconOf, TabIcon } from "./Icon";
+import { Icon, type IconName, iconOf, PALETTE, TabIcon } from "./Icon";
 import { barMenu, tabMenu } from "./Menus";
 import { anyUnread, doing, withState } from "../server/link";
 import { ready } from "../updates";
@@ -91,7 +91,7 @@ function Face(props: {
           <Icon name="muted" size={14} color={INK.quiet} />
         </If>
         <If when={!props.away?.() && props.digit?.()}>
-          {(n) => <Keycap text={`⌘${n()}`} shown={() => S.commandHeld()?.on === true} />}
+          {(n) => <Keycap text={keymap.label(`mod+${n()}`)} shown={() => S.commandHeld()?.on === true} />}
         </If>
         <If when={!props.away?.() && !props.digit?.() && props.hovered?.() && !narrow() && props.onClose}>
           <View
@@ -370,7 +370,7 @@ export function Hint(props: { label: string; keys?: string; end?: boolean }) {
 
 const TITLE_BUTTON = { w: 33, h: CONTROL.bar.height };
 
-function Button(props: { icon: "inbox" | "command" | "plus"; label: string; keys?: string; end?: boolean; lit?: boolean; dot?: boolean; onPress?: () => void }) {
+function Button(props: { icon: IconName; label: string; keys?: string; end?: boolean; lit?: boolean; dot?: boolean; onPress?: () => void }) {
   const hovered = signal(false);
   return (
     <View
@@ -411,7 +411,7 @@ export function TitleBar() {
   return (
     <View
       desktop={{ windowDrag: true }}
-      style={{ height: BAR, paddingLeft: win.titleBar().left + 12, paddingRight: 9, opacity: S.inFront(win) ? 1 : BEHIND }}
+      style={{ height: BAR, paddingLeft: win.titleBar().left + 12, paddingRight: win.titleBar().right + 9, opacity: S.inFront(win) ? 1 : BEHIND }}
       class="flex-row items-center"
     >
       <View
@@ -461,7 +461,7 @@ export function TitleBar() {
           </View>
         </If>
         <Button icon="inbox" label="Show Activity" keys={hintOf("Show Activity")} lit={popupIn(w) === "activity"} dot={anyUnread()} onPress={() => openPopup(w, "activity")} />
-        <Button icon="command" label="Command Palette" keys={hintOf("Command Palette…")} lit={popupIn(w) === "palette"} onPress={() => openPopup(w, "palette")} />
+        <Button icon={PALETTE} label="Command Palette" keys={hintOf("Command Palette…")} lit={popupIn(w) === "palette"} onPress={() => openPopup(w, "palette")} />
         <Button icon="plus" label="New Tab" keys={hintOf("New Tab")} end onPress={() => S.newTab(w)} />
       </View>
     </View>

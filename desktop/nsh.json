@@ -31,7 +31,8 @@
         "http",
         "https",
         "mailto",
-        "x-apple.systempreferences"
+        "x-apple.systempreferences",
+        "ms-settings"
       ]
     }
   },

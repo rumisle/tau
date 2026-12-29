@@ -5,6 +5,7 @@ import { BEHIND, INK, OFF, QUIET, RADIUS, RAISED, RULE, SPACE } from "../../look
 import { type Link, labelOf, links, statusWords } from "../../server/link";
 import { canStep, go, type Page, type Place, pickServer, place, server, settingsOpen, step, titles } from "../../settings";
 import * as S from "../../state";
+import { MAC } from "../../system";
 import { THEMES } from "../../themes";
 import { Icon, type IconName } from "../Icon";
 import { front } from "../../notice";
@@ -31,7 +32,7 @@ const GREY: [string, string] = ["#a9aeb5", "#7d838b"];
 const APP: Entry[] = [
   { page: "general", label: "General", icon: "gear", tint: GREY, finds: ["Color Scheme", "Dark Mode", "Tab Layout", "Text Size", "Next Tab", "Notifications"] },
   { page: "themes", label: "Themes", icon: "palette", tint: ["#ff9f5a", "#e0457b"], finds: ["Accent Color", ...THEMES.map((t) => t.name)] },
-  { page: "shortcuts", label: "Shortcuts", icon: "command", tint: ["#8b9097", "#4d5259"], finds: COMMANDS.map((c) => c.label.replace("…", "")) },
+  { page: "shortcuts", label: "Shortcuts", icon: MAC ? "command" : "keyboard", tint: ["#8b9097", "#4d5259"], finds: COMMANDS.map((c) => c.label.replace("…", "")) },
 ];
 const OF_SERVER: Entry[] = [
   { page: "accounts", label: "Accounts", icon: "users", tint: ["#59d08c", "#1f9f56"], finds: ["Add Account", "Plan Limits", "API Keys"] },
@@ -100,7 +101,7 @@ export function Settings() {
   return (
     <View class="flex-1 flex-row" style={{ backgroundColor: SET.content }}>
       <View style={{ width: SIDE, backgroundColor: SET.side, borderRightWidth: RULE.width, borderColor: RULE.color }}>
-        <View desktop={{ windowDrag: true }} style={{ height: BAR }} />
+        <View desktop={{ windowDrag: true }} style={{ height: MAC ? BAR : SPACE.near }} />
         <View style={{ paddingHorizontal: SPACE.row, paddingTop: SPACE.row, paddingBottom: SPACE.text }}>
           <Search value={query()} placeholder="Search settings" onChange={(v) => query.set(v)} onSubmit={() => found()[0] && open(found()[0])} />
         </View>

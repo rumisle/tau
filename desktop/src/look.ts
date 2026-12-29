@@ -3,6 +3,7 @@
 import type { MacOsBackdropMaterial } from "nsh";
 import { token } from "nsh";
 import { dark, shade, themed, thin, tint } from "./theme";
+import { MAC } from "./system";
 import { zoomed } from "./zoom";
 
 export const INK = {
@@ -142,6 +143,8 @@ export const PANE = themed({
 });
 
 export const BAR = 46;
+/** Windows has the window's buttons on the right, where a pane has its own. Without a title bar, panes start below them. */
+export const STRIP = MAC ? 0 : 36;
 export const KEYCAP_FADE = { in: 100, out: 80 };
 /** Optical offsets for icons. */
 export const DROP = { tab: 0, row: 1.8, header: 0.5 };
@@ -149,14 +152,14 @@ export const LIFT = { tab: 1, session: 1 };
 export const SIDEBAR = 240;
 export const SIDE = {
   controls: { x: 18, y: 18 },
-  line: 25,
+  line: MAC ? 25 : STRIP / 2,
   /** The x of each button's centre. */
-  toggle: 107,
+  toggle: MAC ? 107 : 27,
   buttons: [156, 186, 215.5],
   /** Where a pane's header starts to clear the window buttons. */
   clear: 123,
   clearAlone: 87,
-  top: 44,
+  top: STRIP || 44,
   host: 32,
   label: 25.5,
   row: 32,
@@ -211,7 +214,8 @@ export const TAB = themed({
 
 export const HEADER = { height: 36, left: 13, buttons: 13, pitch: 24, right: 11.5 };
 
-export const RIM = themed({
+/** Windows draws a window's edge itself. */
+export const RIM = !MAC ? {} : themed({
   borderRadius: 16,
   boxShadow:
     "inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 3px 3px -2px rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(255, 255, 255, 0.75)",
@@ -221,7 +225,7 @@ export const RIM = themed({
 
 /** The hairline is a border, because a shadow without blur is not drawn around a view with a backdrop. */
 const GLASS_PANEL = {
-  ground: () => (thin("popup", dark() ? 0.72 : 0.35)),
+  ground: () => (MAC ? thin("popup", dark() ? 0.72 : 0.35) : token("popup")),
   shadow: () => `0 10px 32px rgba(0, 0, 0, ${dark() ? 0.43 : 0.18})`,
 };
 

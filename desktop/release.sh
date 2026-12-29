@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds the app to publish, on a Mac: signed with a Developer ID, notarized by Apple, in a disk image to download and
 # an archive the app updates itself from. scripts/release.sh runs it (docs/release.md, which says what the keys are).
-# Usage: desktop/release.sh <build number> <notes file> <base url>   -> desktop/.nsh/release/
+# Usage: desktop/release.sh <build number>   -> desktop/.nsh/release/
 set -euo pipefail
-build="$1" notes="$PWD/$2" url="$3"
+build="$1"
 cd "$(dirname "$0")"
 keys="$HOME/.config/tau"
 [ -f "$keys/release.env" ] && . "$keys/release.env"
@@ -42,6 +42,5 @@ spctl --assess --type execute "$app"
 
 archive="tau-$version-macos-$(uname -m | sed s/arm64/aarch64/).tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$(dirname "$app")" tau.app
-(cd "$out" && nsh update-manifest "$archive" --entry "$OLDPWD" --notes "$notes" --key "$keys/update.secret" --base-url "$url")
 rm "$out/notary.log"
 ls -l "$out"

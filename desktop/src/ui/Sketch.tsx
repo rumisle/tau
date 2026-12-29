@@ -2,6 +2,7 @@
 
 import { type JSX, Text, untracked, View } from "nsh";
 import { INK } from "../look";
+import { MAC } from "../system";
 import { dark } from "../theme";
 
 type Tabs = "tabs" | "sidebar";
@@ -35,7 +36,7 @@ export function Sketch(props: { tabs: Tabs; look?: "light" | "dark" | "both"; si
 function Small(props: { tabs: Tabs; look: "light" | "dark"; n: number }) {
   const { n, tabs } = untracked(() => ({ n: props.n, tabs: props.tabs }));
   const c = () => LOOKS[props.look];
-  const dots = (
+  const dots = MAC && (
     <View style={{ gap: 1.5 * n }} class="flex-row items-center">
       <Each of={["#ff5f57", "#febc2e", "#28c840"]}>{(d) => <View style={{ width: 3 * n, height: 3 * n, borderRadius: 1.5 * n, backgroundColor: d() }} />}</Each>
     </View>
@@ -52,7 +53,7 @@ function Small(props: { tabs: Tabs; look: "light" | "dark"; n: number }) {
         </View>
       ) : (
         <View style={{ width: 14 * n, gap: 2 * n }}>
-          <View style={{ paddingBottom: n }}>{dots}</View>
+          {dots && <View style={{ paddingBottom: n }}>{dots}</View>}
           {tab(true, 14)}
           {tab(false, 14)}
           {tab(false, 14)}

@@ -4,10 +4,11 @@
 import { openUrl, signal, untracked } from "nsh";
 import * as Updater from "nsh/updater";
 import { failed, say } from "./notice";
+import { INSTALLER } from "./system";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const DOWNLOAD = "https://github.com/rumisle/tau/releases/latest/download/tau.dmg";
+const LATEST = "https://github.com/rumisle/tau/releases/latest/download/";
 
 /** The version that is downloaded and waits for the app to quit. */
 export const ready = signal<string | null>(null);
@@ -49,7 +50,7 @@ export async function checkForUpdates() {
     const found = await fetch();
     if (!found) say("tau is up to date");
     else if (found.installs) say(`tau ${found.version} is ready to install`, 8000, { label: "Relaunch", run: relaunch });
-    else say(`tau ${found.version} is out`, 8000, { label: "Download", run: () => void openUrl(DOWNLOAD) });
+    else say(`tau ${found.version} is out`, 8000, { label: "Download", run: () => void openUrl(LATEST + INSTALLER) });
   } catch (e) {
     failed("Couldn't update tau")(e);
   }

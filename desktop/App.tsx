@@ -13,7 +13,8 @@ import * as Lab from "./src/lab";
 import { listenForLinks } from "./src/links";
 import { keepMenu } from "./src/menu";
 import { LAB } from "./src/mode";
-import { BAR, CONTROLS, GLASS, KEYCAP_FADE, RIM, SIDE } from "./src/look";
+import { MAC, MOD_KEY, WINDOWS } from "./src/system";
+import { BAR, CONTROLS, GLASS, KEYCAP_FADE, RIM, SIDE, STRIP } from "./src/look";
 import { SideBar, Sidebar } from "./src/ui/Sidebar";
 import { SettingsWindow } from "./src/ui/settings/Settings";
 import { Notice } from "./src/ui/Notice";
@@ -96,14 +97,14 @@ function Shell() {
     const origin = screen ? { x: within(base.origin.x, size.width, screen.origin.x, screen.size.width), y: within(base.origin.y, size.height, screen.origin.y, screen.size.height) } : base.origin;
     win.setBounds({ origin, size });
   });
-  effect(() => win.set({ titleBar: { style: "hidden", height: BAR, controlsOffset: S.chrome(w) === "tabs" ? CONTROLS : SIDE.controls } }));
+  effect(() => win.set({ titleBar: { style: "hidden", height: S.chrome(w) === "tabs" ? BAR : STRIP || BAR, controlsOffset: S.chrome(w) === "tabs" ? CONTROLS : SIDE.controls } }));
   let holding: ReturnType<typeof setTimeout> | undefined;
   const command = (e: KeyEvent, down: boolean) => {
     Recent.modifier(e.key, down);
     clearTimeout(holding);
-    if (down && e.key === "Meta" && !e.repeat) {
+    if (down && e.key === MOD_KEY && !e.repeat) {
       holding = setTimeout(() => S.commandHeld.set({ w, on: true }), COMMAND_HOLD);
-    } else if (S.commandHeld()?.w === w && S.commandHeld()?.on && (!down || e.key !== "Meta")) {
+    } else if (S.commandHeld()?.w === w && S.commandHeld()?.on && (!down || e.key !== MOD_KEY)) {
       const fading = { w, on: false };
       S.commandHeld.set(fading);
       setTimeout(() => S.commandHeld() === fading && S.commandHeld.set(null), KEYCAP_FADE.out);
@@ -143,7 +144,7 @@ function Shell() {
       <If when={S.style() === "sidebar" && !S.win(w).alone}>
         <SideBar />
       </If>
-      <If when={S.win(w).alone}>
+      <If when={S.win(w).alone || (STRIP && S.chrome(w) !== "tabs")}>
         <View desktop={{ windowDrag: true }} style={{ position: "absolute", left: 0, top: 0, right: 0, height: S.area(w).y }} />
       </If>
       <TearCard />
@@ -164,7 +165,7 @@ function screenOf(at: Bounds | undefined): Bounds | undefined {
 const COMMAND_HOLD = 700;
 
 S.load().then(loadDrafts).then(loadSetup).then(loadServers).then(listenForLinks);
-keepMenu();
+if (MAC) keepMenu();
 S.onWindowFront((w) => (w === "main" && !mainOpen() ? mainOpen.set(true) : Window.get(w)?.focus()));
 
 /** Closing the main window leaves the app in the Dock, as Mac apps do. */
@@ -182,7 +183,8 @@ function AppWindow(props: { id: string }) {
       defaultPosition={S.win(props.id).at ?? "center"}
       restoreBounds
       titleBar={{ style: "hidden", height: BAR, controlsOffset: CONTROLS }}
-      transparent
+      transparent={MAC}
+      backdrop={WINDOWS ? "sidebar" : undefined}
       onOpenChange={(e) => !e.open && (props.id === "main" ? mainOpen.set(false) : S.closeWindow(props.id))}
     >
       <Shell />

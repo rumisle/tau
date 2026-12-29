@@ -6,6 +6,7 @@ import { CHAT } from "../../look";
 import { type FileRef, forget, hold, isThere, release } from "../../files";
 import { say } from "../../notice";
 import * as S from "../../state";
+import { MAC } from "../../system";
 import { stop } from "../../chat";
 import { onRestore } from "../../server/link";
 import { runningTurn } from "../../transcript";
@@ -86,7 +87,7 @@ export class Draft {
       return before ? this.editor.run(deleteRange(before)) : false;
     });
     // Large deletions get their own undo step. ⌃K is implemented here, because the editor lacks it.
-    const cuts = new RichEditorPlugin("cuts").captureKeys(["Alt-Backspace", "Mod-Backspace", "Alt-Delete", "Mod-x", "Ctrl-k"], (key) => {
+    const cuts = new RichEditorPlugin("cuts").captureKeys(["Alt-Backspace", "Mod-Backspace", "Alt-Delete", "Mod-x", ...(MAC ? ["Ctrl-k"] : [])], (key) => {
       this.step();
       return key === "Ctrl-k" && (this.cutLine(), true);
     });

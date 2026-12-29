@@ -6,6 +6,7 @@ import { ask } from "../../server/address";
 import { addServer, type Link, labelOf, type Settings, type Status } from "../../server/link";
 import { go, leave, step } from "../../settings";
 import * as S from "../../state";
+import { THIS_COMPUTER } from "../../system";
 import { ConnectForm } from "../Setup";
 import { Models } from "./Models";
 import { Badge, Choose, lively, Group, Press, Row, Toggle, Value, Words } from "./parts";
@@ -45,7 +46,7 @@ export function Server(props: { link: Link }) {
     const at = now()?.timeZone;
     return [
       ...(own ? [{ value: "", label: `Server's (${city(own)})` }] : []),
-      ...(zoneHere && zoneHere !== own ? [{ value: zoneHere, label: `This Mac's (${city(zoneHere)})` }] : []),
+      ...(zoneHere && zoneHere !== own ? [{ value: zoneHere, label: `${THIS_COMPUTER}'s (${city(zoneHere)})` }] : []),
       ...(at && at !== zoneHere ? [{ value: at, label: city(at) }] : []),
     ];
   };

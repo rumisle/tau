@@ -2,7 +2,7 @@
 
 import { batch, effect, LayoutAnimation, signal, Storage, untracked } from "nsh";
 import { currentWindow } from "nsh/desktop";
-import { BAR, SIDEBAR } from "./look";
+import { BAR, SIDEBAR, STRIP } from "./look";
 import { LAB } from "./mode";
 import { SPRING } from "./motion";
 import * as T from "./tree";
@@ -73,7 +73,7 @@ export function isMuted(view: string) {
 
 export function leastSize(w: string): { width: number; height: number } {
   const most = (axis: "row" | "column") => T.least(tab(w).tree, axis);
-  const bars = chrome(w) === "tabs" ? BAR + T.GAP : 2 * T.GAP;
+  const bars = chrome(w) === "tabs" ? BAR + T.GAP : (STRIP || T.GAP) + T.GAP;
   const sides = chrome(w) === "sidebar" ? SIDEBAR + T.GAP : 2 * T.GAP;
   return { width: Math.max(chrome(w) === "tabs" ? TITLE_LEAST : 0, sides + most("row")), height: bars + most("column") };
 }

@@ -7,7 +7,9 @@ A release of tau is one page on GitHub, `v<version>`, with everything in it:
 | `tau-server-<version>.tar.gz`, `install.sh` | The server (docs/deploy.md) |
 | `tau.dmg` | The Mac app, to install it the first time |
 | `tau-<version>-macos-aarch64.tar.gz` | The Mac app, as installed copies update themselves |
-| `latest.json`, `latest.json.sig` | What the app reads to find an update, and its signature |
+| `tau-setup.exe` | The Windows app, to install it the first time |
+| `tau-<version>-windows-x86_64.zip` | The Windows app, as installed copies update themselves |
+| `latest.json`, `latest.json.sig` | What both apps read to find an update, and its signature |
 
 `tau upgrade`, `install.sh` and the app all read the repository's latest release, so each release has all of them. The
 iOS app goes through TestFlight (`ios/scripts/testflight.sh`).
@@ -19,13 +21,24 @@ iOS app goes through TestFlight (`ios/scripts/testflight.sh`).
 2. Commit and push to main.
 3. `scripts/release.sh`. With `--build-only` it stops before publishing, with the files in `dist/v<version>/`.
 
-It checks the desktop client, builds the server here and the app on a Mac over ssh (`$TAU_MAC`, or the host in
-`~/.config/tau/mac`), and publishes only once every file is there. On the Mac, `desktop/release.sh` signs the app, has
+It checks the desktop client, builds the server here and the apps over ssh, on a Mac (`$TAU_MAC`, or the host in
+`~/.config/tau/mac`) and on Windows (`$TAU_WINDOWS`, or `~/.config/tau/windows`), and publishes only once every file is
+there. On the Mac, `desktop/release.sh` signs the app, has
 Apple notarize it, and starts it once in a home of its own. `~/.config/tau/release.env` there, if there is one, sets the
 environment it builds in.
 
+Windows needs NSH, Rust, Visual Studio's Build Tools (C++ and the Windows SDK) and Inno Setup 6, and a user who is an
+administrator with PowerShell as the ssh shell. `desktop/release.ps1` packages the app there and starts it once, on the desktop of that user, who must be signed in.
+
 A server must work with an app that is older, and an app with a server that is older, since each updates when its user
 wants.
+
+## Windows
+
+The Windows app is not signed: a certificate that Windows trusts costs money every year, and new ones warn too until
+enough people have run the app. So the first install says "Windows protected your PC", and goes on with More info > Run
+anyway. Where Smart App Control is on, Windows refuses the app altogether. Updates are checked against `update.secret`'s
+signature as on the Mac.
 
 ## Keys
 
