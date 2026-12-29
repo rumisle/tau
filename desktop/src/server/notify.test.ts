@@ -21,7 +21,7 @@ test("what is told of a chat: an answer that ended, a failure as such; nothing o
   expect(now(1, false, { id: entry })).toBe("");
   S.reset();
   S.newSession("main", "work", "a:1");
-  S.newTab("main", S.know({ id: "n2", kind: "chat", title: "Chat 2", detail: "" }));
+  S.newTab("main", S.know({ id: "n2", kind: "chat", title: "Chat 2" }));
   S.toggleMute("main", S.tab("main").id);
   expect(S.isMuted("n2")).toBe(true);
   expect(now(2, false)).toBe("");

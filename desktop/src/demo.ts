@@ -185,9 +185,9 @@ const host: Host = {
   },
 };
 
-onFresh((c, _, beside) => (beside ? c.ws.views[beside] : { id: newId(c, "v"), kind: "agent", title: `chat ${Object.keys(c.ws.views).length + 1}`, detail: "A new chat." }));
+onFresh((c, _, beside) => (beside ? c.ws.views[beside] : { id: newId(c, "v"), kind: "chat", title: `chat ${Object.keys(c.ws.views).length + 1}` }));
 
-const CHATS = new Set(["agent", "subagent", "chat"]);
+const CHATS = new Set(["subagent", "chat"]);
 const idOf = (v: string) => (CHATS.has(S.workspace().views[v]?.kind) ? Number(/^v(\d+)$/.exec(v)?.[1]) || undefined : undefined);
 onChat((v) => {
   const id = idOf(v);

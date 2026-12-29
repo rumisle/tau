@@ -460,7 +460,7 @@ export function SubagentView(props: { step: X.StepOf<"subagent"> }) {
   const going = () => X.isRunning(s());
   const running = elapsed(() => (going() ? s().at : undefined));
   const c = CHAT.subagent;
-  const view = (): S.ViewInfo => ({ id: s().view, kind: "subagent", title: s().name, detail: "" });
+  const view = (): S.ViewInfo => ({ id: s().view, kind: "subagent", title: s().name });
   const motion = arrival(untracked(() => s().id), { translateY: [6, 0] });
   return (
     <View style={{ paddingTop: CHAT.space.work, gap: CHAT.row.gap, ...motion }} class="flex-row">

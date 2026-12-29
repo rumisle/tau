@@ -6,13 +6,12 @@ import * as T from "./tree";
 import type { Dir, Place, Rect, Tree } from "./tree";
 
 /** The others are used by the demo. */
-export type ViewKind = "channel" | "chat" | "new" | "agent" | "subagent" | "shell" | "notes";
+export type ViewKind = "channel" | "chat" | "new" | "subagent";
 
 export interface ViewInfo {
   id: string;
   kind: ViewKind;
   title: string;
-  detail: string;
   host?: string;
 }
 
@@ -79,7 +78,7 @@ export function blank(): Workspace {
   return {
     sessions: [{ id: "s1", name: "tau", host: "", server: true, tabs: [t], active: "t1" }],
     windows: [{ id: "main", session: "s1", tab: "t1" }],
-    views: { v1: { id: "v1", kind: "new", title: WELCOME, detail: "", host: "" } },
+    views: { v1: { id: "v1", kind: "new", title: WELCOME, host: "" } },
     next: 10,
   };
 }
@@ -236,7 +235,7 @@ export function know(c: Change, ...views: ViewInfo[]) {
 }
 export const meet = (c: Change, view: ViewInfo) => c.ws.views[view.id] || know(c, view);
 
-export const newPage = (c: Change, host: string): ViewInfo => ({ id: newId(c, "v"), kind: "new", title: host ? "New Tab" : WELCOME, detail: "", host });
+export const newPage = (c: Change, host: string): ViewInfo => ({ id: newId(c, "v"), kind: "new", title: host ? "New Tab" : WELCOME, host });
 
 /** What a new pane or tab shows. The demo replaces it. */
 let fresh = (c: Change, host: string, _beside?: string): ViewInfo => newPage(c, host);

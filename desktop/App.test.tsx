@@ -15,7 +15,7 @@ test("the palette filters its commands as one types, and runs the highlighted on
 
 test("the arrows move the palette's highlight, which Return runs", async () => {
   const app = await open("./Lab.tsx", desktop);
-  const mains = () => app.texts().filter((t) => t === "main agent agent").length;
+  const mains = () => app.texts().filter((t) => t === "main agent").length;
   const before = mains();
   await app.keyboard.press("mod+shift+p");
   await app.type("text:Search commands and tabs", "new");
@@ -49,20 +49,20 @@ test("a pane dragged onto another tab goes there, beside that tab's pane, and th
   await app.keyboard.press("mod+d");
   await app.drag("id:header:p10", "id:tab:t2");
   expect(app.texts()).not.toContain("No messages yet");
-  expect(app.texts()).toContain("chat 8 agent");
+  expect(app.texts()).toContain("chat 8");
   await app.keyboard.press("mod+2");
   expect(app.texts()).toContain("No messages yet");
-  expect(app.texts()).toContain("pane p2, view v5");
+  expect(app.texts()).toContain("How fast should a search in the notes feel?");
 });
 
 test("the sidebar lists every session's tabs by host, and a press shows one", async () => {
   const app = await open("./Lab.tsx", desktop);
   await app.keyboard.press("mod+shift+s");
-  for (const t of ["This Mac", "Remote", "tau", "release", "server", "notes notes", "server log shell"]) {
+  for (const t of ["This Mac", "Remote", "tau", "release", "server", "notes", "server log"]) {
     expect(app.texts()).toContain(t);
   }
   await app.press("label:server log");
-  expect(app.texts()).toContain("pane p4, view v7");
+  expect(app.texts()).toContain("Did the server restart last night?");
   await app.keyboard.press("mod+/");
   expect(app.texts()).not.toContain("Remote");
   await app.keyboard.press("mod+/");
@@ -89,27 +89,31 @@ test("the sidebar's filter keeps the tabs whose title or session holds the text,
   await app.keyboard.press("mod+shift+s");
   await app.press("label:Filter");
   await app.type("text:Filter", "log");
-  expect(app.texts()).toContain("server log shell");
-  expect(app.texts()).not.toContain("notes notes");
+  expect(app.texts()).toContain("server log");
+  expect(app.texts()).not.toContain("notes");
   await app.clear("text:log");
   await app.press("label:Remote");
-  expect(app.texts()).toContain("notes notes");
-  expect(app.texts()).not.toContain("server log shell");
+  expect(app.texts()).toContain("notes");
+  expect(app.texts()).not.toContain("server log");
 });
 
 test("a tab's menu renames it, and gives its name back; the middle button closes it", async () => {
   const app = await open("./Lab.tsx", desktop);
+  // A second pane: in a tab with one chat, the chat itself would be renamed.
+  await app.keyboard.press("mod+2");
+  await app.keyboard.press("mod+d");
   await app.rightClick("id:tab:t2");
   await app.chooseMenuItem("Rename Tab…");
-  await app.type("text:notes", "plans");
-  await app.submit("text:plans");
+  await app.type("id:menu-search", "plans");
+  await app.submit("id:menu-search");
   expect(app.texts()).toContain("plans");
   await app.rightClick("id:tab:t2");
   await app.chooseMenuItem("Rename Tab…");
   await app.press("text:Restore Default Title");
-  expect(app.texts()).toContain("notes notes");
+  expect(app.texts()).not.toContain("plans");
+  expect(app.texts()).toContain("notes");
   await app.press("id:tab:t2", { button: "middle" });
-  expect(app.texts()).not.toContain("notes notes");
+  expect(app.texts()).not.toContain("notes");
 });
 
 test("the tab bar's menu closes the session, and the window comes to the one before it", async () => {
@@ -120,7 +124,7 @@ test("the tab bar's menu closes the session, and the window comes to the one bef
   await app.keyboard.press("mod+shift+p");
   await app.type("text:Search commands and tabs", "close session");
   await app.submit("text:close session");
-  expect(app.texts()).toContain("main agent agent");
+  expect(app.texts()).toContain("main agent");
   await app.keyboard.press("mod+k");
   expect(app.texts()).not.toContain("release");
 });
@@ -197,18 +201,18 @@ test("a pane takes the focus wherever it is pressed: its title, a button, a row"
   const app = await open("./Lab.tsx", desktop);
   await app.keyboard.press("mod+d");
   const focus = () => app.texts()[2];
-  expect(focus()).toBe("chat 8 agent");
+  expect(focus()).toBe("chat 8");
   await app.press("id:header:p1");
-  expect(focus()).toBe("main agent agent");
+  expect(focus()).toBe("main agent");
   await app.press("id:header:p10");
   await app.press("label:Ran 2 commands, read 2 files");
-  expect(focus()).toBe("main agent agent");
+  expect(focus()).toBe("main agent");
 });
 
 test("a subagent's card opens its chat beside, or on the side of the pane it is dropped at", async () => {
   const app = await open("./Lab.tsx", desktop);
   await app.press("id:subagent:research");
-  expect(app.texts()).toContain("subagent: research subagent");
+  expect(app.texts()).toContain("research subagent");
 });
 
 test("Cmd-plus draws the chat larger, Cmd-0 at its size again; the window around it stays", async () => {
@@ -299,12 +303,12 @@ test("the app itself opens on its first page, which says what is wrong with an a
 test("in the sidebar a tab is dragged to another session of its server, and not to another server's", async () => {
   const app = await open("./Lab.tsx", desktop);
   await app.keyboard.press("mod+shift+s");
-  const order = () => app.texts().filter((t) => ["notes notes", "release notes agent", "server log shell", "release", "server"].includes(t));
-  expect(order()).toEqual(["notes notes", "release", "release notes agent", "server", "server log shell"]);
+  const order = () => app.texts().filter((t) => ["notes", "release notes", "server log", "release", "server"].includes(t));
+  expect(order()).toEqual(["notes", "release", "release notes", "server", "server log"]);
   await app.drag("label:notes", "label:release notes");
-  expect(order().slice(0, 3)).toEqual(["release", "notes notes", "release notes agent"]);
+  expect(order().slice(0, 3)).toEqual(["release", "notes", "release notes"]);
   await app.drag("label:notes", "label:server log");
-  expect(order().slice(0, 3)).toEqual(["release", "notes notes", "release notes agent"]);
+  expect(order().slice(0, 3)).toEqual(["release", "notes", "release notes"]);
 });
 
 test("the sidebar's filter closes its servers on a press outside, and keeps its text", async () => {
@@ -315,12 +319,12 @@ test("the sidebar's filter closes its servers on a press outside, and keeps its 
   expect(app.texts()).toContain("All Servers");
   await app.press("id:header:p1");
   expect(app.texts()).not.toContain("All Servers");
-  expect(app.texts()).not.toContain("notes notes");
+  expect(app.texts()).not.toContain("notes");
 });
 
 test("a recorded shortcut runs its command, and the one it had does no more", async () => {
   const app = await open("./Lab.tsx", { ...desktop, storage: { "keys.v1": JSON.stringify({ "Undo Close": "mod+j" }) } });
-  const tabs = () => app.texts().filter((t) => t === "main agent agent").length;
+  const tabs = () => app.texts().filter((t) => t === "main agent").length;
   const after = async (key: string) => (await app.keyboard.press(key), await app.wait(50), tabs());
   const all = await after("mod+t");
   const closed = await after("alt+mod+w");

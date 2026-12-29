@@ -8,14 +8,14 @@ import type { Tree } from "./tree";
 
 export function sessions(): Workspace {
   const views: Record<string, ViewInfo> = {};
-  const add = (id: string, kind: ViewKind, title: string, detail: string) => (views[id] = { id, kind, title, detail });
-  add("v1", "agent", "main agent", "Works on the notes app, and hands work to its subagents.");
-  add("v2", "subagent", "subagent: research", "Reads SQLite's docs on full-text search.");
-  add("v3", "subagent", "subagent: tests", "Compares the new search's results with the old one's.");
-  add("v4", "shell", "build log", "npm run build -- --watch");
-  add("v5", "notes", "notes", "A search should answer before the next key is pressed: 100 ms at most.");
-  add("v6", "agent", "release notes", "Drafts the next release's notes from the commits since the last.");
-  add("v7", "shell", "server log", "tau serve --port 7878");
+  const add = (id: string, title: string, kind: ViewKind = "chat") => (views[id] = { id, kind, title });
+  add("v1", "main agent");
+  add("v2", "research", "subagent");
+  add("v3", "tests", "subagent");
+  add("v4", "faster builds");
+  add("v5", "notes");
+  add("v6", "release notes");
+  add("v7", "server log");
   const tab = (id: string, tree: Tree, views: Record<string, string>): Tab => ({
     id,
     tree,
@@ -89,7 +89,24 @@ function laid(t0: number, steps: Written[]): Step[] {
 export function chats(): Record<string, Transcript> {
   const t0 = Date.now();
   const at = (ago: number) => clock(t0 - ago);
+  const short = (id: string, ago: number, seconds: number, text: string, tool: { about: string; output: string }, markdown: string): Transcript => ({
+    queue: [],
+    usage: { tokens: 9_000, cost: 0.02, cached: 0.8 },
+    items: [
+      {
+        id,
+        kind: "turn",
+        user: { time: at(ago), delivery: "delivered", text },
+        started: t0 - ago,
+        steps: laid(t0 - ago, [{ id: `${id}a`, kind: "tool", tool: "bash", ms: 300, ...tool }, { id: `${id}b`, kind: "text", ms: 0, markdown }]),
+        ended: { at: at(ago - seconds * 1000), seconds, firstToken: 0.9, tokensPerSecond: 80 },
+      },
+    ],
+  });
   return {
+    v4: short("b1", 7_200_000, 9, "Why does the build take 40 seconds?", { about: "npm run build -- --profile", output: "types 31.2 s\nbundle 6.4 s" }, "The type check takes 31 of them. Run it beside the bundler, and the build takes as long as the check alone."),
+    v5: short("n1", 5_400_000, 6, "How fast should a search in the notes feel?", { about: "rg -n 'debounce' src", output: "src/list.tsx:12:  const query = debounce(typed, 150);" }, "It should answer before the next key is pressed: 100 ms at most. The list waits 150 ms before it even asks."),
+    v7: short("l1", 1_800_000, 8, "Did the server restart last night?", { about: "journalctl --user -u tau-server --since yesterday | tail -3", output: "02:14 stopping\n02:14 started" }, "Once, at 02:14, after an upgrade. It was back in under a second."),
     v1: {
       queue: [],
       usage: { tokens: 38_200, cost: 1.04, cached: 0.94 },

@@ -56,7 +56,7 @@ export async function begin(page: string, link: Link, text: string, files: FileR
     runsAs(view, page);
     link.outbox.enqueueCreate({ requestId: request, autoTitle: true, agent });
     link.outbox.enqueue({ text: text.trim(), uploads: uploads(files), createRequestId: request });
-    S.replaceView(page, { id: view, kind: "chat", title, detail: "" });
+    S.replaceView(page, { id: view, kind: "chat", title });
     return true;
   }
   runsAs(link.view(dialog.conversation.id), page);

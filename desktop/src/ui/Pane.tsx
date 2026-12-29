@@ -157,7 +157,7 @@ function Body(props: { id: string; focused?: () => boolean }) {
   const w = S.here();
   const view = () => S.viewOf(S.tab(w), props.id);
   const focused = () => props.focused?.() ?? true;
-  const chat = () => (["chat", "agent", "subagent", "channel"].includes(view()?.kind ?? "") ? view()!.id : undefined);
+  const chat = () => (view() && view()!.kind !== "new" ? view()!.id : undefined);
   return (
     <>
       {/* Keyed by view: another chat needs its own transcript and field. */}
@@ -167,21 +167,7 @@ function Body(props: { id: string; focused?: () => boolean }) {
       <Each of={view()?.kind === "new" ? [`${view()!.id}@${view()!.host ?? ""}`] : []} key={(k) => k}>
         {() => <NewPage pane={props.id} view={untracked(view)!} focused={focused()} />}
       </Each>
-      <If when={!chat() && view()?.kind !== "new"}>
-        <Sketch id={props.id} />
-      </If>
     </>
-  );
-}
-
-function Sketch(props: { id: string }) {
-  const w = S.here();
-  const view = () => S.viewOf(S.tab(w), props.id);
-  return (
-    <View class="flex-1 gap-1.5 px-2.5">
-      <Text class="text-[13px] text-ink">{view()?.detail}</Text>
-      <Text class="text-[12px] text-quiet">pane {props.id}, view {S.tab(w).views[props.id]}</Text>
-    </View>
   );
 }
 

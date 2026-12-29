@@ -14,7 +14,7 @@ function dice(seed: number) {
 const HOSTS = ["a:1", "b:2"];
 function actions({ roll, one }: ReturnType<typeof dice>): Record<string, (w: string) => void> {
   const DIRS = ["left", "right", "up", "down"] as const;
-  const chat = (i = roll(9)) => (S.know({ id: `chat${i}`, kind: "chat", title: `Chat ${i}`, detail: "" }), S.workspace().views[`chat${i}`]);
+  const chat = (i = roll(9)) => (S.know({ id: `chat${i}`, kind: "chat", title: `Chat ${i}` }), S.workspace().views[`chat${i}`]);
   const window = () => one(S.workspace().windows).id;
   const anyTab = (w: string) => one(S.session(w).tabs).id;
   const anyPane = (w: string) => one(S.allPanes(S.tab(w)));
@@ -169,13 +169,13 @@ const KEPT: Record<string, object> = {
   "the first shape, with none of the fields that came later": {
     sessions: [{ id: "s1", name: "tau", host: "a:1", server: true, active: "t2", tabs: [{ id: "t1", tree: { kind: "pane", id: "p1" }, focus: "p1", zoom: null, views: { p1: "v1" } }, { id: "t2", tree: { kind: "split", axis: "row", ratio: 0.4, a: { kind: "pane", id: "p2" }, b: { kind: "pane", id: "p3" } }, focus: "p3", zoom: "p3", views: { p2: "tau:a:1:7", p3: "v1" } }] }],
     windows: [{ id: "main", session: "s1", tab: "t2" }],
-    views: { v1: { id: "v1", kind: "new", title: "New Tab", detail: "" }, "tau:a:1:7": { id: "tau:a:1:7", kind: "chat", title: "Plan", detail: "" } },
+    views: { v1: { id: "v1", kind: "new", title: "New Tab" }, "tau:a:1:7": { id: "tau:a:1:7", kind: "chat", title: "Plan" } },
     next: 10,
   },
   "a pane floating, kept when a place named the one pane beside it": {
     sessions: [{ id: "s1", name: "tau", host: "a:1", server: true, active: "t1", tabs: [{ id: "t1", tree: { kind: "pane", id: "p1" }, focus: "p2", zoom: null, raised: "p2", views: { p1: "v1", p2: "v2" }, floats: [{ pane: "p2", frame: { x: 0.2, y: 0, w: 0.55, h: 1 }, place: { beside: "p1", dir: "left", ratio: 0.3 } }] }] }],
     windows: [{ id: "main", session: "s1", tab: "t1" }],
-    views: { v1: { id: "v1", kind: "new", title: "New Tab", detail: "", host: "a:1" }, v2: { id: "v2", kind: "channel", title: "#ideas", detail: "", host: "a:1" } },
+    views: { v1: { id: "v1", kind: "new", title: "New Tab", host: "a:1" }, v2: { id: "v2", kind: "channel", title: "#ideas", host: "a:1" } },
     next: 12,
   },
   "all there is now: names, an opener, marks, a tab in a window of its own, two servers, the sidebar": {
@@ -184,7 +184,7 @@ const KEPT: Record<string, object> = {
       { id: "s2", name: "quiet-dune", host: "b:2", server: true, active: "gone", tabs: [{ id: "t3", tree: { kind: "pane", id: "p3" }, focus: "p3", zoom: null, views: { p3: "v3" } }] },
     ],
     windows: [{ id: "main", session: "s1", tab: "t1", before: "s2" }, { id: "w9", session: "s1", tab: "t2", alone: true, at: { x: 40, y: 60 } }],
-    views: { v1: { id: "v1", kind: "chat", title: "One", detail: "" }, v2: { id: "v2", kind: "subagent", title: "Two", detail: "" }, v3: { id: "v3", kind: "new", title: "New Tab", detail: "", host: "b:2" } },
+    views: { v1: { id: "v1", kind: "chat", title: "One" }, v2: { id: "v2", kind: "subagent", title: "Two" }, v3: { id: "v3", kind: "new", title: "New Tab", host: "b:2" } },
     next: 40,
     style: "sidebar",
     sidebar: false,

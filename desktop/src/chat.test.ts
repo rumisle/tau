@@ -11,7 +11,7 @@ test("a chat begun before its server said what it runs on leaves that to the ser
     draftView: (request: string) => `tau:a:1:new-${request}`,
     outbox: { enqueueCreate: (x: Record<string, unknown>) => asked.push(x), enqueue: () => {} },
   } as unknown as Link;
-  const page = () => S.know({ id: `page${asked.length}`, kind: "new", title: "New Tab", detail: "", host: "a:1" });
+  const page = () => S.know({ id: `page${asked.length}`, kind: "new", title: "New Tab", host: "a:1" });
   await C.begin(page(), link, "hello");
   const chosen = page();
   M.runsOn(chosen, M.offered({ provider: "x", id: "one", name: "One", thinkingLevels: ["off", "low"] }), "low");

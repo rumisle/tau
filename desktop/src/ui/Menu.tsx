@@ -162,6 +162,7 @@ export function Menu(props: {
     <View style={{ height: MENU.field, ...MENU.fieldLook, ...(props.fieldBelow ? { marginBottom: 0, marginTop: SPACE.part } : shown().length || props.hint ? {} : { marginBottom: 0 }) }} class="flex-row items-center">
       <Icon name={props.fieldBelow ? "filter" : props.initial !== undefined ? "pencil" : "search"} size={ICON.lead} color={INK.quiet} />
       <Input
+        testID="menu-search"
         autoFocus
         selectTextOnFocus={props.initial !== undefined}
         value={query()}

@@ -17,6 +17,6 @@ export function Excerpt(props: { found: Pick<Found, "text" | "ranges">; color: s
 export function openFound(w: string, link: Link, d: Dialog | undefined, found?: Found, query = "") {
   const id = d?.conversation.id ?? found?.conversation;
   if (id === undefined) return;
-  S.bring(w, d ? chatInfo(link, d) : { id: link.view(id), kind: "chat", title: "Chat", detail: "" }, link.name);
+  S.bring(w, d ? chatInfo(link, d) : { id: link.view(id), kind: "chat", title: "Chat" }, link.name);
   if (found?.entryId !== undefined) openFind(untracked(() => S.tab(w).focus), query, found.entryId);
 }

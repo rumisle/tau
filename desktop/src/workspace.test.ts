@@ -134,7 +134,7 @@ test("a chat picked in a docked page while it floats over it already: the page w
   const ws = floating();
   const t = W.tab(ws, w);
   const top = t.floats!.at(-1)!.pane;
-  const chat: W.ViewInfo = { id: "chat", kind: "chat", title: "Chat", detail: "" };
+  const chat: W.ViewInfo = { id: "chat", kind: "chat", title: "Chat" };
   const with1 = after(after(ws, W.openIn, w, chat, top).ws, W.focus, w, t.focus).ws;
   const { ws: is } = after(with1, W.bring, w, chat, "a:1");
   sound(is);

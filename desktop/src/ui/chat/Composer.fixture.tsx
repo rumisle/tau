@@ -6,7 +6,7 @@ import { Composer } from "./Composer";
 
 addServer({ origin: "http://here", token: "" });
 const views = ["tau:here:5", "tau:gone:5"];
-S.know(...views.map((id) => ({ id, kind: "chat" as const, title: id, detail: "" })));
+S.know(...views.map((id) => ({ id, kind: "chat" as const, title: id })));
 
 mount(() => (
   <View class="flex-1">

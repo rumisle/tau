@@ -30,7 +30,7 @@ export function Icon(props: { name: IconName; size: number; color: string; drop?
   );
 }
 
-export const iconOf = (kind: string | undefined): IconName => (kind === "new" ? "newTab" : kind === "channel" ? "hash" : ["chat", "agent", "subagent"].includes(kind ?? "") ? "chatTab" : "terminal");
+export const iconOf = (kind: string | undefined): IconName => (kind === "new" ? "newTab" : kind === "channel" ? "hash" : "chatTab");
 
 /** A tab's icon, with the edges of up to two cards behind it if the tab has several panes. `drop` aligns it with the
  * text beside it. */
@@ -39,7 +39,7 @@ export function TabIcon(props: { icon: IconName; panes: number; size: number; co
   const stroke = lineOf(props.size);
   const step = 2.6 * unit;
   const behind = () => Math.min(2, props.panes - 1);
-  const foot = () => (props.icon === "terminal" ? 0 : 4 * unit);
+  const foot = () => 4 * unit;
   const card = (k: number) => {
     const inset = 3 * unit + 2 * unit * k;
     const radius = 2 * unit;

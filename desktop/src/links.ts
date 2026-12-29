@@ -44,7 +44,7 @@ function newChat(w: string, asked: URLSearchParams) {
 
 export function openAt(w: string, link: Host, id: number, entryId?: number, words?: string) {
   const d = link.dialog(id);
-  S.bring(w, d ? chatInfo(link, d) : { id: link.view(id), kind: "chat", title: "Chat", detail: "" }, link.name);
+  S.bring(w, d ? chatInfo(link, d) : { id: link.view(id), kind: "chat", title: "Chat" }, link.name);
   const pane = untracked(() => S.tab(w).focus);
   if (entryId === undefined) return;
   if (words) openFind(pane, decodeURIComponent(words.replace(/\+/g, " ")), entryId);

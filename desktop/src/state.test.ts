@@ -9,7 +9,7 @@ function begin(n: number) {
   S.reset();
   S.newSession(w, "work", "a:1");
   for (const s of S.workspace().sessions.slice(0, -1)) S.closeSession(w, s.id);
-  for (let i = 1; i < n; i++) S.newTab(w, S.know({ id: `chat${i}`, kind: "chat", title: `Chat ${i}`, detail: "" }));
+  for (let i = 1; i < n; i++) S.newTab(w, S.know({ id: `chat${i}`, kind: "chat", title: `Chat ${i}` }));
   S.selectTab(w, 0);
 }
 
@@ -34,7 +34,7 @@ test("a tab closed goes back to the one it was opened from, and to its neighbour
 test("a session's last chat gives way to a new tab, which closes the session; undone, all is back", () => {
   begin(1);
   S.newSession(w, "aside", "a:1");
-  S.newTab(w, S.know({ id: "chat9", kind: "chat", title: "Chat 9", detail: "" }));
+  S.newTab(w, S.know({ id: "chat9", kind: "chat", title: "Chat 9" }));
   S.closeOtherTabs(w);
   S.closeFocused(w);
   expect([ids().length, S.viewOf(S.tab(w), S.tab(w).focus)!.kind, S.canClose(w)]).toEqual([1, "new", true]);
@@ -75,7 +75,7 @@ test("an open chat picked in a pane beside others comes there; picked in a tab o
 
 test("a chat dropped on a pane opens beside it, or in it; on the tabs, as one of them", () => {
   begin(2);
-  const chat = (id: string): S.ViewInfo => ({ id, kind: "chat", title: id, detail: "" });
+  const chat = (id: string): S.ViewInfo => ({ id, kind: "chat", title: id });
   const pane = S.tab(w).focus;
   S.openAt(w, chat("x"), pane, "left");
   expect([S.allPanes(S.tab(w)).length, S.viewOf(S.tab(w), S.tab(w).focus)!.id, S.tab(w).tree]).toEqual([2, "x", { kind: "split", axis: "row", ratio: 0.5, a: { kind: "pane", id: S.tab(w).focus }, b: { kind: "pane", id: pane } }]);

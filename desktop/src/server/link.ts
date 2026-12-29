@@ -111,7 +111,7 @@ class Link implements Home {
   private begun(request: string, id: number) {
     const view = untracked(S.workspace).views[this.draftView(request)];
     if (view && !untracked(() => S.shows(view.id))) S.carry(view.id, this.view(id));
-    else if (view) S.replaceView(view.id, { id: this.view(id), kind: "chat", title: view.title, detail: "" });
+    else if (view) S.replaceView(view.id, { id: this.view(id), kind: "chat", title: view.title });
   }
 
   // --- The connection
@@ -403,7 +403,7 @@ export function draftIn(view: string) {
   return link ? { link, request: m[2] } : undefined;
 }
 
-export const chatInfo = (link: Pick<Link, "view">, d: Dialog): S.ViewInfo => ({ id: link.view(d.conversation.id), kind: d.channel ? "channel" : d.conversation.owner ? "subagent" : "chat", title: titleOf(d), detail: "" });
+export const chatInfo = (link: Pick<Link, "view">, d: Dialog): S.ViewInfo => ({ id: link.view(d.conversation.id), kind: d.channel ? "channel" : d.conversation.owner ? "subagent" : "chat", title: titleOf(d) });
 
 /** New messages in a chat the user is looking at do not count. */
 export const isUnread = (l: Pick<Link, "view">, d: Dialog) => !!d.markedUnread || (d.unreadCount > 0 && !(atNewest(l.view(d.conversation.id)) && S.shownViews(focusedWindows()).includes(l.view(d.conversation.id))));

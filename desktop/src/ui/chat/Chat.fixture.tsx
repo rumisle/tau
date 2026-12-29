@@ -28,7 +28,7 @@ const put = (v: string, to: Item[]) => live.set(v, { items: to, queue: [], usage
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => turn(from + i));
 put("v1", range(100, 130));
 put("v2", range(200, 202));
-S.know(...["v1", "v2", "v3"].map((id) => ({ id, kind: "chat" as const, title: id, detail: "" })));
+S.know(...["v1", "v2", "v3"].map((id) => ({ id, kind: "chat" as const, title: id })));
 
 const next = (v: string) => Number(items(v).at(-1)!.id.slice(1)) + 1;
 const older = (v: string) => put(v, [...range(Number(items(v)[0].id.slice(1)) - 10, Number(items(v)[0].id.slice(1))), ...items(v)]);
