@@ -275,7 +275,7 @@ export function Bubble(props: { id: string; text: string; files?: FileRef[]; ent
                           <Text style={{ backgroundColor: s().quoted ? TONE.quote.words : undefined }}>
                             <Each of={linked(s().text)} key={(_, i) => `${i}`}>
                               {(p) => (
-                                <Text style={{ color: p().url ? INK.accent : undefined, textDecorationLine: p().url ? "underline" : undefined }} onPress={p().url ? () => openLink(p().url!, w) : undefined}>
+                                <Text style={{ color: p().url ? INK.accent : undefined }} onPress={p().url ? () => openLink(p().url!, w) : undefined}>
                                   <Marked pane={props.pane} text={p().text} here={here()} />
                                 </Text>
                               )}

@@ -30,7 +30,7 @@ export const PARTS = {
   tableCell: "border-0 border-b border-shade/[0.08] dark:border-shade/[0.1] pl-0 tabular-nums",
   tableHeaderCell: "whitespace-nowrap bg-transparent border-shade/[0.08] dark:border-shade/[0.1] font-medium text-quiet",
   blockquote: "text-soft",
-  link: "text-brand",
+  link: "text-brand no-underline",
   searchMatch: "bg-[#ffcc00]/30",
   currentSearchMatch: "bg-[#ffb300]/60",
 };
