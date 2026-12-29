@@ -11,4 +11,6 @@ test("photos stand in rows that fill the width, one alone in its own shape and n
   expect(new Set(rows[0].map((p) => Math.round(p.h))).size).toBe(1);
   expect(album([photo(40, 40)], 400, 150)[0][0]).toMatchObject({ w: 40, h: 40 });
   expect(Math.round(album([photo(3000, 1000)], 400, 150)[0][0].w)).toBe(400);
+  const [[wide]] = album([photo(2000, 400)], 400, 150);
+  expect(wide.w / wide.h).toBeCloseTo(5);
 });

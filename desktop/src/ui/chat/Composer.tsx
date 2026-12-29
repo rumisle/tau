@@ -173,12 +173,14 @@ const button = () => pressed(CONTROL.medium.height);
 export function SendButton(props: { mode: "send" | "stop" | "rest"; onPress: (mode: "send" | "stop" | "rest") => void; onMenu?: (at: { x: number; y: number }) => void }) {
   const size = button;
   const over = signal(false);
-  const full = createMotion({ initial: untracked(() => (props.mode === "send" ? {} : { opacity: 0, scale: 0.7 })) });
+  const full = createMotion({ initial: untracked(() => (props.mode !== "rest" ? {} : { opacity: 0, scale: 0.7 })) });
+  const arrow = createMotion({ initial: untracked(() => (props.mode !== "stop" ? {} : { opacity: 0, scale: 0.4 })) });
   const square = createMotion({ initial: untracked(() => (props.mode === "stop" ? {} : { opacity: 0, scale: 0.4 })) });
   effect(() => {
-    const send = props.mode === "send";
+    const acts = props.mode !== "rest";
     const stop = props.mode === "stop";
-    full.play({ keyframes: { opacity: [send ? 1 : 0], scale: [send ? 1 : 0.7] }, spring: SPRING_PHYSICS });
+    full.play({ keyframes: { opacity: [acts ? 1 : 0], scale: [acts ? 1 : 0.7] }, spring: SPRING_PHYSICS });
+    arrow.play({ keyframes: { opacity: [stop ? 0 : 1], scale: [stop ? 0.4 : 1] }, spring: SPRING_PHYSICS });
     square.play({ keyframes: { opacity: [stop ? 1 : 0], scale: [stop ? 1 : 0.4] }, spring: SPRING_PHYSICS });
   });
   return (
@@ -191,16 +193,16 @@ export function SendButton(props: { mode: "send" | "stop" | "rest"; onPress: (mo
       accessibilityLabel={props.mode === "stop" ? "Stop" : "Send"}
       tooltip={props.mode === "stop" ? <Hint label="Stop" keys={hintOf("Stop")} /> : <Hint label="Send" keys="↩" />}
       style={{ width: size(), height: size(), borderRadius: size() / 2, backgroundColor: BUTTON.rest }}
-      hoverStyle={props.mode === "stop" ? BUTTON.hover : {}}
-      activeStyle={props.mode === "stop" ? BUTTON.held : {}}
       class="items-center justify-center"
     >
       <View style={{ opacity: props.mode === "rest" ? 1 : 0, ...PACE.fades }}>
         <Icon name="send" size={z(CONTROL.medium.icon)} color={INK.faint} />
       </View>
-      <View style={{ position: "absolute", width: z(10), height: z(10), borderRadius: z(2.5), backgroundColor: INK.strong, ...square.style }} />
       <View style={{ position: "absolute", width: size(), height: size(), borderRadius: size() / 2, backgroundColor: over() ? PRIMARY.hover.backgroundColor : PRIMARY.rest, ...full.style }} class="items-center justify-center">
-        <Icon name="send" size={z(CONTROL.medium.icon)} color={INK.on} />
+        <View style={arrow.style}>
+          <Icon name="send" size={z(CONTROL.medium.icon)} color={INK.on} />
+        </View>
+        <View style={{ position: "absolute", width: z(10), height: z(10), borderRadius: z(2.5), backgroundColor: INK.on, ...square.style }} />
       </View>
     </View>
   );

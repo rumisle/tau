@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.2
+
+- Photos: a click on one in the message field opens it, as in the chat. Copy (⌘C) and Save As… (⌘S) in the viewer, and in
+  the right-click menu, which files have too. Wide ones are no longer cropped in the chat.
+- Stop is in the accent colour, as Send is, and so is "working for" above a chat.
+
 ## 0.1.1
 
 - ⌘Page Up and ⌘Page Down (fn⌘↑ and fn⌘↓) go to your previous and next message. They stop only at messages from you,

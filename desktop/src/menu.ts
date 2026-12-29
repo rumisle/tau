@@ -2,13 +2,14 @@
 
 import { effect, openUrl, signal, untracked } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
-import { type Command, COMMANDS, keysFor, runIn } from "./commands";
+import { type Command, COMMANDS, keysFor, photo, runIn } from "./commands";
 import * as C from "./chat";
 import { findOf, step } from "./find";
 import { focusedWindows } from "./server/link";
 import { openSettings } from "./settings";
 import * as S from "./state";
 import { dark } from "./theme";
+import { copyPhoto } from "./taking";
 import { ready, relaunch } from "./updates";
 
 const SITE = "https://github.com/rumisle/tau";
@@ -91,7 +92,7 @@ export function menuBar(): MenuItem[] {
         { role: "redo" },
         LINE,
         { role: "cut" },
-        { role: "copy" },
+        photo() ? { label: "Copy", shortcut: "mod+c", onSelect: () => copyPhoto(photo()!.files[photo()!.at], photo()!.view) } : { role: "copy" },
         { role: "paste" },
         { role: "selectAll" },
         LINE,

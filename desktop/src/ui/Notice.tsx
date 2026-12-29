@@ -21,7 +21,7 @@ export function Notice(props: { settings?: boolean }) {
 function Line(props: { text: string; act?: { label: string; run: () => void }; place: ViewStyle }) {
   const come = createMotion({ enter: { spring: SPRING_PHYSICS, keyframes: { opacity: [0, 1], translateY: [10, 0] } } });
   return (
-    <View style={{ position: "absolute", ...props.place, zIndex: 15, pointerEvents: "box-none", ...come.style }} class="items-center">
+    <View style={{ position: "absolute", ...props.place, zIndex: 25, pointerEvents: "box-none", ...come.style }} class="items-center">
       <View onPress={() => said.set(null)} style={{ maxWidth: 560, paddingHorizontal: SPACE.text + 2, paddingVertical: 9, ...DARK.notice, gap: SPACE.text }} class="flex-row items-center">
         <Text style={{ numberOfLines: 2, fontSize: 12.5, lineHeight: 17, color: DARK.ink }}>{props.text}</Text>
         <If when={props.act}>

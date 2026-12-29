@@ -104,7 +104,7 @@ function Doing(props: { view: string }) {
   const running = elapsed(() => since()?.at, false);
   return (
     <If when={since()}>
-      <Text style={{ marginLeft: 8, flexShrink: 1000, minWidth: 0, fontVariant: ["tabular-nums"], textOverflow: "clip" }} class="line-clamp-1 text-[12px] text-quiet">{`${since()?.what ?? ""}${running() ? ` for ${running()}` : ""}`}</Text>
+      <Text style={{ marginLeft: 8, flexShrink: 1000, minWidth: 0, fontVariant: ["tabular-nums"], textOverflow: "clip" }} class="line-clamp-1 text-[12px] text-brand">{`${since()?.what ?? ""}${running() ? ` for ${running()}` : ""}`}</Text>
     </If>
   );
 }

@@ -7,9 +7,12 @@ import { attach, type FileRef, keepPasted, sizeOf } from "../../files";
 import { CHAT, CONTROL, INK, LANDING, RADIUS, SPACE, TONE, within } from "../../look";
 import { z } from "../../zoom";
 import { SPRING_PHYSICS } from "../../motion";
+import * as S from "../../state";
+import { fileMenu } from "../../taking";
 import { Icon } from "../Icon";
 import { writing } from "./Field";
 import { useLocal } from "./Files";
+import { view as show } from "./Viewer";
 
 type Pasted = Parameters<typeof keepPasted>[0];
 
@@ -66,7 +69,7 @@ export function Attached(props: { view: string; files: FileRef[]; onRemove: (f: 
       <If when={props.files.length}>
         <View style={{ paddingHorizontal: CHAT.composer.text, paddingTop: CHAT.composer.text, gap: z(8), flexWrap: "wrap" }} class="flex-row">
           <Each of={props.files} key={(f) => f.path ?? f.id ?? f.name}>
-            {(f) => <Tile file={f()} view={props.view} onRemove={() => props.onRemove(f())} />}
+            {(f) => <Tile file={f()} view={props.view} all={props.files} onRemove={() => props.onRemove(f())} />}
           </Each>
         </View>
       </If>
@@ -77,7 +80,8 @@ export function Attached(props: { view: string; files: FileRef[]; onRemove: (f: 
   );
 }
 
-function Tile(props: { file: FileRef; view: string; onRemove: () => void }) {
+function Tile(props: { file: FileRef; view: string; all: FileRef[]; onRemove: () => void }) {
+  const w = S.here();
   const f = () => props.file;
   const hovered = signal(false);
   // When a message is edited, its old files are on the server.
@@ -98,7 +102,19 @@ function Tile(props: { file: FileRef; view: string; onRemove: () => void }) {
           </View>
         }
       >
-        {(path) => <Image src={path()} accessibilityLabel={f().name} style={{ width: z(TILE), height: z(TILE), borderRadius: CHAT.card.radius, objectFit: "cover", backgroundColor: TONE.well }} />}
+        {(path) => (
+          <View
+            onPress={() => {
+              const photos = props.all.filter((x) => x.photo);
+              show(w, props.view, photos, photos.indexOf(f()));
+            }}
+            onContextMenu={(e) => fileMenu(f(), props.view, e.pagePosition)}
+            role="button"
+            accessibilityLabel={f().name}
+          >
+            <Image src={path()} style={{ width: z(TILE), height: z(TILE), borderRadius: CHAT.card.radius, objectFit: "cover", backgroundColor: TONE.well }} />
+          </View>
+        )}
       </If>
       <View
         onPress={props.onRemove}

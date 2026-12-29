@@ -26,7 +26,7 @@ const PHOTOS: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jp
 const extension = (name: string) => /\.(\w+)$/.exec(name)?.[1].toLowerCase() ?? "";
 /** NSH's limits on reading and writing a file. */
 export const MOST = 64 * 1024 * 1024;
-const WRITES = 8 * 1024 * 1024;
+export const WRITES = 8 * 1024 * 1024;
 
 const baseOf = (path: string) => path.split("/").pop() ?? path;
 export const pathOf = (uri: string) => (uri.startsWith("file:") ? decodeURIComponent(new URL(uri).pathname) : uri);

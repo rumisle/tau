@@ -1,8 +1,9 @@
 import { Image, signal, Text, untracked, View, effect } from "nsh";
-import { Menu, openPath, revealPath } from "nsh/desktop";
+import { openPath } from "nsh/desktop";
 import { linkOf } from "../../chat";
 import { type FileRef, shown, sizeOf } from "../../files";
 import { BUTTON, CHAT, INK, TONE } from "../../look";
+import { fileMenu } from "../../taking";
 import { z } from "../../zoom";
 import * as S from "../../state";
 import { Icon } from "../Icon";
@@ -10,9 +11,9 @@ import { view as show } from "./Viewer";
 
 const GAP = 3;
 
-/** Lays photos out in rows of about the same height. */
+/** Lays photos out in rows of about the same height. Only very long ones are cropped. */
 export function album(files: FileRef[], width: number, tall: number): { file: FileRef; w: number; h: number }[][] {
-  const ratio = (f: FileRef) => Math.min(3, Math.max(0.4, (f.width ?? 4) / (f.height ?? 3)));
+  const ratio = (f: FileRef) => Math.min(8, Math.max(0.4, (f.width ?? 4) / (f.height ?? 3)));
   if (files.length === 1) {
     const f = files[0];
     const h = Math.min(tall * 1.8, width / ratio(f), f.height ?? Infinity);
@@ -68,24 +69,13 @@ export function useLocal(file: () => FileRef, view: string) {
   return at;
 }
 
-function fileMenu(url: string | undefined, at: { x: number; y: number }) {
-  const path = url?.startsWith("/") ? url : undefined;
-  void Menu.popup(
-    [
-      { label: "Open", disabled: !path, onSelect: () => path && void openPath(path) },
-      { label: "Show in Finder", disabled: !path, onSelect: () => path && void revealPath(path) },
-    ],
-    at,
-  );
-}
-
 function Photo(props: { file: FileRef; w: number; h: number; view: string; all: FileRef[] }) {
   const w = S.here();
   const at = useLocal(() => props.file, untracked(() => props.view));
   return (
     <View
       onPress={() => show(w, props.view, props.all, props.all.indexOf(props.file))}
-      onContextMenu={(e) => fileMenu(at().path, e.pagePosition)}
+      onContextMenu={(e) => fileMenu(props.file, props.view, e.pagePosition)}
       role="button"
       accessibilityLabel={props.file.name}
       style={{ width: props.w, height: props.h, backgroundColor: TONE.well }}
@@ -102,15 +92,12 @@ function FileRow(props: { file: FileRef; view: string }) {
   const f = () => props.file;
   const busy = signal(false);
   const failed = signal(false);
-  const path = signal<string | undefined>(undefined);
   const open = async () => {
     if (busy()) return;
     busy.set(true);
     failed.set(false);
     try {
-      const url = f().path ?? (await linkOf(props.view)!.file(f()));
-      path.set(url);
-      await openPath(url);
+      await openPath(f().path ?? (await linkOf(props.view)!.file(f())));
     } catch {
       failed.set(true);
     }
@@ -119,7 +106,7 @@ function FileRow(props: { file: FileRef; view: string }) {
   return (
     <View
       onPress={() => void open()}
-      onContextMenu={(e) => fileMenu(f().path ?? path(), e.pagePosition)}
+      onContextMenu={(e) => fileMenu(f(), props.view, e.pagePosition)}
       role="button"
       accessibilityLabel={`Open ${f().name}`}
       style={{ height: z(42), maxWidth: "100%", paddingLeft: CHAT.card.icon, paddingRight: CHAT.card.text, gap: z(8), borderRadius: CHAT.card.radius, borderCurve: "continuous", backgroundColor: BUTTON.rest }}
