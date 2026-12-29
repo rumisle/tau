@@ -24,7 +24,8 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `relay/` | The push relay, a Cloudflare Worker that holds the APNs key, for servers without it (docs/notifications.md) |
 | `vendor/pi` | pi at the commit in `PI_REVISION` (gitignored); the server links durable, pi-ai, and chord from it |
 | `scripts/setup-pi.sh` | Clones and builds `vendor/pi`; `--latest` moves `PI_REVISION` to pi's main |
-| `scripts/build-release.sh`, `release.sh`, `check-release.ts` | A release of the server: one bundle, checked, published on GitHub (docs/deploy.md) |
+| `scripts/release.sh`, `build-release.sh`, `check-release.ts` | A release of tau, the server and the Mac app, published on GitHub (docs/release.md); the server's part is one bundle, checked |
+| `CHANGES.md` | The notes of each release |
 | `scripts/tau`, `install.sh` | The `tau` command a release ships (setup, upgrade, rollback) and the Linux installer |
 
 ## Docs
@@ -33,7 +34,8 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 |---|---|
 | `docs/protocol.md` | The wire protocol: sync model, methods, pushes, op format |
 | `docs/models.md` | Model catalogs: cached pi.dev overlays, background updates and search-miss refreshes |
-| `docs/deploy.md` | Releases and deploying them: one bundle with pi in it, `install.sh` on Linux, `tau upgrade` and `tau rollback` |
+| `docs/release.md` | Releases: what one holds, how to make one, the keys, and how the Mac app updates |
+| `docs/deploy.md` | Deploying the server: one bundle with pi in it, `install.sh` on Linux, `tau upgrade` and `tau rollback` |
 | `docs/notifications.md` | When the user hears about an answer: in-app banners, Apple's pushes, the relay, sealed pushes |
 | `docs/live-activity.md` | The Live Activity and Dynamic Island (`ios/TauWidgets`): which chats, what they show, and what waits for APNs |
 | `docs/network.md` | What goes over the connection, and when: one round trip to connect, a silent socket closed, what entries leave out, the chat list by version |

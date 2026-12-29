@@ -13,6 +13,7 @@ import * as R from "./recent";
 import * as S from "./state";
 import * as X from "./transcript";
 import { toggleDark } from "./theme";
+import { checkForUpdates } from "./updates";
 import { stopRun, writing } from "./ui/chat/Field";
 import { setZoom, zoomBy } from "./zoom";
 
@@ -93,6 +94,7 @@ export const COMMANDS: Command[] = [
   { label: "Add Server…", keys: [], run: () => openSettings("add") },
   { label: "Keyboard Shortcuts…", keys: [], run: () => openSettings("shortcuts"), finds: "Help Keys Hotkeys" },
   { label: "Settings…", keys: ["mod+,"], run: (w) => (pickServer(S.session(w).host), openSettings()), finds: "Preferences Theme Appearance" },
+  { label: "Check for Updates…", keys: [], run: () => void checkForUpdates(), finds: "Upgrade Version Relaunch" },
   { label: "Rename Server…", keys: [], run: (w) => linkNamed(S.session(w).host) && openPopup(w, "renameServer", S.session(w).host), can: (w) => !!linkNamed(S.session(w).host), more: true },
   { label: "Remove Server…", keys: [], run: (w) => void C.removeHost(w, S.session(w).host), can: (w) => !!linkNamed(S.session(w).host), more: true },
   { label: "New Tab", keys: ["mod+t"], run: S.newTab, finds: "New Chat" },

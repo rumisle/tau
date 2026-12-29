@@ -3,7 +3,7 @@
 # WebAssembly packages the bundle resolves at run time, so a machine needs only Node, not vendor/pi, and the web app it
 # serves (docs/web.md) with the observatory (lab/observatory).
 # Usage: scripts/build-release.sh [version]   -> dist/tau-server-<version>.tar.gz
-# The version is by default the commit's date and short hash (2026.10.27-9830ece).
+# scripts/release.sh gives the version; alone, it is the commit's date and short hash (2026.10.27-9830ece).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"

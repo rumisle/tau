@@ -10,7 +10,9 @@ import * as S from "../state";
 import { Icon, iconOf, TabIcon } from "./Icon";
 import { barMenu, tabMenu } from "./Menus";
 import { anyUnread, doing, withState } from "../server/link";
+import { ready } from "../updates";
 import { ChatDot, Corner } from "./chat/ChatDot";
+import { Update } from "./Update";
 
 const GAP = 2;
 /** The room for tabs in each window, measured. */
@@ -450,6 +452,11 @@ export function TitleBar() {
         <Tabs slot={slot} />
       </View>
       <View style={{ marginLeft: TAB.room }} class="flex-row items-center">
+        <If when={ready()}>
+          <View style={{ marginRight: SPACE.part }}>
+            <Update label="Update" />
+          </View>
+        </If>
         <Button icon="inbox" label="Show Activity" keys={hintOf("Show Activity")} lit={popupIn(w) === "activity"} dot={anyUnread()} onPress={() => openPopup(w, "activity")} />
         <Button icon="command" label="Command Palette" keys={hintOf("Command Palette…")} lit={popupIn(w) === "palette"} onPress={() => openPopup(w, "palette")} />
         <Button icon="plus" label="New Tab" keys={hintOf("New Tab")} end onPress={() => S.newTab(w)} />

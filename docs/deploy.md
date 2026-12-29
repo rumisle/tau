@@ -2,8 +2,8 @@
 
 A release is the server as one bundle with pi in it (`scripts/build-release.sh`): `tau-server.js`, durable's image
 worker beside it, the two WebAssembly packages it loads (QuickJS for code mode, Photon for images), and `bin/tau`. About
-2.3 MB packed; a machine needs Node 22.18 or later, not vendor/pi. `scripts/release.sh` publishes one on GitHub as
-`server-<version>` (the commit's date and short hash), with `install.sh` beside it.
+2.3 MB packed; a machine needs Node 22.18 or later, not vendor/pi. docs/release.md says how one
+is published.
 
 ## Install (Linux)
 
@@ -91,10 +91,10 @@ export const usage = {                      // optional: what an API key of it h
 
 ```
 ~/.local/lib/tau/
-  versions/2026.10.27-6a23d4c/    a release, as it was unpacked
-  versions/2026.10.28-0b1c2d3/
-  current  -> versions/2026.10.28-0b1c2d3
-  previous -> versions/2026.10.27-6a23d4c
+  versions/0.1.0/    a release, as it was unpacked
+  versions/0.2.0/
+  current  -> versions/0.2.0
+  previous -> versions/0.1.0
 ~/.local/bin/tau -> ~/.local/lib/tau/current/bin/tau
 ```
 

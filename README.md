@@ -39,7 +39,12 @@ tau rollback
 tau status
 ```
 
-## App
+## Mac app
+
+[Download tau.dmg](https://github.com/rumisle/tau/releases/latest/download/tau.dmg) (Apple silicon, macOS 14 or later). It
+updates itself. Building it: desktop/README.md.
+
+## iOS app
 
 TestFlight by invitation, or build `ios/` (ios/README.md). Add the server in Settings > Servers.
 

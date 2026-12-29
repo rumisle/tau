@@ -1,3 +1,4 @@
+import "./src/updates-on";
 import { type Bounds, effect, setColorScheme, signal, untracked, type KeyEvent, keymap, mount, View } from "nsh";
 import { Application, currentWindow, displays, Window, windows } from "nsh/desktop";
 import { focusedWindows, loadServers, touch } from "./src/server/link";

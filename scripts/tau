@@ -65,11 +65,11 @@ github() { # path [accept]
 # A release's tarball, to stdout.
 download() { # version
 	if [ -z "${TAU_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" ]; then
-		curl -fsSL "https://github.com/$repo/releases/download/server-$1/tau-server-$1.tar.gz"
+		curl -fsSL "https://github.com/$repo/releases/download/v$1/tau-server-$1.tar.gz"
 		return
 	fi
 	local id
-	id="$(github "releases/tags/server-$1" | tr ',{' '\n\n' | grep -B30 "\"name\": *\"tau-server-$1.tar.gz\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | tail -n 1)"
+	id="$(github "releases/tags/v$1" | tr ',{' '\n\n' | grep -B30 "\"name\": *\"tau-server-$1.tar.gz\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | tail -n 1)"
 	[ -n "$id" ] || return 1
 	github "releases/assets/$id" application/octet-stream
 }
@@ -89,7 +89,7 @@ latest_version() {
 	local tag
 	tag="$(latest_tag)"
 	[ -n "$tag" ] || die "no release found in $repo"
-	echo "${tag#server-}"
+	echo "${tag#v}"
 }
 
 # Downloads a version into versions/, and checks it: it says its version and starts.

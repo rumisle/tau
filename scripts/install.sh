@@ -26,7 +26,7 @@ else
 	tag="$(api releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
 fi
 [ -n "$tag" ] || die "no release found in $repo"
-version="${tag#server-}"
+version="${tag#v}"
 
 # The release's own tau does the rest: the download, the check that it starts, the links; then the service.
 work="$(mktemp -d)"

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Builds the app to publish, on a Mac: signed with a Developer ID, notarized by Apple, in a disk image to download and
+# an archive the app updates itself from. scripts/release.sh runs it (docs/release.md, which says what the keys are).
+# Usage: desktop/release.sh <build number> <notes file> <base url>   -> desktop/.nsh/release/
+set -euo pipefail
+build="$1" notes="$PWD/$2" url="$3"
+cd "$(dirname "$0")"
+keys="$HOME/.config/tau"
+[ -f "$keys/release.env" ] && . "$keys/release.env"
+keychain="$HOME/Library/Keychains/tau-signing.keychain-db"
+version=$(plutil -extract version raw nsh.json)
+out="$PWD/.nsh/release"
+rm -rf "$out" && mkdir -p "$out"
+
+security unlock-keychain -p "$(cat "$keys/developer-id/keychain-password")" "$keychain"
+identity=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+[ -n "$identity" ] || { echo "no Developer ID certificate in $keychain" >&2; exit 1; }
+nsh package App.tsx --target macos --build "$build" --sign "$identity"
+app="$PWD/.nsh/out/tau.app"
+
+image="$(mktemp -d)"
+trap 'rm -rf "$image"' EXIT
+ditto "$app" "$image/tau.app"
+ln -s /Applications "$image/Applications"
+hdiutil create -quiet -volname tau -srcfolder "$image" -format ULFO -ov "$out/tau.dmg"
+codesign --sign "$identity" --timestamp "$out/tau.dmg"
+
+echo "notarizing"
+key=$(ls "$keys"/asc_AuthKey_*.p8 | head -n 1)
+id=$(basename "$key" .p8)
+notary=(--key "$key" --key-id "${id#asc_AuthKey_}" --issuer "$(tr -d '[:space:]' < "$keys/asc_issuer")")
+xcrun notarytool submit "$out/tau.dmg" "${notary[@]}" --wait --timeout 30m | tee "$out/notary.log"
+if ! grep -q "status: Accepted" "$out/notary.log"; then
+	xcrun notarytool log "$(awk '/ id: / {print $2; exit}' "$out/notary.log")" "${notary[@]}" >&2
+	exit 1
+fi
+# The image's ticket covers the app in it.
+xcrun stapler staple -q "$out/tau.dmg"
+xcrun stapler staple -q "$app"
+spctl --assess --type execute "$app"
+./smoke.sh "$app"
+
+archive="tau-$version-macos-$(uname -m | sed s/arm64/aarch64/).tar.gz"
+COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$(dirname "$app")" tau.app
+(cd "$out" && nsh update-manifest "$archive" --entry "$OLDPWD" --notes "$notes" --key "$keys/update.secret" --base-url "$url")
+rm "$out/notary.log"
+ls -l "$out"

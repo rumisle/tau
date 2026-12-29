@@ -9,6 +9,7 @@ import { focusedWindows } from "./server/link";
 import { openSettings } from "./settings";
 import * as S from "./state";
 import { dark } from "./theme";
+import { ready, relaunch } from "./updates";
 
 const SITE = "https://github.com/rumisle/tau";
 
@@ -57,7 +58,7 @@ export function menuBar(): MenuItem[] {
   return [
     {
       label: "tau",
-      submenu: [{ role: "about" }, LINE, item("Settings…"), LINE, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" }, LINE, { role: "quit" }],
+      submenu: [{ role: "about" }, item("Check for Updates…", ready() ? { label: "Relaunch to Update", onSelect: relaunch } : {}), LINE, item("Settings…"), LINE, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" }, LINE, { role: "quit" }],
     },
     {
       label: "File",

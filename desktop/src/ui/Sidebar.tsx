@@ -15,6 +15,8 @@ import { type Dragged, dragged, dropped } from "./drag";
 import { Clear, Input } from "./Input";
 import { DragPill } from "./Dragged";
 import { follower } from "./follow";
+import { ready } from "../updates";
+import { Update } from "./Update";
 
 function Button(props: { icon: IconName; label: string; command?: string; x: number; y?: number; dot?: boolean; lit?: boolean; onPress?: () => void }) {
   return (
@@ -213,7 +215,7 @@ export function Sidebar() {
   };
   effect(() => {
     const id = S.tab(w).id;
-    const room = (S.windowSizes()[w]?.h ?? 900) - SIDE.top - 2 * SIDE.bottom;
+    const room = (S.windowSizes()[w]?.h ?? 900) - SIDE.top - 2 * SIDE.bottom - (ready() ? SIDE.update : 0);
     untracked(() => {
       const at = place(id);
       if (at) list.show(at.y, SIDE.row, room, at.y - at.from);
@@ -229,7 +231,7 @@ export function Sidebar() {
       style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: S.area(w).x, overflow: "hidden", opacity: S.inFront(win) ? 1 : BEHIND }}
     >
       <If when={S.sidebarShown()}>
-        <Scroll ref={list.ref} onScroll={list.onScroll} fadingEdgeLength={{ start: 0, end: 14 }} style={{ position: "absolute", left: 0, top: SIDE.top, bottom: 2 * SIDE.bottom, width: SIDEBAR }}>
+        <Scroll ref={list.ref} onScroll={list.onScroll} fadingEdgeLength={{ start: 0, end: 14 }} style={{ position: "absolute", left: 0, top: SIDE.top, bottom: 2 * SIDE.bottom + (ready() ? SIDE.update : 0), width: SIDEBAR }}>
           <If when={filter().text.trim() && !hosts().some((h) => sessionsOf(h).length)}>
             <Text style={{ paddingLeft: SIDE.inset, paddingTop: SPACE.part, fontSize: 12.5, color: INK.quiet }}>No results</Text>
           </If>
@@ -270,6 +272,11 @@ export function Sidebar() {
             )}
           </Each>
         </Scroll>
+        <If when={ready()}>
+          <View style={{ position: "absolute", left: SIDE.pill.left, width: SIDEBAR - SIDE.pill.left - SIDE.pill.right, bottom: 2 * SIDE.bottom }}>
+            <Update label="Relaunch to Update" height={SIDE.pill.height} />
+          </View>
+        </If>
       </If>
       <View style={{ position: "absolute", left: 0, width: SIDEBAR, bottom: 0, height: 2 * SIDE.bottom }}>
         <Filter hosts={hosts} />

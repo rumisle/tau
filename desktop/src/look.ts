@@ -167,6 +167,7 @@ export const SIDE = {
   get hovered() { return QUIET.hover.backgroundColor; },
   actions: [190, 214],
   bottom: 25,
+  update: 36,
 };
 export const CONTROLS = { x: 16, y: 16 };
 

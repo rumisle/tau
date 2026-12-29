@@ -7,7 +7,7 @@ Sessions have tabs, tabs split into panes, and a pane shows a chat. Add Serverâ€
 the link `tau setup` prints.
 
 ```sh
-./package.sh --open              # build the app, sign it, and put it in /Applications
+./package.sh --open              # build the app, sign it, and put it in /Applications (releases: docs/release.md)
 nsh run Lab.tsx --target macos   # the demo: written chats, no server needed, with hot reload
 nsh test                         # tests, headless
 nsh check                        # types
@@ -24,6 +24,7 @@ node check-look.ts               # design rules (docs/desktop-design.md)
 | `src/scroll.ts`, `src/reading.ts`, `src/ui/chat/scroller.ts` | How a chat scrolls, and where it was left (docs/reading-position.md) |
 | `src/commands.ts`, `src/keys.ts`, `src/menu.ts` | Commands, shortcuts, the menu bar |
 | `src/look.ts`, `src/themes.ts`, `theme.json` | Sizes, colours and themes |
+| `src/updates.ts` | Updates of the app itself |
 | `src/setup.ts`, `src/settings.ts` | The setup pages and the settings window |
 | `src/ui/` | The window; `chat/` and `settings/` have their own folders |
 | `src/demo.ts`, `src/demo-chats.ts` | The demo's chats, and a stand-in server that plays them |
