@@ -1,7 +1,7 @@
 {
   "name": "tau",
   "id": "dev.tau.desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "updater": {
     "github": "rumisle/tau",
     "publicKey": "VazUmJuzoF/agMUra8WwuNMx29aCfD0KZLCIRkZIkOk="
