@@ -185,14 +185,41 @@ test("a way to a match given up for one that is not here leaves the view the use
   expect(state(await c.run("answer"))).toEqual(END);
 }, SLOW);
 
-test("from turn to turn: the start of the one before, the next, and past the last the end", async () => {
-  const c = await chat("turn up");
-  const rows = [c.now.row, (await c.run("turn up")).row, (await c.run("turn up")).row, (await c.run("turn down")).row];
+test("from message to message: the one before, the next, and past the last the end", async () => {
+  const c = await chat("message up");
+  const rows = [c.now.row, (await c.run("message up")).row, (await c.run("message up")).row, (await c.run("message down")).row];
   expect(rows).toEqual(["t127", "t126", "t125", "t126"]);
   const top = c.y("Question 126");
-  expect((await c.run("turn down")).row).toBe("t127");
+  expect((await c.run("message down")).row).toBe("t127");
   expect(Math.abs(c.y("Question 127") - top)).toBeLessThan(3);
-  expect(state(await c.run("turn down", "turn down", "turn down"))).toEqual(END);
+  expect(state(await c.run("message down", "message down", "message down"))).toEqual(END);
+}, SLOW);
+
+test("a command's report is not a message to stop at", async () => {
+  const c = await chat("answer", "report", "report", "answer", "answer", "answer", "answer");
+  const rows = [];
+  for (let i = 0; i < 5; i++) rows.push((await c.run("message up")).row);
+  expect(rows).toContain("t133");
+  expect(rows).toContain("t130");
+  expect(rows).not.toContain("t132");
+  expect(rows).not.toContain("t131");
+}, SLOW);
+
+test("before the first message loaded, older ones are loaded", async () => {
+  const c = await chat("loads", "top", "message up", "message up");
+  expect(Number(c.now.row.slice(1))).toBeLessThan(100);
+}, SLOW);
+
+test("a page keeps a little of the last on screen; the top and the end are a press away", async () => {
+  const c = await chat("page up");
+  const up = c.now;
+  expect(up.follows).toBe(false);
+  await c.run("page up");
+  const back = await c.run("page down");
+  expect([back.row, Math.round(back.into)]).toEqual([up.row, Math.round(up.into)]);
+  expect(state(await c.run("page down"))).toEqual(END);
+  expect((await c.run("top")).row).toBe("t100");
+  expect(state(await c.run("sent"))).toEqual(END);
 }, SLOW);
 
 test("a chat shorter than its pane follows as it outgrows it", async () => {

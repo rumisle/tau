@@ -227,14 +227,6 @@ export class Draft {
     this.end();
   }
 
-  toEdge(d: 1 | -1): boolean {
-    if (this.empty()) return false;
-    if (d > 0) this.end();
-    else this.editor.run(setTextSelection(1));
-    this.editor.run(scrollIntoView());
-    return true;
-  }
-
   end() {
     this.editor.run(setTextSelection(sizeOf(this.editor.doc as Node) - 3));
   }

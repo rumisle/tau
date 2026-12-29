@@ -6,7 +6,7 @@ import { currentWindow } from "nsh/desktop";
 import { locate, marksOf, targetOf } from "../../find";
 import { jumps } from "../../links";
 import { CHAT } from "../../look";
-import { allRead, ends, leftAt, opensAt, placeOf, showsNewest, stampOf, turns } from "../../reading";
+import { allRead, ends, leftAt, moves, opensAt, placeOf, showsNewest, stampOf } from "../../reading";
 import { type Row, rowOfStep } from "../../rows";
 import * as Scroll from "../../scroll";
 import type { Hit } from "../../server/search";
@@ -21,6 +21,8 @@ import { opening } from "./parts";
 const SETTLES = 300;
 const HOLDS = 2000;
 const SPRING = 600;
+/** An animated scroll takes less. */
+const SCROLLS = 500;
 
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 
@@ -168,16 +170,48 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
     last = is;
   });
 
-  const turnBy = async (d: 1 | -1) => {
+  // While a press is still scrolling, the next one continues from where it goes.
+  let aim: { row?: string; y?: number; until: number } | undefined;
+  const aimed = () => (aim && Date.now() < aim.until ? aim : undefined);
+  const byUser = (r: Row) => (r.kind === "opener" ? !!r.turn.user : r.kind === "post" && !r.post.from);
+  const messageBy = async (d: 1 | -1) => {
     const at = await list?.measureScrollPosition();
     if (!at) return;
+    const from = aimed()?.row;
     take();
-    const all = untracked(rows);
-    let to = d > 0 ? at.index + 1 : all[at.index]?.first && at.offset <= CHAT.top + 8 ? at.index - 1 : at.index;
-    while (to > 0 && to < all.length && !all[to].first) to += d;
-    if (to >= all.length) toEnd();
-    else if (to <= 0) list?.scrollTo({ y: 0, animated: true });
-    else list?.scrollToIndex({ index: to, viewOffset: -CHAT.space.turn + CHAT.top, animated: true });
+    const mine = way;
+    let all = untracked(rows);
+    const next = (i: number) => {
+      while (i >= 0 && i < all.length && !byUser(all[i])) i += d;
+      return i;
+    };
+    const known = from === undefined ? -1 : all.findIndex((r) => r.id === from);
+    let to = next(known >= 0 ? known + d : d > 0 || at.offset <= CHAT.top + 8 ? at.index + d : at.index);
+    if (to >= all.length) return toEnd();
+    const chat = chatOf(view);
+    while (to < 0) {
+      const first = all[0].id;
+      list?.scrollTo({ y: 0, animated: true });
+      await chat?.link.loadOlder(chat.id);
+      if (mine !== way) return;
+      all = untracked(rows);
+      const was = all.findIndex((r) => r.id === first);
+      if (was <= 0) return;
+      to = next(was - 1);
+    }
+    aim = { row: all[to].id, until: Date.now() + SCROLLS };
+    list?.scrollToIndex({ index: to, viewOffset: -CHAT.space.turn + CHAT.top, animated: true });
+  };
+  const pageBy = (d: 1 | -1) => {
+    const y = (aimed()?.y ?? now.offset) + d * (now.height - CHAT.bottom - Scroll.CONTEXT);
+    if (y >= now.content - now.height) return toEnd();
+    take();
+    aim = { y: Math.max(0, y), until: Date.now() + SCROLLS };
+    list?.scrollTo({ y: aim.y, animated: true });
+  };
+  const toTop = () => {
+    take();
+    list?.scrollTo({ y: 0, animated: true });
   };
   const go = async (hit: Hit) => {
     leaveWay();
@@ -221,10 +255,11 @@ export function scroller(view: string, pane: string, rows: () => Row[]) {
   });
 
   effect(() => {
-    turns.set(pane, turnBy);
+    const mine = { message: messageBy, page: pageBy, top: toTop };
+    moves.set(pane, mine);
     ends.set(pane, toEnd);
     return () => {
-      if (turns.get(pane) === turnBy) turns.delete(pane);
+      if (moves.get(pane) === mine) moves.delete(pane);
       if (ends.get(pane) === toEnd) ends.delete(pane);
       release();
       sticks = 0;

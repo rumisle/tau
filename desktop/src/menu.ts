@@ -25,6 +25,8 @@ export const recording = signal(false);
 const LINE: MenuItem = { type: "separator" };
 /** Text fields need these keys, and showing them in the menu would take them away. */
 const SELECTS = /^(mod\+shift|shift\+mod)\+(left|right|up|down)$/;
+/** In the menu, these would also scroll the chat from another window's field. */
+const BARE = /^(pageup|pagedown|home|end)$/;
 
 const shown = () => S.tab(front()).views[S.tab(front()).focus] ?? "";
 const at = (label: string): Command => {
@@ -38,7 +40,7 @@ function item(label: string, more: Extract<MenuItem, { label?: string }> = {}): 
   return {
     label,
     disabled: c.can && !c.can(front()),
-    shortcut: key && !recording() && !SELECTS.test(key) ? key : undefined,
+    shortcut: key && !recording() && !SELECTS.test(key) && !BARE.test(key) ? key : undefined,
     onSelect: () => {
       const w = front();
       S.toFront(w);
@@ -115,7 +117,7 @@ export function menuBar(): MenuItem[] {
     },
     {
       label: "Chat",
-      submenu: [item("Previous Message"), item("Next Message"), item("Show Every Step"), LINE, item("Pin Chat", { label: C.isPinned(shown()) ? "Unpin Chat" : "Pin Chat" }), item("Mark as Unread", { label: C.isMarked(S.tab(front())) ? "Mark as Read" : "Mark as Unread" }), item("Mark All as Read"), item("Copy Chat Link"), item("Archive Chat"), item("Archived Chats…"), LINE, item("Change Model…"), item("Compact Context"), item("Stop")],
+      submenu: [item("Previous Message"), item("Next Message"), item("Scroll Page Up"), item("Scroll Page Down"), item("Scroll to Top"), item("Scroll to Bottom"), LINE, item("Show Every Step"), LINE, item("Pin Chat", { label: C.isPinned(shown()) ? "Unpin Chat" : "Pin Chat" }), item("Mark as Unread", { label: C.isMarked(S.tab(front())) ? "Mark as Read" : "Mark as Unread" }), item("Mark All as Read"), item("Copy Chat Link"), item("Archive Chat"), item("Archived Chats…"), LINE, item("Change Model…"), item("Compact Context"), item("Stop")],
     },
     {
       label: "Tab",

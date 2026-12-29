@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.1
+
+- ⌘Page Up and ⌘Page Down (fn⌘↑ and fn⌘↓) go to your previous and next message. They stop only at messages from you,
+  also work with text in the field, and load older messages on the way. They were ⌘↑ and ⌘↓.
+- Page Up, Page Down, Home and End scroll the chat while you type.
+- The line under an answer names its model only when the chat uses another one now.
+
 ## 0.1.0
 
 The first release with the Mac app.

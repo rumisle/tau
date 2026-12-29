@@ -7,7 +7,7 @@ import type { FileRef } from "./files";
 import { openFind } from "./find";
 import { canonical, recorded } from "./keys";
 import { chatOf, linkNamed, links } from "./server/link";
-import { turns } from "./reading";
+import { ends, moves } from "./reading";
 import { openSettings, pickServer } from "./settings";
 import * as R from "./recent";
 import * as S from "./state";
@@ -58,13 +58,10 @@ export interface Command {
   run: (w: string) => void;
   can?: (w: string) => boolean;
   more?: boolean;
+  /** Repeats while its key is held, and does nothing under a popup. */
+  scrolls?: true;
   finds?: string;
   group?: "Pane";
-}
-
-function through(w: string, d: 1 | -1) {
-  const t = S.tab(w);
-  if (!writing(t.views[t.focus] ?? "").toEdge(d)) turns.get(t.focus)?.(d);
 }
 
 const viewOf = (w: string) => S.tab(w).views[S.tab(w).focus] ?? "";
@@ -130,8 +127,12 @@ export const COMMANDS: Command[] = [
   { label: "Stop", keys: ["ctrl+c"], can: (w) => !!X.runningTurn(viewOf(w)), run: (w) => stopRun(S.tab(w).views[S.tab(w).focus] ?? ""), group: "Pane" },
   { label: "Show Every Step", keys: ["mod+shift+e"], can: said, run: (w) => X.toggleDetail(S.tab(w).focus), group: "Pane" },
   { label: "Find in Chat…", keys: ["mod+f"], can: (w) => X.isServer(viewOf(w)), run: (w) => X.isServer(S.tab(w).views[S.tab(w).focus] ?? "") && openFind(S.tab(w).focus), more: true, group: "Pane" },
-  { label: "Previous Message", keys: ["mod+up"], can: (w) => said(w) || !writing(viewOf(w)).empty(), run: (w) => through(w, -1), group: "Pane" },
-  { label: "Next Message", keys: ["mod+down"], can: (w) => said(w) || !writing(viewOf(w)).empty(), run: (w) => through(w, 1), group: "Pane" },
+  { label: "Previous Message", keys: ["mod+pageup"], can: said, run: (w) => moves.get(S.tab(w).focus)?.message(-1), scrolls: true, group: "Pane" },
+  { label: "Next Message", keys: ["mod+pagedown"], can: said, run: (w) => moves.get(S.tab(w).focus)?.message(1), scrolls: true, group: "Pane" },
+  { label: "Scroll Page Up", keys: ["pageup"], can: said, run: (w) => moves.get(S.tab(w).focus)?.page(-1), scrolls: true, group: "Pane" },
+  { label: "Scroll Page Down", keys: ["pagedown"], can: said, run: (w) => moves.get(S.tab(w).focus)?.page(1), scrolls: true, group: "Pane" },
+  { label: "Scroll to Top", keys: ["home"], can: said, run: (w) => moves.get(S.tab(w).focus)?.top(), scrolls: true, group: "Pane" },
+  { label: "Scroll to Bottom", keys: ["end"], can: said, run: (w) => ends.get(S.tab(w).focus)?.(), scrolls: true, group: "Pane" },
   { label: "Move Pane to New Tab", keys: [], can: panes, run: S.paneToTab, group: "Pane" },
   { label: "Balance Panes", keys: [], can: panes, run: S.balance, group: "Pane" },
   { label: "Float Pane", keys: ["alt+mod+enter"], can: panes, run: S.toggleFloat, group: "Pane" },

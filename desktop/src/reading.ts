@@ -70,6 +70,12 @@ export function showsNewest(view: string) {
   return () => count(-1);
 }
 
-/** Set by each pane, for the commands that move between turns. */
-export const turns = new Map<string, (d: 1 | -1) => void>();
+/** Set by each pane, for the commands that scroll its chat. */
+export interface Moves {
+  /** To the previous or next message from the user. */
+  message(d: 1 | -1): void;
+  page(d: 1 | -1): void;
+  top(): void;
+}
+export const moves = new Map<string, Moves>();
 export const ends = new Map<string, () => void>();

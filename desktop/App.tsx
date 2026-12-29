@@ -26,6 +26,7 @@ import { TearCard } from "./src/ui/Away";
 
 function runOver(c: (typeof COMMANDS)[number], w: string) {
   const over = popup();
+  if (over && c.scrolls) return;
   runIn(c, w);
   if (over && popup() === over) popup.set(null);
 }
@@ -33,11 +34,12 @@ function runOver(c: (typeof COMMANDS)[number], w: string) {
 function bindKeys(w: string) {
   for (let n = 1; n <= 9; n++) keymap.bind(`mod+${n}`, () => (photo.set(null), S.selectTab(w, n < 9 ? n - 1 : Number.POSITIVE_INFINITY)));
   effect(() => {
-    const all = COMMANDS.flatMap((c) => keysFor(c).map((k): [string, () => void] => [k, () => runOver(c, w)]));
+    const keys = (some: typeof COMMANDS) => some.flatMap((c) => keysFor(c).map((k): [string, () => void] => [k, () => runOver(c, w)]));
+    const all = keys(COMMANDS.filter((c) => !c.scrolls));
     // The composer nearly always has the keyboard, and NSH gives it every key that could edit text. Only selecting to
     // the end of a line or of the text is left to it.
     const fields = ([k]: [string, unknown]) => /^(mod\+shift|shift\+mod)\+(left|right|up|down)$/.test(k);
-    const drop = [keymap.bind(Object.fromEntries(all.filter(fields))), keymap.bind(Object.fromEntries(all.filter((k) => !fields(k))), { when: "always", overFocused: true })];
+    const drop = [keymap.bind(Object.fromEntries(all.filter(fields))), keymap.bind(Object.fromEntries(all.filter((k) => !fields(k))), { when: "always", overFocused: true }), keymap.bind(Object.fromEntries(keys(COMMANDS.filter((c) => c.scrolls))), { when: "always", overFocused: true, repeat: true })];
     return () => drop.forEach((f) => f());
   });
   if (LAB) keymap.bind({

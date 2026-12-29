@@ -30,7 +30,7 @@ export function canonical(keystroke: string): string {
 export function unfit(keystroke: string): string | undefined {
   const parts = canonical(keystroke).split("+");
   const key = parts.at(-1)!;
-  if (/^f\d+$/.test(key)) return undefined;
+  if (/^(f\d+|pageup|pagedown|home|end)$/.test(key)) return undefined;
   if (!parts.includes("mod") && !parts.includes("ctrl")) return apple ? "A shortcut needs ⌘ or ⌃." : "A shortcut needs Ctrl.";
   if (parts.length === 2 && parts[0] === "mod" && "acvxz".includes(key)) return "Text fields use it to edit.";
   if (parts.length === 2 && parts[0] === "mod" && /^[1-9]$/.test(key)) return "It goes to a tab by its number.";

@@ -3,7 +3,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { answer, closeFind, openFind } from "../../find";
-import { allRead, atNewest, ends, placeOf, turns } from "../../reading";
+import { allRead, atNewest, ends, moves, placeOf } from "../../reading";
 import * as S from "../../state";
 import { caught } from "../../server/chat";
 import { type Host, onChat } from "../../server/link";
@@ -88,8 +88,12 @@ const acts: Record<string, (v: string) => void> = {
     setTimeout(() => (openFind("p1", "nowhere"), answer("p1", "nowhere", [{ entryId: 7, kind: "assistant", time: 0 }], [{ tokens: ["nowhere"], prefix: false, variants: [] }])), 40);
   },
   "no find": () => closeFind("p1"),
-  "turn up": () => turns.get("p1")!(-1),
-  "turn down": () => turns.get("p1")!(1),
+  "message up": () => moves.get("p1")!.message(-1),
+  "message down": () => moves.get("p1")!.message(1),
+  "page up": () => moves.get("p1")!.page(-1),
+  "page down": () => moves.get("p1")!.page(1),
+  "top": () => moves.get("p1")!.top(),
+  "report": (v) => put(v, [...items(v), turn(next(v), 1, { user: undefined, notice: { from: "command", title: "Command finished" } as Turn["notice"] })]),
   "sent": () => ends.get("p1")!(),
   "read all": () => allRead.set(allRead() + 1),
   "kept": (v) => caught.set(v, undefined),
