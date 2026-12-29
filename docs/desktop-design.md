@@ -84,7 +84,7 @@ A thing to press takes three grounds from one of four sets, as `hoverStyle` and 
   NSH leaves the held ground on a thing whose own ground changes meanwhile.
 - **Cannot be done now**: `disabled` with `disabledStyle={OFF}` (40 %). A disabled view takes no other state. What never
   can be done here is not there at all.
-- **At work**: words with the glint, or three dots in the accent that light up in turn. One dot is something unread. No spinner.
+- **At work**: words with the glint, or three dots in the accent that light up in turn. One dot is something unread. No spinner. What moves without end goes by one clock (`src/beat.ts`): several animations of the system's own redraw the window at every refresh of the screen.
 - **Nothing there**: one line in the middle, and under it the button for what to do about it (`Empty`), if there is any.
 - **Has the keyboard**: the caret, in the accent. A box among a card's rows looks like a value, so it has the accent's
   ring besides (`Focus`).

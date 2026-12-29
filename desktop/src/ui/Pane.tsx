@@ -101,7 +101,7 @@ function Doing(props: { view: string }) {
     const last = items[items.length - 1];
     return last?.kind === "compaction" && !last.done && !last.unused ? { what: "compacting", at: last.since } : runningTurn(props.view) ? { what: "working", at: runningTurn(props.view)!.started } : undefined;
   };
-  const running = elapsed(() => since()?.at, false);
+  const running = elapsed(() => since()?.at);
   return (
     <If when={since()}>
       <Text style={{ marginLeft: 8, flexShrink: 1000, minWidth: 0, fontVariant: ["tabular-nums"], textOverflow: "clip" }} class="line-clamp-1 text-[12px] text-brand">{`${since()?.what ?? ""}${running() ? ` for ${running()}` : ""}`}</Text>

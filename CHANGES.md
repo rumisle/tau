@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.5
+
+- An agent at work no longer keeps the Mac's GPU busy: on a 4K screen at 120 Hz it took nearly all of it, and the Mac got
+  hot. The moving words and dots now change together, 30 times a second, and the time of what runs shows whole seconds.
+
 ## 0.1.4
 
 - The Mac app starts on every Mac. Versions 0.1.0 to 0.1.3 needed a library that only the Mac they were built on had, and

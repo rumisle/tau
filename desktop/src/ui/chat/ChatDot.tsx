@@ -1,4 +1,5 @@
-import { createMotion, token, untracked, View } from "nsh";
+import { token, untracked, View } from "nsh";
+import { beat } from "../../beat";
 import { INK } from "../../look";
 import { dark } from "../../theme";
 
@@ -13,17 +14,14 @@ const DOT = { width: 7, height: 7, borderRadius: 3.5 };
 
 /** Three dots that light up in turn. */
 export function Working(props: { color?: string }) {
+  const turn = beat(1200);
+  /** 1 when it is dot n's turn, 0 when it is another's. */
+  const lit = (n: number) => Math.max(0, 1 - Math.abs(((3 * turn() - n + 4.5) % 3) - 1.5));
   return (
     <View style={{ gap: 2 }} class="flex-row items-center">
-      <Each of={[0, 1, 2]}>{(n) => <Beat at={untracked(n)} color={props.color} />}</Each>
+      <Each of={[0, 1, 2]}>{(n) => <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: props.color ?? INK.accent, opacity: 0.35 + 0.65 * lit(untracked(n)) }} />}</Each>
     </View>
   );
-}
-
-function Beat(props: { at: number; color?: string }) {
-  const opacity = [0, 1, 2, 0].map((k) => (k === untracked(() => props.at) ? 1 : 0.35));
-  const beat = createMotion({ enter: { duration: 1200, iterations: "infinite", easing: "easeInOut", keyframes: { opacity } } });
-  return <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: props.color ?? INK.accent, ...beat.style }} />;
 }
 
 /** Two circles, because the background of a rounded border shows past its corners. */

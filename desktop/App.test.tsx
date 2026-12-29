@@ -257,12 +257,13 @@ test("Cmd-A in a field, then more typing and a quote's menu: the app goes on", a
   expect(app.texts()).not.toContain("Saves as a new version");
 });
 
-test("the time of what runs keeps up with the tenths it shows", async () => {
+test("the time of what runs goes on, a second at a time", async () => {
   const app = await open("./Lab.tsx", desktop);
-  const shown = () => app.texts().find((t) => /^\d+\.\ds$/.test(t));
-  const first = Number.parseFloat(shown()!);
-  await app.wait(300);
-  expect(Number.parseFloat(shown()!) - first).toBeCloseTo(0.3, 1);
+  await app.wait(1500);
+  const shown = () => Number(app.texts().map((t) => /working for (\d+)s$/.exec(t)?.[1]).find(Boolean));
+  const first = shown();
+  await app.wait(2000);
+  expect(shown() - first).toBe(2);
 });
 
 test("Escape alone never stops a run, with Shift it does, and what waited comes back to the field", async () => {
