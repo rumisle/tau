@@ -341,7 +341,7 @@ function Foot(props: { turn: X.Turn; ended: NonNullable<X.Turn["ended"]>; view: 
   /** Only a model other than the one the chat uses now. */
   const other = () => (e().model && M.chosen(props.view) && e().model !== M.refOf(M.choiceOf(props.view).model) ? e().model : undefined);
   const speed = () =>
-    [other() && (C.modelsFor(props.view).find((m) => M.refOf(m) === other())?.name ?? M.spoken(other()!.split("/").pop()!)), e().firstToken !== undefined && `ttft ${duration(e().firstToken! * 1000)}`, e().tokensPerSecond !== undefined && `${e().tokensPerSecond} tok/s`].filter(Boolean).join(", ");
+    [other() && (C.modelsFor(props.view).find((m) => M.refOf(m) === other())?.name ?? M.spoken(other()!.split("/").pop()!)), e().firstToken !== undefined && `ttft ${e().firstToken!.toFixed(1)}s`, e().tokensPerSecond !== undefined && `${e().tokensPerSecond} tok/s`].filter(Boolean).join(", ");
   const face = () => ({ fontVariant: ["tabular-nums" as const], fontSize: CHAT.tiny, color: INK.faint });
   const shows = () => ({ opacity: props.hovered ? 1 : 0, ...PACE.fades });
   const come = arrival(untracked(() => X.endOf(props.turn.id)), {});

@@ -18,7 +18,7 @@ export function elapsed(since: () => number | undefined): () => string {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tell = (from: number) => {
     const ms = Math.max(0, Date.now() - from);
-    words.set(ms < 1000 ? "" : ms < 60_000 ? `${Math.floor(ms / 1000)}s` : duration(ms));
+    words.set(ms < 1000 ? "" : duration(ms));
     timer = setTimeout(() => tell(from), 1000 - (ms % 1000));
   };
   effect(() => {
@@ -235,10 +235,8 @@ export function CopyButton(props: { text: () => string; label?: string }) {
 }
 
 export function duration(ms: number) {
-  if (ms < 100) return `${Math.round(ms)}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 10) return `${seconds.toFixed(1)}s`;
-  const s = Math.round(seconds);
+  if (ms < 1000) return "<1s";
+  const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
