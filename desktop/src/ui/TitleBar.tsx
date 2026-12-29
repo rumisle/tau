@@ -11,7 +11,7 @@ import { Icon, iconOf, TabIcon } from "./Icon";
 import { barMenu, tabMenu } from "./Menus";
 import { anyUnread, doing, withState } from "../server/link";
 import { ready } from "../updates";
-import { ChatDot, Corner } from "./chat/ChatDot";
+import { ChatDot, Corner, Working } from "./chat/ChatDot";
 import { Update } from "./Update";
 
 const GAP = 2;
@@ -43,7 +43,8 @@ function Face(props: {
       : {},
   );
   const narrow = () => props.width() < TAB.narrow;
-  const dotted = () => doing(props.tab()).working || (doing(props.tab()).unread && !props.selected());
+  const working = () => doing(props.tab()).working;
+  const unread = () => doing(props.tab()).unread && !working() && !props.selected();
   return (
     <View
       style={{
@@ -68,8 +69,10 @@ function Face(props: {
     >
       <View style={{ opacity: props.away?.() ? TAB.away : 1, gap: 8, justifyContent: narrow() ? "center" : "flex-start" }} class="flex-1 flex-row items-center">
         <View>
-          <TabIcon icon={iconOf(S.faceOf(props.tab())?.kind)} toward="right" panes={S.allPanes(props.tab()).length} drop={DROP.tab} size={18} color={props.selected() ? INK.text : INK.quiet} />
-          <If when={(isMarked(props.tab()) && (props.selected() || !doing(props.tab()).unread)) || (narrow() && dotted())}>
+          <If when={narrow() && working()} else={<TabIcon icon={iconOf(S.faceOf(props.tab())?.kind)} toward="right" panes={S.allPanes(props.tab()).length} drop={DROP.tab} size={18} color={props.selected() ? INK.text : INK.quiet} />}>
+            <Working />
+          </If>
+          <If when={(isMarked(props.tab()) && (props.selected() || !doing(props.tab()).unread)) || (narrow() && unread())}>
             <Corner right={-3} top={-3} />
           </If>
         </View>
@@ -82,7 +85,7 @@ function Face(props: {
         </View>
         </If>
         <If when={!props.hovered?.() && !props.digit?.() && !narrow()}>
-          <ChatDot working={doing(props.tab()).working} unread={doing(props.tab()).unread && !props.selected()} />
+          <ChatDot working={working()} unread={unread()} />
         </If>
         <If when={props.tab().muted && !props.hovered?.() && !props.digit?.()}>
           <Icon name="muted" size={14} color={INK.quiet} />
