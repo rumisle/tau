@@ -15,8 +15,13 @@ rm -rf "$out" && mkdir -p "$out"
 security unlock-keychain -p "$(cat "$keys/developer-id/keychain-password")" "$keychain"
 identity=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ {print $2; exit}')
 [ -n "$identity" ] || { echo "no Developer ID certificate in $keychain" >&2; exit 1; }
+# Linked by Apple's tools with the system's libraries only: with a package manager's, the app starts on this Mac alone.
+unset LIBRARY_PATH
+export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/usr/bin/cc
 nsh package App.tsx --target macos --build "$build" --sign "$identity"
 app="$PWD/.nsh/out/tau.app"
+foreign=$(otool -L "$app/Contents/MacOS/tau" | tail -n +2 | grep -vE '^[[:space:]]+/(usr/lib|System/Library)/' || true)
+[ -z "$foreign" ] || { echo "the app needs libraries other Macs do not have:" "$foreign" >&2; exit 1; }
 
 image="$(mktemp -d)"
 trap 'rm -rf "$image"' EXIT

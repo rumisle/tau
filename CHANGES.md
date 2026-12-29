@@ -2,6 +2,8 @@
 
 ## 0.1.4
 
+- The Mac app starts on every Mac. Versions 0.1.0 to 0.1.3 needed a library that only the Mac they were built on had, and
+  crashed on any other. Such a copy cannot update itself: download tau.dmg again.
 - On Windows, the first pages show each shortcut a key at a time, not a letter.
 - The check mark after a copy is in the accent colour.
 

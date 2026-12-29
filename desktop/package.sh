@@ -10,7 +10,12 @@ export CARGO_PROFILE_RUNNER_LTO=false CARGO_PROFILE_RUNNER_CODEGEN_UNITS=16
 password="$HOME/.config/tau/developer-id/keychain-password"
 [ -f "$password" ] && security unlock-keychain -p "$(cat "$password")" "$HOME/Library/Keychains/tau-signing.keychain-db"
 identity=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application|Apple Development/ {print $2}' | sort -r | head -n 1)
+# Linked by Apple's tools with the system's libraries only: with a package manager's, the app starts on this Mac alone.
+unset LIBRARY_PATH
+export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/usr/bin/cc
 nsh package App.tsx --target macos --sign "${identity:--}"
+foreign=$(otool -L ".nsh/out/tau.app/Contents/MacOS/tau" | tail -n +2 | grep -vE '^[[:space:]]+/(usr/lib|System/Library)/' || true)
+[ -z "$foreign" ] || { echo "the app needs libraries other Macs do not have:" "$foreign" >&2; exit 1; }
 osascript -e 'quit app "tau"' || true
 rm -rf /Applications/tau.app
 cp -R .nsh/out/tau.app /Applications/
