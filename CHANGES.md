@@ -2,8 +2,8 @@
 
 ## 0.1.5
 
-- An agent at work no longer keeps the Mac's GPU busy: on a 4K screen at 120 Hz it took nearly all of it, and the Mac got
-  hot. What moves meanwhile now rests between its rounds, and times are in whole seconds.
+- An agent at work takes about half the GPU power it did: on a 4K screen at 120 Hz it took all of it, and the Mac got hot.
+  What moves meanwhile now rests between its rounds, and times are in whole seconds.
 
 ## 0.1.4
 
