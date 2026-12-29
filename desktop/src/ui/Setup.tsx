@@ -9,6 +9,7 @@ import { allowed, askToNotify } from "../server/notify";
 import { readAddress } from "../server/address";
 import * as Setup from "../setup";
 import * as S from "../state";
+import { MAC } from "../system";
 import { CopyButton, Glint } from "./chat/parts";
 import { SignIn } from "./chat/SignIn";
 import { Button, Field, Head, Later, Page, useKeys } from "./Page";
@@ -157,6 +158,9 @@ const KEYS: [command: string, does: string][] = [
   ["Archive Chat", "Archive"],
 ];
 
+/** A key each: "⇧⌘P" on a Mac, "Ctrl+Shift+P" elsewhere. */
+const capsOf = (keys: string) => (MAC ? [...keys] : keys.split("+"));
+
 function KeysPage(props: { focused: boolean; onNext: () => void }) {
   useKeys(() => props.focused, { enter: props.onNext });
   return (
@@ -166,8 +170,8 @@ function KeysPage(props: { focused: boolean; onNext: () => void }) {
         <Each of={KEYS}>
           {(k) => (
             <View style={{ gap: SPACE.text }} class="flex-row items-center">
-              <View style={{ width: 84, gap: SPACE.group }} class="flex-row justify-end">
-                <Each of={[...(hintOf(k()[0]) ?? "")]}>
+              <View style={{ width: MAC ? 84 : 128, gap: SPACE.group }} class="flex-row justify-end">
+                <Each of={capsOf(hintOf(k()[0]) ?? "")}>
                   {(c) => (
                     <View style={{ minWidth: 24, height: 24, paddingHorizontal: SPACE.near, borderRadius: RADIUS.box, borderCurve: "continuous", ...RAISED.low }} class="items-center justify-center">
                       <Text style={{ fontSize: 13, fontWeight: "500", color: INK.strong }}>{c()}</Text>

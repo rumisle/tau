@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.4
+
+- On Windows, the first pages show each shortcut a key at a time, not a letter.
+
 ## 0.1.3
 
 - tau for Windows 11: `tau-setup.exe` on the release page. It updates itself as the Mac app does.
