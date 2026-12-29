@@ -3,7 +3,7 @@
 ## 0.1.5
 
 - An agent at work no longer keeps the Mac's GPU busy: on a 4K screen at 120 Hz it took nearly all of it, and the Mac got
-  hot. What moves meanwhile now changes only a few times a second, and times are in whole seconds.
+  hot. What moves meanwhile now rests between its rounds, and times are in whole seconds.
 
 ## 0.1.4
 

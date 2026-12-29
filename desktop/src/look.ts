@@ -328,7 +328,6 @@ export const PACE = {
   /** How a streaming answer is revealed (docs/streaming.md): over at most `spread` ms, at least `floor` characters per
    * second. `room` is the time constant of its growing height. */
   reveal: { spread: 350, floor: 40, room: 55 },
-  glint: 1900,
 };
 
 /** The colours are read when drawn. Spread this object, or they stay those of the scheme it was made in. */

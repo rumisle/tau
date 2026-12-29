@@ -4,8 +4,7 @@ import { batch, computed, Clipboard, createMotion, effect, signal, Text, untrack
 import { Collapsible } from "nsh/base";
 import { CHAT, CONTROL, INK, OFF, PACE, QUIET, RADIUS } from "../../look";
 import { z } from "../../zoom";
-import { SPRING_PHYSICS } from "../../motion";
-import { beat } from "../../beat";
+import { round, SPRING_PHYSICS } from "../../motion";
 import { linkNamed } from "../../server/link";
 import { openSettings } from "../../settings";
 import * as X from "../../transcript";
@@ -152,9 +151,16 @@ export function Row(props: {
 /** A highlight moves over the text by sliding a window over a darker copy of it. */
 export function Glint(props: { text: string; size?: number; medium?: boolean }) {
   const width = signal(0);
-  const turn = beat(PACE.glint);
-  /** Over the text in the first half of a turn, and past it in the second. */
-  const at = () => Math.min(1, 2 * turn()) * (width() + 2 * CHAT.band) - CHAT.band;
+  const band = CHAT.band;
+  const window = createMotion({ initial: { translateX: -band } });
+  const text = createMotion({ initial: { translateX: band } });
+  effect(() => {
+    const w = width();
+    if (!w) return;
+    const timing = round();
+    window.play({ keyframes: { translateX: [-band, w + band, w + band, w + band] }, ...timing });
+    text.play({ keyframes: { translateX: [band, -w - band, -w - band, -w - band] }, ...timing });
+  });
   const face = () => ({ numberOfLines: 1, fontSize: props.size ?? CHAT.small, fontWeight: props.medium ? ("500" as const) : ("400" as const) });
   return (
     <View onLayout={(e) => width.set(e.bounds.size.width)} style={{ flexShrink: 1, minWidth: 0 }}>
@@ -168,11 +174,11 @@ export function Glint(props: { text: string; size?: number; medium?: boolean }) 
           width: CHAT.band,
           overflow: "hidden",
           maskImage: "linear-gradient(to right, transparent, black 50%, transparent)",
-          transform: [{ translateX: at() }],
+          transform: window.transform,
           pointerEvents: "none",
         }}
       >
-        <Text style={{ ...face(), color: INK.text, position: "absolute", left: 0, top: 0, width: width() + 2, transform: [{ translateX: -at() }] }}>{props.text}</Text>
+        <Text style={{ ...face(), color: INK.text, position: "absolute", left: 0, top: 0, width: width() + 2, transform: text.transform }}>{props.text}</Text>
       </View>
     </View>
   );

@@ -5,7 +5,6 @@ import { TextView } from "nsh/base";
 import { CHAT, CONTROL, INK, PACE, RAISED, SPACE } from "../../look";
 import { z } from "../../zoom";
 import { SPRING_PHYSICS } from "../../motion";
-import { beat } from "../../beat";
 import { copyLink } from "../../chat";
 import { openLink } from "../../links";
 import { isCaughtUp } from "../../server/link";
@@ -163,9 +162,8 @@ export function Answer(props: { answer: X.StepOf<"text">; view: string; pane: st
 }
 
 function Caret() {
-  const turn = beat(1100);
-  const lit = () => (1 + Math.cos(2 * Math.PI * turn())) / 2;
-  return <View style={{ width: z(8), height: z(8), borderRadius: z(4), marginLeft: z(4), backgroundColor: INK.text, opacity: 0.25 + 0.75 * lit(), transform: [{ scale: 0.8 + 0.2 * lit() }] }} />;
+  const pulse = createMotion({ enter: { duration: 1100, iterations: "infinite", easing: "easeInOut", frameRate: 60, keyframes: { opacity: [1, 0.25, 1], scale: [1, 0.8, 1] } } });
+  return <View style={{ width: z(8), height: z(8), borderRadius: z(4), marginLeft: z(4), backgroundColor: INK.text, ...pulse.style }} />;
 }
 
 type Box = { origin: { x: number; y: number }; size: { width: number; height: number } };

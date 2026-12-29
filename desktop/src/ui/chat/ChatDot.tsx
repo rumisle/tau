@@ -1,6 +1,6 @@
-import { token, untracked, View } from "nsh";
-import { beat } from "../../beat";
+import { createMotion, token, untracked, View } from "nsh";
 import { INK } from "../../look";
+import { round } from "../../motion";
 import { dark } from "../../theme";
 
 export function ChatDot(props: { working: boolean; unread: boolean; color?: string }) {
@@ -14,14 +14,20 @@ const DOT = { width: 7, height: 7, borderRadius: 3.5 };
 
 /** Three dots that light up in turn. */
 export function Working(props: { color?: string }) {
-  const turn = beat(1200, 5);
-  /** 1 when it is dot n's turn, 0 when it is another's. */
-  const lit = (n: number) => Math.max(0, 1 - Math.abs(((3 * turn() - n + 4.5) % 3) - 1.5));
   return (
     <View style={{ gap: 2 }} class="flex-row items-center">
-      <Each of={[0, 1, 2]}>{(n) => <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: props.color ?? INK.accent, opacity: 0.35 + 0.65 * lit(untracked(n)) }} />}</Each>
+      <Each of={[0, 1, 2]}>{(n) => <Dot at={untracked(n)} color={props.color} />}</Each>
     </View>
   );
+}
+
+const REST = 0.4;
+function Dot(props: { at: number; color?: string }) {
+  // Twelve steps a round: each dot lights up for two, one step after the dot before.
+  const opacity = Array.from({ length: 13 }, (_, step) => (step === untracked(() => props.at) + 1 ? 1 : REST));
+  const light = createMotion({ initial: { opacity: REST } });
+  light.play({ keyframes: { opacity }, ...round() });
+  return <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: props.color ?? INK.accent, ...light.style }} />;
 }
 
 /** Two circles, because the background of a rounded border shows past its corners. */
