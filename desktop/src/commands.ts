@@ -124,7 +124,7 @@ export const COMMANDS: Command[] = [
   })),
   { label: "Zoom Pane", keys: ["mod+shift+enter"], can: S.canZoom, run: S.toggleZoom, group: "Pane" },
   // A chord, so a stray key cannot end an hour's work.
-  { label: "Stop", keys: ["ctrl+c"], can: (w) => !!X.runningTurn(viewOf(w)), run: (w) => stopRun(S.tab(w).views[S.tab(w).focus] ?? ""), group: "Pane" },
+  { label: "Stop", keys: ["shift+escape"], can: (w) => !!X.runningTurn(viewOf(w)), run: (w) => stopRun(S.tab(w).views[S.tab(w).focus] ?? ""), group: "Pane" },
   { label: "Show Every Step", keys: ["mod+shift+e"], can: said, run: (w) => X.toggleDetail(S.tab(w).focus), group: "Pane" },
   { label: "Find in Chat…", keys: ["mod+f"], can: (w) => X.isServer(viewOf(w)), run: (w) => X.isServer(S.tab(w).views[S.tab(w).focus] ?? "") && openFind(S.tab(w).focus), more: true, group: "Pane" },
   { label: "Previous Message", keys: ["mod+pageup"], can: said, run: (w) => moves.get(S.tab(w).focus)?.message(-1), scrolls: true, group: "Pane" },

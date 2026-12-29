@@ -265,7 +265,7 @@ test("the time of what runs keeps up with the tenths it shows", async () => {
   expect(Number.parseFloat(shown()!) - first).toBeCloseTo(0.3, 1);
 });
 
-test("Escape never stops a run, Control-C does, and what waited comes back to the field", async () => {
+test("Escape alone never stops a run, with Shift it does, and what waited comes back to the field", async () => {
   const app = await open("./Lab.tsx", desktop);
   const working = () => app.texts().some((t) => t.includes("Steer "));
   await app.type("id:composer:v1", "and then");
@@ -273,7 +273,7 @@ test("Escape never stops a run, Control-C does, and what waited comes back to th
   await app.keyboard.press("escape");
   await app.keyboard.press("escape");
   expect(working()).toBe(true);
-  await app.keyboard.press("ctrl+c");
+  await app.keyboard.press("shift+escape");
   await app.wait(200);
   expect(app.texts()).not.toContain("at the next step");
   await app.press("label:Send");

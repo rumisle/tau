@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.3
+
+- Stop is ⇧Esc now, the same on every system. It was ⌃C.
+
 ## 0.1.2
 
 - Photos: a click on one in the message field opens it, as in the chat. Copy (⌘C) and Save As… (⌘S) in the viewer, and in
