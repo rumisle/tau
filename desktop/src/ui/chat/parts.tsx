@@ -235,7 +235,7 @@ export function CopyButton(props: { text: () => string; label?: string }) {
         <Icon name="copy" size={z(CONTROL.small.icon)} color={INK.quiet} />
       </View>
       <View style={{ position: "absolute", ...check.style }}>
-        <Icon name="check" size={z(14)} color={INK.good} />
+        <Icon name="check" size={z(14)} color={INK.accent} />
       </View>
     </View>
   );

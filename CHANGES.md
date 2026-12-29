@@ -3,6 +3,7 @@
 ## 0.1.4
 
 - On Windows, the first pages show each shortcut a key at a time, not a letter.
+- The check mark after a copy is in the accent colour.
 
 ## 0.1.3
 
