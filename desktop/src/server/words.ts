@@ -74,17 +74,8 @@ export function aboutOf(name: string, args: Json): string {
     case "write":
     case "edit":
       return shortPath(args.path);
-    case "memory":
-      return text("command", "path");
-    case "history_read":
-      return text("link") || "this chat";
     case "send_file":
       return (Array.isArray(args.paths) ? args.paths : []).map((p: unknown) => String(p).split("/").pop()).join(", ");
-    case "timer":
-      return text("action", "title");
-    case "channel":
-    case "subagent":
-      return text("action", "channel", "name");
     default:
       return String(Object.values(args).find((v) => typeof v === "string") ?? "");
   }

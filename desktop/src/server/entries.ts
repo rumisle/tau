@@ -7,7 +7,8 @@ import type { Compaction, Item, Notice, Queued, Step, Transcript, Turn, Usage, U
 import { mentioned, type Named, withMentions } from "./mentions";
 import { clock, endOf, fresh } from "../transcript";
 import type { FileRef } from "../files";
-import { aboutOf, errorReason, errorText, imagesOf, outputOf, sentFiles, lastLine, plainLine, readReport, readSummary, readTimer, readUser, textOf } from "./words";
+import { callOf } from "./calls";
+import { errorReason, errorText, imagesOf, sentFiles, lastLine, plainLine, readReport, readSummary, readTimer, readUser, textOf } from "./words";
 
 type Json = Record<string, any>;
 
@@ -444,7 +445,7 @@ export class Reader {
     }
     const command = this.commands.get(call.id)?.data as Json | undefined;
     const left = !!entry && has(entry, "running");
-    const base = { id: call.id as string, kind: "tool" as const, tool: call.name as string, at, about: aboutOf(call.name, args) };
+    const base = { id: call.id as string, kind: "tool" as const, tool: call.name as string, at, ...(result && !left ? this.callIn(entry!, call) : callOf(call.name, args)) };
     if (!result) return { ...base, output: live?.tools?.find((t: Json) => t.callId === call.id)?.output || undefined };
     if (left) {
       if (!command || command.state === "running") return { ...base, left, output: command?.tail || textOf(result.content).replace(/<harness>[\s\S]*?<\/harness>/g, "").trim() || undefined };
@@ -455,11 +456,11 @@ export class Reader {
       return made?.kind === "files" ? made : { id: call.id, kind: "files", at, ms: 0, files: sentFiles(result.details?.files) };
     }
     const stopped = has(entry!, "aborted") || undefined;
-    return { ...base, ms: result.durationMs ?? 0, output: this.outputIn(entry!, call), stopped, failed: (!stopped && result.isError) || undefined, images: this.imagesIn(entry!) };
+    return { ...base, ms: result.durationMs ?? 0, stopped, failed: (!stopped && result.isError) || undefined, images: this.imagesIn(entry!) };
   }
 
-  private outputIn(e: Entry, call: Json) {
-    return this.readOnce(`o${e.id}`, () => outputOf(call.name, (call.arguments ?? {}) as Json, messageOf(e)));
+  private callIn(e: Entry, call: Json) {
+    return this.readOnce(`o${e.id}`, () => callOf(call.name, (call.arguments ?? {}) as Json, messageOf(e)));
   }
   private readOnce<V>(key: string, make: () => V): V {
     if (!this.reads.has(key)) this.reads.set(key, make());
@@ -478,7 +479,7 @@ export class Reader {
       for (const part of m.content as Json[]) {
         if (part.type === "thinking") this.readOnce(`t${e.id}`, () => thinkingMs(m));
         const result = part.type === "toolCall" ? this.results.get(part.id) : undefined;
-        if (result) this.outputIn(result, part);
+        if (result) this.callIn(result, part);
       }
       if (Date.now() - since < SLICE) continue;
       await new Promise((r) => setTimeout(r, 0));

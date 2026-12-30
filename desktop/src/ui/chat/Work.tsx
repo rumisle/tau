@@ -33,6 +33,7 @@ const TOOLS: Record<string, { name: string; icon: IconName }> = {
   subagent: { name: "Subagent", icon: "bot" },
 };
 const toolOf = (tool: string) => TOOLS[tool] ?? { name: tool, icon: "tool" as const };
+const nameOf = (s: X.StepOf<"tool">) => s.name ?? toolOf(s.tool).name;
 const NOTICES: Record<X.Notice["from"], IconName> = { command: "terminal", subagent: "bot", timer: "clock", channel: "hash", reset: "layers" };
 
 const markOf = (s: X.Step): IconName => (s.kind === "tool" ? toolOf(s.tool).icon : s.kind === "notice" ? NOTICES[s.notice.from] : "thought");
@@ -206,16 +207,17 @@ function Words(props: { step: X.Step; open?: boolean }) {
   const going = () => X.isRunning(s());
   const name = () => {
     const x = s();
-    return x.kind === "thinking" ? (going() ? "Thinking" : "Thought") : x.kind === "tool" ? toolOf(x.tool).name : x.kind === "notice" ? x.notice.title : "";
+    return x.kind === "thinking" ? (going() ? "Thinking" : "Thought") : x.kind === "tool" ? nameOf(x) : x.kind === "notice" ? x.notice.title : "";
   };
   const about = () => {
     const x = s();
     if (props.open && x.kind === "tool" && runs(x.tool)) return "";
     return x.kind === "tool" ? oneLine(x.about) : x.kind === "notice" ? oneLine(x.notice.about ?? "") : "";
   };
+  const note = () => (s().kind === "tool" ? ((s() as X.StepOf<"tool">).note ?? "") : "");
   const changes = () => {
     const x = s();
-    return x.kind === "tool" && x.tool === "edit" && x.output ? changesOf(x.output) : undefined;
+    return x.kind === "tool" && x.diff && x.output ? changesOf(x.output) : undefined;
   };
   return (
     <View style={{ gap: z(8), flexShrink: 1, minWidth: 0 }} class="flex-row items-center">
@@ -237,6 +239,9 @@ function Words(props: { step: X.Step; open?: boolean }) {
           {about()}
         </Text>
       </If>
+      <If when={note()}>
+        <Text style={{ numberOfLines: 1, flexShrink: 1000, fontSize: CHAT.small, color: INK.quiet }}>{note()}</Text>
+      </If>
       <If when={changes()}>
         {(c) => (
           <Text style={{ fontFamily: TYPE.mono, fontSize: z(11.5), fontVariant: ["tabular-nums"] }}>
@@ -250,7 +255,9 @@ function Words(props: { step: X.Step; open?: boolean }) {
 }
 
 const runs = (tool: string) => tool === "bash" || tool === "codemode";
-const coded = (s: X.Step) => s.kind === "tool" || (s.kind === "notice" && s.notice.from === "command");
+/** Their `about` is a title or a name, not code. */
+const WORDY = new Set(["timer", "channel", "subagent", "history_search", "history_read"]);
+const coded = (s: X.Step) => (s.kind === "tool" && !WORDY.has(s.tool)) || (s.kind === "notice" && s.notice.from === "command");
 
 const oneLine = (text: string) => {
   const lines = text.trim().split("\n");
@@ -299,7 +306,7 @@ function StepRow(props: { step: X.Step; every: boolean; pane: string }) {
   const holds = () => {
     const x = s();
     if (x.kind === "notice") return !!x.notice.output || !!x.notice.markdown || (x.notice.about?.length ?? 0) > 60;
-    return x.kind === "thinking" ? !!x.text : x.kind === "tool" && (!!x.output || !!x.images || x.about.length > 60 || x.about.includes("\n"));
+    return x.kind === "thinking" ? !!x.text : x.kind === "tool" && (!!x.output || !!x.prose || !!x.images || x.about.length > 60 || x.about.includes("\n"));
   };
   const open = () => (props.every ? true : !!chosen());
   const running = elapsed(() => (X.isRunning(s()) ? s().at : undefined));
@@ -314,7 +321,7 @@ function StepRow(props: { step: X.Step; every: boolean; pane: string }) {
   };
   const name = () => {
     const x = s();
-    return x.kind === "tool" ? `${toolOf(x.tool).name} ${oneLine(x.about)}` : x.kind === "notice" ? x.notice.title : "Thought";
+    return x.kind === "tool" ? `${nameOf(x)} ${oneLine(x.about)}` : x.kind === "notice" ? x.notice.title : "Thought";
   };
   return (
     <Row
@@ -361,8 +368,8 @@ function StepBody(props: { step: X.Step; part: boolean; pane: string }) {
   const code = () => (runs(x().tool) ? x().about : undefined);
   return (
     <>
-      <If when={code() || x().output}>
-        <Well command={props.part ? undefined : code()} prompt={x().tool === "bash"} output={x().output} diff={x().tool === "edit"} part={props.part} />
+      <If when={x().prose} else={<If when={code() || x().output}><Well command={props.part ? undefined : code()} prompt={x().tool === "bash"} output={x().output} diff={!!x().diff} part={props.part} /></If>}>
+        {(words) => <Prose markdown={words()} part={props.part} pane={props.pane} />}
       </If>
       <If when={x().images}>
         {(images) => (
@@ -375,6 +382,16 @@ function StepBody(props: { step: X.Step; part: boolean; pane: string }) {
   );
 }
 
+function Prose(props: { markdown: string; part: boolean; pane: string; children?: JSX.Element }) {
+  const w = S.here();
+  return (
+    <View style={{ marginLeft: CHAT.row.mark + CHAT.row.gap, paddingBottom: z(8), paddingRight: z(40), maxHeight: props.part ? z(76) : undefined, overflow: "hidden", maskImage: props.part ? "linear-gradient(to bottom, black 35%, transparent)" : undefined }}>
+      <TextView markdown={props.markdown} links="report" onLinkPress={(e) => openLink(e.url, w)} searchMatches={marksOf(props.pane).length ? marksIn(props.pane, plainOf(props.markdown)).map(([start, end]) => ({ start, end })) : []} selectable classes={{ ...PARTS, root: "text-soft" }} styles={{ ...sizes(), root: { fontSize: CHAT.small, lineHeight: z(19) } }} />
+      {props.children}
+    </View>
+  );
+}
+
 function NoticeBody(props: { notice: X.Notice; part: boolean; pane: string }) {
   const n = () => props.notice;
   const w = S.here();
@@ -382,8 +399,7 @@ function NoticeBody(props: { notice: X.Notice; part: boolean; pane: string }) {
   return (
     <If when={n().markdown} else={<Well command={props.part ? undefined : n().about} prompt output={n().output} part={props.part} />}>
       {(words) => (
-        <View style={{ marginLeft: CHAT.row.mark + CHAT.row.gap, paddingBottom: z(8), paddingRight: z(40), maxHeight: props.part ? z(76) : undefined, overflow: "hidden", maskImage: props.part ? "linear-gradient(to bottom, black 35%, transparent)" : undefined }}>
-          <TextView markdown={words()} links="report" onLinkPress={(e) => openLink(e.url, w)} searchMatches={marksOf(props.pane).length ? marksIn(props.pane, plainOf(words())).map(([start, end]) => ({ start, end })) : []} selectable classes={{ ...PARTS, root: "text-soft" }} styles={{ ...sizes(), root: { fontSize: CHAT.small, lineHeight: z(19) } }} />
+        <Prose markdown={words()} part={props.part} pane={props.pane}>
           <If when={props.part ? undefined : n().opens}>
             {(at) => (
               <View onPress={() => chat() && openAt(w, chat()!.link, at().chat, at().entry)} role="button" accessibilityLabel="Open Channel" style={{ alignSelf: "flex-start", marginTop: z(5) }}>
@@ -391,7 +407,7 @@ function NoticeBody(props: { notice: X.Notice; part: boolean; pane: string }) {
               </View>
             )}
           </If>
-        </View>
+        </Prose>
       )}
     </If>
   );

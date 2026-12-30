@@ -22,8 +22,8 @@ export interface Notice {
 export type Step = { id: string; at: number; ms?: number } & (
   /** `entry`: the server's ID of it, for search. */
   | { kind: "thinking"; text: string; entry?: number }
-  /** `about`: the whole command or path. `left`: it still runs in the background. */
-  | { kind: "tool"; tool: string; about: string; output?: string; stopped?: boolean; failed?: boolean; left?: boolean; images?: FileRef[] }
+  /** `about`: the whole command or path. `left`: it still runs in the background. The rest: server/calls.ts. */
+  | { kind: "tool"; tool: string; name?: string; about: string; note?: string; output?: string; prose?: string; diff?: true; stopped?: boolean; failed?: boolean; left?: boolean; images?: FileRef[] }
   | { kind: "subagent"; view: string; name: string; task: string; doing?: string; result?: string }
   /** Between other steps, or as the answer at the end. */
   | { kind: "text"; markdown: string; streaming?: boolean; entry?: number }
