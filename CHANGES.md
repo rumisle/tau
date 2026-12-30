@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.6
+
+- While you use your computer, only the computer notifies, and the iPhone stays quiet. Leave it, and the iPhone gets what
+  came since. An answer read on one device takes its notification away on the others. Update the server too, and the
+  iPhone app for the last part.
+- A chat whose subagents still work says so: "2 subagents working for 3m" in its header, and the three dots in the tabs,
+  the sidebar and the chat list.
+- With one session, the app no longer speaks of sessions: the server's name is at the top left, and ⌘N (Ctrl+N on
+  Windows) opens a tab. The command palette still makes a session.
+- The agent's steps with timers, memory, past chats and channels are shown in words: when a timer fires and what it asks,
+  what changed in memory, line by line.
+
 ## 0.1.5
 
 - An agent at work takes about half the GPU power it did: on a 4K screen at 120 Hz it took all of it, and the Mac got hot.
