@@ -80,10 +80,12 @@ refreshes and permits at most one miss-triggered check per minute across all cli
 known models. See [Model catalogs](models.md) for background updates and persistence.
 
 ### `client.presence`
-`{ active: boolean }` -> `{}`
+`{ active: boolean, computer?: true, idle?: number }` -> `{}`
 
 Whether this client's app is in the foreground, showing its own banners: while any client is, the server pushes
-nothing (docs/notifications.md). A closed connection counts as inactive.
+nothing (docs/notifications.md). With `computer`: whether the user is at this computer, whose app notifies them; the
+phones' Live Activities are still updated. `idle`, with `active: false`: milliseconds since the computer was last
+touched; answers since then go to the phones. A closed connection counts as inactive.
 
 ### `devices.register`
 `{ deviceId, environment: "development" | "production", topic, token?: string | null, alerts?: boolean, pushToStart?: string | null, pushKey?: string | null }` -> `{}`

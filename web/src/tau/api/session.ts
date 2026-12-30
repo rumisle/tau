@@ -474,7 +474,7 @@ async function connect(link: ServerLink) {
  * an answer to the phone only while no client is in the foreground
  */
 function reportPresence(link: ServerLink) {
-  link.client?.request('client.presence', { active: isLooking() }).catch(() => undefined);
+  link.client?.request('client.presence', { active: isLooking(), computer: true }).catch(() => undefined);
 }
 
 let wasLooking: boolean | undefined;
@@ -538,7 +538,7 @@ function wake(awayMs: number) {
     const timeout = new Promise<'dead'>((done) => {
       window.setTimeout(() => done('dead'), WAKE_PING_MS);
     });
-    void Promise.race([client.request('client.presence', { active: isLooking() }).catch(() => 'dead'), timeout])
+    void Promise.race([client.request('client.presence', { active: isLooking(), computer: true }).catch(() => 'dead'), timeout])
       .then((result) => {
         if (result === 'dead') replaceSocket(link, client);
       });

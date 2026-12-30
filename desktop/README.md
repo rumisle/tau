@@ -30,6 +30,6 @@ node check-look.ts               # design rules (docs/desktop-design.md)
 | `src/setup.ts`, `src/settings.ts` | The setup pages and the settings window |
 | `src/ui/` | The window; `chat/` and `settings/` have their own folders |
 | `src/demo.ts`, `src/demo-chats.ts` | The demo's chats, and a stand-in server that plays them |
-| `ext/keychain/` | Tokens in the Mac's keychain or Windows' Credential Manager. Needs Rust 1.97 or later; the first build takes some minutes |
+| `ext/native/` | Tokens in the Mac's keychain or Windows' Credential Manager, and whether the user is at the computer. Needs Rust 1.97 or later; the first build takes some minutes |
 
 Icons are from Lucide (ISC), the providers' logos from LobeHub (MIT). Their licenses are next to them.

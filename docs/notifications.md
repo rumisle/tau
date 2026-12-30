@@ -28,12 +28,27 @@ as Telegram Desktop does; while the window is in the background, for the open ch
 iOS's banner's is, not Telegram's, which Web A plays. A click focuses the window and
 opens the chat; one chat's notifications replace each other. Web A's own, one per incoming message, are off. The
 browser's permission is asked at the first click (Web A's way); Settings > Notifications turns them and their sound
-off. The page reports `client.presence { active }` as the window gains or loses focus or the tab shows or hides.
+off. The page reports `client.presence { active, computer: true }` as the window gains or loses focus or the tab shows
+or hides.
+
+## At a computer
+
+Telegram pushes to the phone while its desktop app is not in front, and both notify. tau does as Slack does: while the
+user is at a computer whose app notifies them, only the computer does. The desktop app reports `client.presence { active:
+true, computer: true }` while the keyboard, mouse or trackpad was touched in the last 3 minutes, in any app, the screen
+is not locked, and its notifications are on; or while its own window is in front and was touched.
+
+- **Left.** It reports `active: false` with `idle`, how long ago the computer was last touched. Answers since then, still
+  unread, go to the phones now. A computer that went without a word counts as left a minute ago.
+- **The Live Activity** goes on being updated, without the alert of a finish.
+- **Read elsewhere**, a chat's notifications go from the phone, as Telegram's do: the server remembers what it pushed, and
+  sends the phones a background push with `tau { server, read: [conversation, ...] }`, for which iOS wakes the app. iOS
+  may do so later, or not at all if the user closed the app in the app switcher. What it pushed is forgotten at a restart.
 
 ## Pushes
 
 `server/src/notifier.ts` sees every run end in the commit stream. It pushes, with the account's APNs key, when no client is in
-the foreground: each client reports `client.presence { active }` on connect and whenever the app becomes active or
+the foreground, nor the user at a computer (above): each client reports `client.presence { active }` on connect and whenever the app becomes active or
 resigns, and a closed connection counts as inactive. So a phone with tau open gets the banner and no push, and one
 with tau closed (its socket gone) gets the push. A socket the server hears nothing on for 45 seconds is closed
 (docs/protocol.md): without that, a phone that lost its network while tau was open would hold every push back until

@@ -172,6 +172,58 @@ describe("pushes", () => {
 		await client.close();
 	});
 
+	test("at a computer nothing is pushed; left before an answer came, the phones get it; read there, they lose it", async () => {
+		const phone = await TauClient.connect(server.url);
+		await phone.request("devices.register", { deviceId: "phone", environment: "development", topic: "com.example.tau", token: "t-phone" });
+		const client = await TauClient.connect(server.url);
+		const { dialog } = await client.request("conversation.create", { title: "At work" });
+		const replica = new ConversationReplica(dialog.conversation.id);
+		await replica.sync(client);
+		const quietly = async (count: number) => {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			assert.equal(pushes.length, count);
+		};
+		await client.request("client.presence", { active: true, computer: true });
+		const before = pushes.length;
+		await chat(client, replica, "one", "c1");
+		await quietly(before);
+		// Left right after a key was pressed: the computer said it while the user was there.
+		await client.request("client.presence", { active: false, computer: true, idle: 0 });
+		await quietly(before);
+		await client.request("client.presence", { active: true, computer: true });
+		await chat(client, replica, "two", "c2");
+		await quietly(before);
+		await client.request("client.presence", { active: false, computer: true, idle: 180_000 });
+		await until(() => pushes.length > before);
+		assert.deepEqual(pushes.slice(before).map((each) => each.push.type), ["alert"], "one chat, one notification");
+		assert.match((aps(pushes.at(-1)!.push).alert as { body: string }).body, /You said: two/);
+		await client.request("conversation.mark", { conversationId: replica.id, unread: false });
+		await until(() => pushes.length > before + 1);
+		const push = pushes.at(-1)!.push;
+		assert.deepEqual([push.type, push.priority, aps(push)], ["background", 5, { "content-available": 1 }]);
+		assert.deepEqual((push.payload as { tau: unknown }).tau, { server: host.serverId, read: [replica.id] });
+		await client.close();
+		await phone.close();
+	});
+
+	test("at a computer a chat in a Live Activity is brought up to date, without its alert", async () => {
+		const client = await TauClient.connect(server.url);
+		await client.request("devices.register", { deviceId: "desk", environment: "development", topic: "com.example.tau", token: "t-desk" });
+		const { dialog } = await client.request("conversation.create", { title: "Waiting" });
+		const id = dialog.conversation.id;
+		const replica = new ConversationReplica(id);
+		await replica.sync(client);
+		await client.request("liveActivity.update", { deviceId: "desk", activity: { id: "activity-desk", token: "t-desk-activity", rows: [{ appId: id, conversationId: id, title: "Waiting", state: "working", since: Date.now(), detail: "Working", watchedAt: Date.now() }] } });
+		await client.request("client.presence", { active: true, computer: true });
+		const before = pushes.length;
+		await chat(client, replica, "hello", "d1");
+		await until(() => pushes.length > before);
+		const push = pushes[before]!;
+		assert.deepEqual([push.device.token, push.push.type, aps(push.push).alert], ["t-desk-activity", "liveactivity", undefined]);
+		await client.request("devices.unregister", { deviceId: "desk" });
+		await client.close();
+	});
+
 	test("a timer's run that goes quiet pushes nothing; one with something to say does", async () => {
 		const client = await TauClient.connect(server.url);
 		await client.request("devices.register", { deviceId: "phone", environment: "development", topic: "com.example.tau", token: "t-phone" });

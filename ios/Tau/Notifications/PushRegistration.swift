@@ -121,15 +121,16 @@ final class PushRegistration {
         return params
     }
 
-    /// The chat was opened: its notifications have been read, as Telegram clears a chat's.
-    func clearDelivered(serverId: String, localId: Int) {
-        let thread = "\(serverId):\(localId)"
+    /// The chats were read: their notifications go, as Telegram clears a chat's.
+    func clearDelivered(serverId: String, localIds: [Int], completion: @escaping () -> Void = {}) {
+        let threads = Set(localIds.map { "\(serverId):\($0)" })
         let center = UNUserNotificationCenter.current()
         center.getDeliveredNotifications { notifications in
-            let ids = notifications.filter { $0.request.content.threadIdentifier == thread }.map(\.request.identifier)
+            let ids = notifications.filter { threads.contains($0.request.content.threadIdentifier) }.map(\.request.identifier)
             if !ids.isEmpty {
                 center.removeDeliveredNotifications(withIdentifiers: ids)
             }
+            DispatchQueue.main.async(execute: completion)
         }
     }
 

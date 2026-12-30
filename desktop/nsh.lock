@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "keychain",
+      "name": "native",
       "version": "0.1.0",
-      "path": "ext/keychain",
-      "module": "keychain"
+      "path": "ext/native",
+      "module": "native"
     }
   ]
 }

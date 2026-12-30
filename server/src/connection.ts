@@ -41,7 +41,7 @@ import { MemorySelection, selectsMemory } from "./memory/extension.ts";
 import { MEMORY_METHODS, memoryRequest } from "./memory/protocol.ts";
 import { TIMER_METHODS, timerRequest } from "./timers-protocol.ts";
 import type { ActivityRow } from "./devices.ts";
-import type { Notifier } from "./notifier.ts";
+import type { Notifier, Presence } from "./notifier.ts";
 import { isPushKey } from "./seal.ts";
 import { isTimeZone, systemTimeZone } from "./time.ts";
 import {
@@ -135,8 +135,8 @@ export class Connection {
 	#closed = false;
 	readonly #notifier: Notifier | undefined;
 	readonly #search: Search | undefined;
-	/** This client's app is in the foreground (client.presence). */
-	#active = false;
+	/** Where the user is, by this client (client.presence). */
+	#presence: Presence | undefined;
 
 	constructor(host: Host, dialogs: Dialogs, socket: Socket, notifier?: Notifier, search?: Search) {
 		this.#host = host;
@@ -239,7 +239,7 @@ export class Connection {
 	async close(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
-		if (this.#active) this.#notifier?.presence(-1);
+		if (this.#presence !== undefined) this.#notifier?.left(this.#presence);
 		this.#cancel();
 		for (const cleanup of this.#cleanups) cleanup();
 		this.#stopDialogs?.();
@@ -303,11 +303,12 @@ export class Connection {
 				return { result };
 			}
 			case "client.presence": {
-				// The app in the foreground shows its own banners; while one is, nothing is pushed.
-				const active = params.active === true;
-				if (active !== this.#active) {
-					this.#active = active;
-					this.#notifier?.presence(active ? 1 : -1);
+				const next: Presence | undefined = params.active !== true ? undefined : params.computer === true ? "computer" : "app";
+				if (next !== this.#presence) {
+					const was = this.#presence;
+					this.#presence = next;
+					if (next !== undefined) this.#notifier?.came(next);
+					if (was !== undefined) this.#notifier?.left(was, int(params, "idle", true));
 				}
 				return {};
 			}

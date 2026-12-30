@@ -1,5 +1,5 @@
 // Pushes (docs/notifications.md, docs/live-activity.md): while no app is in the foreground to see for itself, the
-// server tells the user's phones what happened. A run that ends with an answer is a notification, through Apple's push
+// server tells the user's phones what happened. While the user is at a computer that notifies them, the phones stay quiet. A run that ends with an answer is a notification, through Apple's push
 // service to each registered device; a chat the user waits on in a Live Activity
 // changes that activity, through its own push token, and its finish is the activity's alert instead of a notification,
 // so the phone does not ring twice.
@@ -13,6 +13,19 @@ import { type Host, MetaDoc } from "./host.ts";
 import { withoutQuotes } from "./quotes.ts";
 import { onCommit } from "./commits.ts";
 import { answersQuietly } from "./timers.ts";
+
+/**
+ * `app`: an app in the foreground, which shows its own banners. `computer`: the user is at a computer whose app notifies
+ * them, whatever is in front there.
+ */
+export type Presence = "app" | "computer";
+
+/** A computer that is gone without a word (its lid closed) was left at most this long ago: the socket's timeout. */
+const GONE_MS = 60_000;
+/** A computer says that it was left within this time. */
+const HELD_MS = 15 * 60_000;
+/** A phone's notifications read elsewhere are taken away together, this long after the first. */
+const TAKE_AWAY_MS = 1_000;
 
 /** What sends to Apple: the APNs client, or a stand-in in tests. */
 export type PushSender = Pick<Apns, "send">;
@@ -69,8 +82,13 @@ export class Notifier {
 	readonly #host: Host;
 	readonly #apns: PushSender | undefined;
 	readonly #unsubscribe: () => void;
-	/** Connections whose app is in the foreground: they show banners, so nothing is pushed. */
-	#activeClients = 0;
+	/** Connections by where the user is, as each says. */
+	readonly #present: Record<Presence, number> = { app: 0, computer: 0 };
+	/** Answers the computer notified of, for the phones if the user had left it before. */
+	#held: { entry: EntryRecord; message: AssistantMessage; at: number }[] = [];
+	/** Each chat's last answer that is a notification on a phone, until it is read. */
+	readonly #shown = new Map<ConversationId, { entry: number; devices: Set<string> }>();
+	readonly #read = new Set<ConversationId>();
 	#closed = false;
 	/** Whether each conversation's run goes, as last seen, and the subagents of each. */
 	readonly #busy = new Map<ConversationId, boolean>();
@@ -120,6 +138,15 @@ export class Notifier {
 						if (this.#closed) return;
 						this.#runChanged(id).catch((error) => console.error("[tau] live activity push failed:", error));
 					}, 0);
+				} else if (change.type === "document" && change.conversationId !== undefined && change.kind === "change" && change.record.kind === MetaDoc.definition.kind) {
+					const shown = this.#shown.get(change.conversationId);
+					if (shown === undefined || ((change.value as { read?: number }).read ?? 0) < shown.entry) continue;
+					this.#read.add(change.conversationId);
+					if (this.#read.size > 1) continue;
+					setTimeout(() => {
+						if (this.#closed) return;
+						this.#takeAway().catch((error) => console.error("[tau] push failed:", error));
+					}, TAKE_AWAY_MS);
 				}
 			}
 		});
@@ -130,18 +157,22 @@ export class Notifier {
 		}, 0);
 	}
 
-	/** A connection's app came to the foreground (+1) or left it (-1). */
-	presence(delta: number): void {
-		this.#activeClients = Math.max(0, this.#activeClients + delta);
+	came(where: Presence): void {
+		this.#present[where] += 1;
+	}
+
+	/** `idle`: how long ago the user last touched the computer, in milliseconds. */
+	left(where: Presence, idle = GONE_MS): void {
+		this.#present[where] -= 1;
+		if (this.#present.computer > 0) return;
+		const missed = this.#held.filter((each) => each.at >= Date.now() - idle);
+		this.#held = [];
+		for (const { entry, message } of missed) this.#answered(entry, message).catch((error) => console.error("[tau] push failed:", error));
 	}
 
 	/** Whether it has the APNs key to send Apple's pushes. */
 	get canPush(): boolean {
 		return this.#apns !== undefined;
-	}
-
-	get activeClients(): number {
-		return this.#activeClients;
 	}
 
 	close(): void {
@@ -247,16 +278,21 @@ export class Notifier {
 	async #answered(entry: EntryRecord, message: AssistantMessage): Promise<void> {
 		const context = BACKGROUND_CONTEXT;
 		const { harness, storage } = this.#host;
-		if (this.#activeClients > 0) return;
+		if (this.#present.app > 0) return;
 		const id = entry.conversationId;
 		// A subagent's answer goes to the conversation that started it, which reports it in its own answer.
 		const record = await storage.conversation(id, context);
 		if (record === undefined || record.owner !== undefined) return;
 		const meta = await harness.snapshot(MetaDoc, id, context);
 		// A hidden chat (a memory review, docs/memory.md) tells no one.
-		if (meta?.hidden === true) return;
+		if (meta?.hidden === true || (meta?.read ?? 0) >= Number(entry.id)) return;
 		// A timer's run with nothing to say (docs/timers.md, `timer quiet`): the answer its quiet fire settled with.
 		if (await answersQuietly(storage, meta?.quietInputs, entry.id, context)) return;
+		if (this.#present.computer > 0) {
+			const now = Date.now();
+			this.#held = [...this.#held.filter((each) => each.at > now - HELD_MS && each.entry.conversationId !== id), { entry, message, at: now }];
+			return;
+		}
 		const title = meta?.title ?? "tau";
 		const failed = message.stopReason === "error" || message.stopReason === "aborted";
 		const text = failed ? `Failed: ${message.errorMessage ?? "the model stopped"}` : textOf(message);
@@ -274,6 +310,8 @@ export class Notifier {
 				if (!device.alerts || device.token === undefined) return;
 				if (now - (this.#activityAlerts.get(`${deviceId}:${id}`) ?? 0) < 60_000) return;
 				if (finishes && device.activity?.token !== undefined && device.activity.rows.some((row) => row.conversationId === id && row.state === "working")) return;
+				const shown = this.#shown.get(id);
+				this.#shown.set(id, { entry: Number(entry.id), devices: new Set([...(shown?.devices ?? []), deviceId]) });
 				await this.#send(deviceId, { token: device.token, environment: device.environment }, {
 					type: "alert",
 					topic: device.topic,
@@ -293,6 +331,31 @@ export class Notifier {
 								? { server: this.#host.serverId, id, url, title, failed }
 								: { server: this.#host.serverId, id, sealed: seal(device.pushKey, { title, body, url, failed }) },
 					},
+				});
+			}),
+		);
+	}
+
+	/** The chats just read, on another device: their notifications go from the phones, whose app Apple wakes for it. */
+	async #takeAway(): Promise<void> {
+		const chats = [...this.#read].flatMap((id) => {
+			const shown = this.#shown.get(id);
+			this.#shown.delete(id);
+			return shown === undefined ? [] : [{ id, devices: shown.devices }];
+		});
+		this.#read.clear();
+		// An app in the foreground has taken away its own.
+		if (this.#present.app > 0) return;
+		const devices = (await this.#host.harness.snapshot(DevicesDoc, BACKGROUND_CONTEXT))?.devices ?? {};
+		await Promise.all(
+			Object.entries(devices).map(async ([deviceId, device]) => {
+				const read = chats.filter((each) => each.devices.has(deviceId)).map((each) => each.id);
+				if (read.length === 0 || device.token === undefined) return;
+				await this.#send(deviceId, { token: device.token, environment: device.environment }, {
+					type: "background",
+					topic: device.topic,
+					priority: 5,
+					payload: { aps: { "content-available": 1 }, tau: { server: this.#host.serverId, read } },
 				});
 			}),
 		);
@@ -326,7 +389,7 @@ export class Notifier {
 		// watched the parent instead) has that row brought up to date too, or it says working for good and holds the
 		// activity open, with every finish said by it instead of a notification.
 		const chats = parent === undefined ? [id] : [parent, id];
-		if (this.#activeClients > 0 || this.#apns === undefined) return;
+		if (this.#present.app > 0 || this.#apns === undefined) return;
 		const devices = (await this.#host.harness.snapshot(DevicesDoc, BACKGROUND_CONTEXT))?.devices ?? {};
 		await Promise.all(
 			Object.entries(devices)
@@ -341,10 +404,10 @@ export class Notifier {
 
 	/**
 	 * Brings a chat's row in a device's activity up to date with its runs, from the activity as it is now. `quiet`: a
-	 * finish says so without a sound.
+	 * finish says so without a sound; at a computer, which says it, without an alert.
 	 */
 	async #updateRow(deviceId: string, chat: ConversationId, quiet = false): Promise<void> {
-		if (this.#closed || this.#activeClients > 0) return;
+		if (this.#closed || this.#present.app > 0) return;
 		const device = (await this.#host.harness.snapshot(DevicesDoc, BACKGROUND_CONTEXT))?.devices[deviceId];
 		const record = device?.activity;
 		if (device === undefined || record?.token === undefined) return;
@@ -372,8 +435,9 @@ export class Notifier {
 			finished = row;
 		}
 		const next: ActivityRecord = { ...record, rows };
-		if (finished !== undefined) this.#activityAlerts.set(`${deviceId}:${chat}`, now);
-		const pushedAt = await this.#pushActivity(deviceId, device, next, "update", now, finished, quiet);
+		const told = this.#present.computer > 0 ? undefined : finished;
+		if (told !== undefined) this.#activityAlerts.set(`${deviceId}:${chat}`, now);
+		const pushedAt = await this.#pushActivity(deviceId, device, next, "update", now, told, quiet);
 		// Nothing left working: the activity goes when the last done row would have in the app.
 		if (pushedAt !== undefined && !rows.some((each) => each.state === "working")) this.#scheduleEnd(deviceId, record.token, now + this.#doneLifetime);
 	}

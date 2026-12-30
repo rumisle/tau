@@ -1,12 +1,13 @@
-//! The user's secrets, where the system keeps them: the login keychain on macOS, the Credential Manager on Windows.
-//! Elsewhere there is none yet, and `Keychain.available()` says so.
+//! What NSH has not: the user's secrets where the system keeps them (the login keychain on macOS, the Credential Manager
+//! on Windows), and whether the user is at the computer. Elsewhere there is neither yet, and `available()` says so.
 
 use nsh_core::prelude::*;
 
-/// What the nshm exports to TSX, imported from `keychain`.
-#[native_module("keychain")]
+/// What the nshm exports to TSX, imported from `native`.
+#[native_module("native")]
 fn native(registry: &mut Registry) {
     registry.module::<Keychain>();
+    registry.module::<User>();
 }
 
 /// The system's keychain. A secret is the app's (`service`) and is named by its `account`.
@@ -33,6 +34,103 @@ impl Keychain {
     /// Forgets the secret of `account`, if there is one.
     pub async fn remove(service: String, account: String) -> Result<(), String> {
         blocking(move || system::remove(&service, &account)).await.map_err(|error| error.to_string())?
+    }
+}
+
+/// The user, at this computer or not.
+#[module]
+pub struct User;
+
+#[module]
+impl User {
+    /// Whether the system tells.
+    pub fn available() -> bool {
+        cfg!(any(target_os = "macos", windows))
+    }
+
+    /// Milliseconds since a key, the mouse or the trackpad was last touched, in any app.
+    pub fn idle() -> f64 {
+        user::idle()
+    }
+
+    /// Whether the screen is locked, or another user's session is in front.
+    pub fn locked() -> bool {
+        user::locked()
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod user {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::string::CFString;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
+        fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+    }
+    /// `kCGEventSourceStateHIDSystemState`: only what people do, not what programs post.
+    const HARDWARE: i32 = 1;
+    /// `kCGAnyInputEventType`.
+    const ANY: u32 = u32::MAX;
+
+    pub fn idle() -> f64 {
+        // SAFETY: takes and returns numbers.
+        unsafe { CGEventSourceSecondsSinceLastEventType(HARDWARE, ANY) * 1000.0 }
+    }
+
+    pub fn locked() -> bool {
+        // SAFETY: the dictionary is ours to release, which its wrapper does; there is none without a window server.
+        let session: CFDictionary<CFString, CFType> = unsafe {
+            let session = CGSessionCopyCurrentDictionary();
+            if session.is_null() {
+                return true;
+            }
+            CFDictionary::wrap_under_create_rule(session)
+        };
+        let says = |key| session.find(CFString::from_static_string(key)).and_then(|v| v.downcast::<CFBoolean>()).map(bool::from);
+        says("CGSSessionScreenIsLocked") == Some(true) || says("kCGSSessionOnConsoleKey") == Some(false)
+    }
+}
+
+#[cfg(windows)]
+mod user {
+    use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, DESKTOP_SWITCHDESKTOP, OpenInputDesktop};
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    pub fn idle() -> f64 {
+        let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        // SAFETY: `last` says its own size.
+        let now = unsafe { if GetLastInputInfo(&mut last) == 0 { return 0.0 } else { GetTickCount() } };
+        // The clock starts again every 49 days.
+        f64::from(now.wrapping_sub(last.dwTime))
+    }
+
+    /// The lock screen is a desktop that programs may not open.
+    pub fn locked() -> bool {
+        // SAFETY: the handle is closed once, if there is one.
+        unsafe {
+            let desktop = OpenInputDesktop(0, 0, DESKTOP_SWITCHDESKTOP);
+            if desktop.is_null() {
+                return true;
+            }
+            CloseDesktop(desktop);
+            false
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+mod user {
+    pub fn idle() -> f64 {
+        0.0
+    }
+
+    pub fn locked() -> bool {
+        false
     }
 }
 

@@ -755,7 +755,7 @@ final class ChatController: ViewController, UIDocumentPickerDelegate, UIImagePic
             LiveActivityController.shared.seen(id)
             // Its notifications have been read now, as Telegram clears a chat's on opening it.
             if id >= 0, let serverId = (self.context.store as? MultiStore)?.server(of: id)?.serverInfo?.serverId {
-                PushRegistration.shared.clearDelivered(serverId: serverId, localId: MultiStore.split(id).local)
+                PushRegistration.shared.clearDelivered(serverId: serverId, localIds: [MultiStore.split(id).local])
             }
         }
     }

@@ -18,7 +18,8 @@ import { type Config, nameOf, shortName } from "./address";
 import { caught, Chat, type Home, lost } from "./chat";
 import { Connection, type Status } from "./connection";
 import { isHidden, sent as sentTurn } from "./entries";
-import { startNotifications, tell } from "./notify";
+import { User } from "native";
+import { allowed, notifying, startNotifications, tell } from "./notify";
 import { dropKept, keepFor, later, readKept } from "./kept";
 import { Runs, type Settings } from "./runs";
 import { keepServers, keptServers } from "./secrets";
@@ -184,14 +185,18 @@ class Link implements Home {
     if (said) say(`${labelOf(this.name)} has other data now. The chats open here are not on it.`);
   }
 
+  /** The user looks at the app. */
   private present = false;
-  setPresent(on: boolean) {
-    if (this.present === on) return;
-    this.present = on;
-    this.tellPresence();
+  /** The user is at this computer, which notifies them, so their phone need not. */
+  private here = false;
+  setPresent(present: boolean, here: boolean, idle: number) {
+    this.present = present;
+    if (this.here === here) return;
+    this.here = here;
+    this.tellPresence(idle);
   }
-  private tellPresence() {
-    void this.client()?.request("client.presence", { active: this.present }).catch(() => {});
+  private tellPresence(idle = 0) {
+    void this.client()?.request("client.presence", { active: this.here, computer: true, idle: Math.round(idle) }).catch(() => {});
   }
 
   // --- The chat list
@@ -478,8 +483,10 @@ const AWAY = 3 * 60_000;
 
 function look() {
   const present = focusedWindows().length > 0 && Date.now() - touched < AWAY;
+  const idle = User.available() ? User.idle() : Date.now() - touched;
+  const here = present || (idle < AWAY && User.available() && !User.locked() && notifying() && allowed() === "granted");
   for (const l of links()) {
-    l.setPresent(present);
+    l.setPresent(present, here, idle);
     if (present) l.seen(S.shownViews(focusedWindows()).flatMap((v) => (atNewest(v) && chatOf(v)?.link === l ? [chatOf(v)!.id] : [])));
   }
 }

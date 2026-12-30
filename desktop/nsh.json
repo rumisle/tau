@@ -47,8 +47,8 @@
     "tau"
   ],
   "dependencies": {
-    "keychain": {
-      "path": "ext/keychain"
+    "native": {
+      "path": "ext/native"
     }
   },
   "macos": {

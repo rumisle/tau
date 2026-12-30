@@ -1,7 +1,7 @@
 // Server tokens, in the system's keychain if there is one.
 
 import { Storage } from "nsh";
-import { Keychain } from "keychain";
+import { Keychain } from "native";
 import { LAB } from "../mode";
 import type { Config } from "./address";
 

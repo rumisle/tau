@@ -253,6 +253,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NSLog("[tau] no APNs token: \(error.localizedDescription)")
     }
 
+    /// Chats read on another device (docs/notifications.md): their notifications go, as Telegram's do.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard let tau = userInfo["tau"] as? [String: Any], let server = tau["server"] as? String, let read = tau["read"] as? [Int], !read.isEmpty else {
+            completionHandler(.noData)
+            return
+        }
+        PushRegistration.shared.clearDelivered(serverId: server, localIds: read) {
+            completionHandler(.newData)
+        }
+    }
+
     /// A reply from a notification: sent as from the chat's field, while iOS lets tau run, until the server has it.
     private func reply(_ text: String, serverId: String?, local: Int, completion: @escaping () -> Void) {
         var task = UIBackgroundTaskIdentifier.invalid
