@@ -12,9 +12,10 @@ import { pageOn } from "../setup";
 import { SPRING_PHYSICS } from "../motion";
 import type { Dir, Rect } from "../tree";
 import { isArchived } from "../chat";
+import { chatOf, titleOf } from "../server/link";
 import * as S from "../state";
 import { tint } from "../theme";
-import { runningTurn, transcriptOf } from "../transcript";
+import { isRunning, runningTurn, transcriptOf } from "../transcript";
 import { elapsed } from "./chat/parts";
 import { type Dragged, dragged, dropped } from "./drag";
 import { hintOf } from "../commands";
@@ -99,7 +100,16 @@ function Doing(props: { view: string }) {
   const since = () => {
     const { items } = transcriptOf(props.view);
     const last = items[items.length - 1];
-    return last?.kind === "compaction" && !last.done && !last.unused ? { what: "compacting", at: last.since } : runningTurn(props.view) ? { what: "working", at: runningTurn(props.view)!.started } : undefined;
+    if (last?.kind === "compaction" && !last.done && !last.unused) return { what: "compacting", at: last.since };
+    const turn = runningTurn(props.view);
+    if (turn) return { what: "working", at: turn.started };
+    const chat = chatOf(props.view);
+    const helpers = chat?.link.helpers(chat.id) ?? [];
+    if (!helpers.length) return undefined;
+    const views = helpers.map((d) => chat!.link.view(d.conversation.id));
+    const asked = items.flatMap((i) => (i.kind === "turn" ? i.steps.filter((s) => s.kind === "subagent" && isRunning(s) && views.includes(s.view)) : []));
+    const first = asked.length ? Math.min(...asked.map((s) => s.at)) : undefined;
+    return { what: helpers.length === 1 ? `${titleOf(helpers[0]).split(":")[0]} working` : `${helpers.length} subagents working`, at: first };
   };
   const running = elapsed(() => since()?.at);
   return (

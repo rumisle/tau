@@ -5,7 +5,7 @@ import { Menu as NativeMenu } from "nsh/desktop";
 import type { Dialog } from "../../../client/src/protocol.ts";
 import * as C from "../chat";
 import { openPopup, popup } from "../commands";
-import { chatInfo, isUnread, type Link, labelOf, links, statusWords, titleOf } from "../server/link";
+import { chatInfo, isAtWork, isUnread, type Link, labelOf, links, statusWords, titleOf } from "../server/link";
 import { bare, fromMatch } from "../server/search";
 import { lastLine } from "../server/words";
 import { match } from "../fuzzy";
@@ -45,7 +45,7 @@ export function Chats(props: { width: number; archived?: boolean }) {
     kind: "item",
     label: titleOf(d),
     line: last(d),
-    chat: { working: d.busy, unread: !props.archived && isUnread(l, d) },
+    chat: { working: isAtWork(l, d), unread: !props.archived && isUnread(l, d) },
     pinned: !!d.pinned,
     shortcut: whence(l, d.last?.timestamp),
     drag: dragOf(l, d),

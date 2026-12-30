@@ -68,7 +68,7 @@ export function menuBar(): MenuItem[] {
       submenu: [
         item("New Tab"),
         item("New Window"),
-        item("New Session"),
+        ...(S.oneSession() ? [] : [item("New Session")]),
         LINE,
         item("Search Chats…"),
         item("Command Palette…"),
@@ -77,7 +77,7 @@ export function menuBar(): MenuItem[] {
         item("Close Pane", { label: several ? "Close Pane" : "Close", onSelect: () => (untracked(settingsInFront) ? Window.get("settings")?.close() : runIn(at("Close Pane"), front())) }),
         item("Close Tab"),
         item("Close Other Tabs", { disabled: S.session(w).tabs.length < 2 }),
-        item("Close Session", { disabled: S.workspace().sessions.length < 2 }),
+        ...(S.oneSession() ? [] : [item("Close Session")]),
         item("Undo Close"),
         LINE,
         item("Add Server…"),
@@ -132,9 +132,7 @@ export function menuBar(): MenuItem[] {
         item("Move Tab Left"),
         item("Move Tab Right"),
         item("Move Tab to New Window"),
-        LINE,
-        item("Change Session…"),
-        item("Rename Session…"),
+        ...(S.oneSession() ? [] : [LINE, item("Change Session…"), item("Rename Session…")]),
       ],
     },
     {

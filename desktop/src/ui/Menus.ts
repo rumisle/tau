@@ -27,11 +27,15 @@ export function tabMenu(w: string, id: string, at: { x: number; y: number }): Pr
       rule,
       { label: "Move Tab Left", shortcut: keyOf("Move Tab Left"), disabled: i === 0, onSelect: () => S.moveTabBy(w, id, -1) },
       { label: "Move Tab Right", shortcut: keyOf("Move Tab Right"), disabled: i === tabs.length - 1, onSelect: () => S.moveTabBy(w, id, 1) },
-      {
-        label: "Move to Session",
-        disabled: !others.some((s) => S.mayMove(id, s.id)),
-        submenu: others.filter((s) => S.mayMove(id, s.id)).map((s) => ({ label: s.name, onSelect: () => S.moveTabToSession(id, s.id) })),
-      },
+      ...(S.oneSession()
+        ? []
+        : [
+            {
+              label: "Move to Session",
+              disabled: !others.some((s) => S.mayMove(id, s.id)),
+              submenu: others.filter((s) => S.mayMove(id, s.id)).map((s) => ({ label: s.name, onSelect: () => S.moveTabToSession(id, s.id) })),
+            },
+          ]),
       { label: "Move into Current Tab", disabled: id === S.tab(w).id, onSelect: () => S.mergeTab(w, id) },
       { label: "Move to New Window", disabled: tabs.length < 2, onSelect: () => S.tabToWindow(w, id, { from: windowOrigin[w] }) },
       rule,
@@ -93,10 +97,14 @@ export function barMenu(w: string, at: { x: number; y: number }) {
     [
       { label: "New Tab", shortcut: keyOf("New Tab"), onSelect: () => S.newTab(w) },
       rule,
-      { label: "Rename Session…", onSelect: () => openPopup(w, "renameSession") },
-      { label: "Close Session", disabled: S.workspace().sessions.length < 2, onSelect: () => S.closeSession(w) },
-      rule,
-      { label: "New Session", shortcut: keyOf("New Session"), onSelect: () => S.newSession(w, S.freshName()) },
+      ...(S.oneSession()
+        ? []
+        : [
+            { label: "Rename Session…", onSelect: () => openPopup(w, "renameSession") },
+            { label: "Close Session", onSelect: () => S.closeSession(w) },
+            rule,
+            { label: "New Session", shortcut: keyOf("New Session"), onSelect: () => S.newSession(w, S.freshName()) },
+          ]),
       { label: "Add Server…", onSelect: () => openSettings("add") },
       ...(linkNamed(S.session(w).host) ? [rule, ...serverItems(w, S.session(w).host)] : []),
       rule,

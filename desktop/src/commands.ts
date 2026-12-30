@@ -44,7 +44,9 @@ const CLOSES = new Set(["Close Pane", "Close Tab"]);
 export function runIn(c: Command, w: string) {
   const covered = untracked(photo)?.w === w;
   if (covered) photo.set(null);
-  if (!covered || !CLOSES.has(c.label)) c.run(w);
+  // Its key opens a tab while there is one session; the palette still makes a session.
+  if (c.label === "New Session" && untracked(S.oneSession)) S.newTab(w);
+  else if (!covered || !CLOSES.has(c.label)) c.run(w);
 }
 
 export const picking = signal<string | undefined>(undefined);

@@ -41,6 +41,8 @@ const ask = <A extends unknown[], R>(f: (ws: Workspace, ...a: A) => R) => (...a:
 export const win = ask(W.win);
 export const session = ask(W.session);
 export const tab = ask(W.tab);
+/** While there is one session, the app does not speak of sessions. */
+export const oneSession = () => workspace().sessions.length < 2;
 export const viewOf = ask(W.viewOf);
 export const aloneElsewhere = ask(W.aloneElsewhere);
 export const style = ask(W.style);

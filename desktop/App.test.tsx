@@ -351,3 +351,26 @@ test("on the first page a tab with two panes is not closed into nothing", async 
   await app.keyboard.press("alt+mod+w");
   expect(app.texts().join()).toContain("Welcome to tau");
 });
+
+test("with one session the app does not speak of sessions, and ⌘N opens a tab", async () => {
+  const app = await open("./Lab.tsx", desktop);
+  const palette = async (what: string) => {
+    await app.keyboard.press("mod+shift+p");
+    await app.type("text:Search commands and tabs", what);
+    await app.submit(`text:${what}`);
+  };
+  await app.keyboard.press("mod+shift+s");
+  expect(app.texts()).toContain("release");
+  await app.keyboard.press("mod+k");
+  await app.keyboard.press("mod+3");
+  await palette("close session");
+  await palette("close session");
+  expect(app.texts()).not.toContain("release");
+  const tabs = () => app.texts().filter((t) => t === "release notes").length;
+  const before = tabs();
+  await app.keyboard.press("mod+n");
+  expect(tabs()).toBe(before + 1);
+  await palette("new session");
+  await app.keyboard.press("mod+k");
+  expect(app.texts()).toContain("New Session");
+});

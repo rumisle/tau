@@ -4,6 +4,7 @@
 import { batch, effect, type Signal, signal, Storage, untracked } from "nsh";
 import { RequestError, type TauClient } from "../../../client/src/connection.ts";
 import { DialogList } from "../../../client/src/dialogs.ts";
+import { workingUnder } from "./agents";
 import { Outbox, type OutboxState, type Upload, UploadError } from "../../../client/src/outbox.ts";
 import type { Dialog, JsonObject } from "../../../client/src/protocol.ts";
 import { type FileRef, forget, local, readBytes, sent } from "../files";
@@ -203,6 +204,10 @@ class Link implements Home {
     return this.dialog(conversation);
   }
 
+  private under = signal(new Map<number, Dialog[]>());
+  /** Its subagents that are working, and theirs. */
+  helpers = (conversation: number): readonly Dialog[] => this.under().get(conversation) ?? [];
+
   private changed(changed: Dialog[]) {
     later(`${this.name}/list`, 5000, () => {
       const { dialogs, version } = this.list;
@@ -211,6 +216,8 @@ class Link implements Home {
     tell(this.view, changed, untracked(this.status) === "online", (id) => this.present && !!this.open.get(id)?.shown);
     batch(() => {
       for (const [id, at] of this.followed) at.set(this.dialog(id));
+      const under = workingUnder(this.list.dialogs);
+      if (under.size || untracked(this.under).size) this.under.set(under);
       const own = this.list.ordered().filter((d) => !d.hidden && !d.conversation.owner);
       this.chats.set(own.filter((d) => !d.archived));
       this.archived.set(own.filter((d) => d.archived));
@@ -370,7 +377,7 @@ export const titleOf = (d: Dialog) => d.title ?? (d.last?.text ? plainLine(d.las
 export const links = signal<Link[]>([]);
 export type { Link, Settings, Status };
 /** What the actions in chat.ts need of a server. The demo implements it too. */
-export type Host = Pick<Link, "name" | "status" | "arrived" | "key" | "view" | "dialog" | "watched" | "ask" | "mark" | "configure" | "fork" | "restored" | "beforeSummary" | "loadOlder" | "reach" | "searchIn" | "file"> & {
+export type Host = Pick<Link, "name" | "status" | "arrived" | "key" | "view" | "dialog" | "helpers" | "watched" | "ask" | "mark" | "configure" | "fork" | "restored" | "beforeSummary" | "loadOlder" | "reach" | "searchIn" | "file"> & {
   runs: Pick<Runs, "offered" | "start">;
   outbox: Pick<Outbox, "interrupt" | "withdraw" | "move" | "item" | "discard"> & { enqueue(message: Parameters<Outbox["enqueue"]>[0]): unknown };
 };
@@ -408,16 +415,19 @@ export const chatInfo = (link: Pick<Link, "view">, d: Dialog): S.ViewInfo => ({ 
 /** New messages in a chat the user is looking at do not count. */
 export const isUnread = (l: Pick<Link, "view">, d: Dialog) => !!d.markedUnread || (d.unreadCount > 0 && !(atNewest(l.view(d.conversation.id)) && S.shownViews(focusedWindows()).includes(l.view(d.conversation.id))));
 
+/** It works itself, or a subagent of it does. */
+export const isAtWork = (l: Pick<Link, "helpers">, d: Dialog) => d.busy || l.helpers(d.conversation.id).length > 0;
+
 export function doing(t: S.Tab) {
   const all = Object.values(t.views).flatMap((v) => {
     const chat = chatOf(v);
     const d = chat?.link.watched(chat.id);
     return chat && d ? [{ l: chat.link, d }] : [];
   });
-  return { working: all.some(({ d }) => d.busy), unread: all.some(({ l, d }) => isUnread(l, d)) };
+  return { working: all.some(({ l, d }) => isAtWork(l, d)), unread: all.some(({ l, d }) => isUnread(l, d)) };
 }
 
-export const anyUnread = () => links().some((l) => l.chats().some((d) => !d.busy && isUnread(l, d)));
+export const anyUnread = () => links().some((l) => l.chats().some((d) => !isAtWork(l, d) && isUnread(l, d)));
 
 export const statusWords = (name: string) => wordsOf(linkNamed(name)?.status() ?? "connecting", name);
 function wordsOf(status: Status, name: string): string | undefined {

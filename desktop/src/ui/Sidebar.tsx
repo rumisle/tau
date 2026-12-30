@@ -149,6 +149,7 @@ function Action(props: { icon: IconName; label: string; x: number; up?: number; 
 }
 
 const folded = signal<Set<string>>(new Set());
+const tabsFolded = (s: S.Session) => !S.oneSession() && folded().has(`session:${s.id}`);
 const fold = (key: string) => {
   const next = new Set(folded());
   next.has(key) ? next.delete(key) : next.add(key);
@@ -205,8 +206,8 @@ export function Sidebar() {
       y += (i ? SIDE.hostGap : 0) + SIDE.host;
       for (const [n, s] of (folded().has(`host:${host}`) ? [] : sessionsOf(host)).entries()) {
         const top = y + (n ? SIDE.sessionGap : 0);
-        y = top + SIDE.label;
-        for (const t of folded().has(`session:${s.id}`) ? [] : s.tabs.filter((t) => shows(s, t))) {
+        y = top + (S.oneSession() ? 0 : SIDE.label);
+        for (const t of tabsFolded(s) ? [] : s.tabs.filter((t) => shows(s, t))) {
           if (t.id === id) return { y, from: s.tabs[0] === t ? top : y };
           y += SIDE.row;
         }
@@ -242,7 +243,7 @@ export function Sidebar() {
                   height={SIDE.host}
                   fold={`host:${host()}`}
                   onMenu={(at) => serverMenu(w, host(), at)}
-                  add={{ icon: "newSession", label: "New Session", run: () => S.newSession(w, S.freshName(), host()) }}
+                  add={S.oneSession() ? { icon: "addTab", label: "New Tab", run: () => S.newTab(w) } : { icon: "newSession", label: "New Session", run: () => S.newSession(w, S.freshName(), host()) }}
                 >
                   <Icon name={host() === "This Mac" ? "laptop" : "server"} size={18} color={INK.soft} />
                   <Text class="text-[12.5px] font-medium text-icon">{withState(host())}</Text>
@@ -250,17 +251,19 @@ export function Sidebar() {
                 <Each of={folded().has(`host:${host()}`) ? [] : sessionsOf(host())} key={(s) => s.id}>
                   {(session, n) => (
                     <View style={{ marginTop: n() > 0 ? SIDE.sessionGap : 0 }}>
-                      <Heading
-                        height={SIDE.label}
-                        top={4}
-                        onMenu={(at) => sessionMenu(w, session().id, at)}
-                        fold={`session:${session().id}`}
-                        add={{ icon: "addTab", label: "New Tab", run: () => S.newTabIn(w, session().id) }}
-                      >
-                        <Text class="text-[11px] font-semibold leading-[13px] text-quiet">{session().name}</Text>
-                      </Heading>
+                      <If when={!S.oneSession()}>
+                        <Heading
+                          height={SIDE.label}
+                          top={4}
+                          onMenu={(at) => sessionMenu(w, session().id, at)}
+                          fold={`session:${session().id}`}
+                          add={{ icon: "addTab", label: "New Tab", run: () => S.newTabIn(w, session().id) }}
+                        >
+                          <Text class="text-[11px] font-semibold leading-[13px] text-quiet">{session().name}</Text>
+                        </Heading>
+                      </If>
                       <Each
-                        of={folded().has(`session:${session().id}`) ? [] : session().tabs.filter((t) => shows(session(), t))}
+                        of={tabsFolded(session()) ? [] : session().tabs.filter((t) => shows(session(), t))}
                         key={(t) => t.id}
                       >
                         {(tab) => <Row session={session} tab={tab} />}
@@ -280,7 +283,9 @@ export function Sidebar() {
       </If>
       <View style={{ position: "absolute", left: 0, width: SIDEBAR, bottom: 0, height: 2 * SIDE.bottom }}>
         <Filter hosts={hosts} />
-        <Button icon="newSession" label="New Session" command="New Session" x={185} y={SIDE.bottom} onPress={() => S.newSession(w, S.freshName())} />
+        <If when={!S.oneSession()}>
+          <Button icon="newSession" label="New Session" command="New Session" x={185} y={SIDE.bottom} onPress={() => S.newSession(w, S.freshName())} />
+        </If>
         <Button icon="globe" label="Add Server" x={215.5} y={SIDE.bottom} onPress={() => openSettings("add")} />
       </View>
     </View>

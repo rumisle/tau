@@ -2,7 +2,7 @@ import { keymap, untracked } from "nsh";
 import { closePopup, COMMANDS, hintOf, openPopup, popup, popupIn, SWITCHER_FADE } from "../commands";
 import * as C from "../chat";
 import { iconOf } from "./Icon";
-import { isUnread, chatInfo, chatOf, labelOf, linkNamed, links, titleOf, withState } from "../server/link";
+import { isAtWork, isUnread, chatInfo, chatOf, labelOf, linkNamed, links, titleOf, withState } from "../server/link";
 import { openSettings } from "../settings";
 import * as S from "../state";
 import { match } from "../fuzzy";
@@ -20,7 +20,7 @@ function Switcher() {
     const out: Entry[] = [];
     let n = 0;
     for (const host of hosts) {
-      if (host) out.push({ kind: "section", label: withState(host), icon: host === "This Mac" ? "laptop" : "server", act: { label: "New Session", icon: "newSession", run: () => S.newSession(w, S.freshName(), host) } });
+      if (host) out.push({ kind: "section", label: withState(host), icon: host === "This Mac" ? "laptop" : "server", act: S.oneSession() ? undefined : { label: "New Session", icon: "newSession", run: () => S.newSession(w, S.freshName(), host) } });
       for (const s of sessions.filter((s) => s.host === host)) {
         n++;
         out.push({
@@ -33,7 +33,7 @@ function Switcher() {
       }
     }
     out.push({ kind: "rule" });
-    out.push({ kind: "item", label: "New Session", icon: "newSession", shortcut: hintOf("New Session"), run: () => S.newSession(w, S.freshName()) });
+    out.push({ kind: "item", label: "New Session", icon: "newSession", shortcut: S.oneSession() ? undefined : hintOf("New Session"), run: () => S.newSession(w, S.freshName()) });
     out.push({ kind: "rule" });
     out.push({ kind: "item", label: "Add Server…", icon: "globe", run: () => openSettings("add") });
     return out;
@@ -72,7 +72,7 @@ function Palette(props: { width: number }) {
   const command = (c: (typeof COMMANDS)[number]): Item => ({
     kind: "item",
     label: c.label,
-    shortcut: hintOf(c.label),
+    shortcut: c.label === "New Session" && S.oneSession() ? undefined : hintOf(c.label),
     more: c.more,
     run: () => c.run(w),
   });
@@ -81,7 +81,7 @@ function Palette(props: { width: number }) {
       s.tabs.map((t) => ({
         kind: "item" as const,
         label: S.tabTitle(t).title,
-        tab: { icon: iconOf(S.faceOf(t)?.kind), panes: S.allPanes(t).length, detail: `${labelOf(s.host)} › ${s.name}`, detailIcon: s.host === "This Mac" ? ("laptop" as const) : ("server" as const) },
+        tab: { icon: iconOf(S.faceOf(t)?.kind), panes: S.allPanes(t).length, detail: S.oneSession() ? labelOf(s.host) : `${labelOf(s.host)} › ${s.name}`, detailIcon: s.host === "This Mac" ? ("laptop" as const) : ("server" as const) },
         checked: S.tab(w).id === t.id,
         run: () => S.show(w, s.id, t.id),
       })),
@@ -108,7 +108,7 @@ function Palette(props: { width: number }) {
       { label: "Pane", items: listed.filter((c) => c.group === "Pane").map(command) },
       { label: "Commands", items: listed.filter((c) => !c.group).map(command) },
       { label: "Tabs", items: tabs() },
-      { label: "Sessions", items: sessions() },
+      { label: "Sessions", items: S.oneSession() ? [] : sessions() },
     ]
       .map((g) => {
         const found = g.items
@@ -169,13 +169,13 @@ function Activity(props: { width: number }) {
       label: titleOf(d),
       line: last(d),
       shortcut: whence(l, d.last?.timestamp),
-      chat: { working: d.busy, unread: isUnread(l, d) },
+      chat: { working: isAtWork(l, d), unread: isUnread(l, d) },
       drag: dragOf(l, d),
       run: () => S.bring(w, chatInfo(l, d), l.name),
     });
-    const unread = chats().filter((x) => !x.d.busy && isUnread(x.l, x.d)).map(item);
+    const unread = chats().filter((x) => !isAtWork(x.l, x.d) && isUnread(x.l, x.d)).map(item);
     return [
-      ...group("Working", chats().filter((x) => x.d.busy).map(item)),
+      ...group("Working", chats().filter((x) => isAtWork(x.l, x.d)).map(item)),
       ...group("Unread", unread, words || unread.length < 2 ? undefined : { label: "Mark All as Read", run: () => links().forEach((l) => l.readAll()) }),
     ];
   };

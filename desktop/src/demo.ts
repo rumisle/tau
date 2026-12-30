@@ -138,6 +138,7 @@ const host: Host = {
   view,
   dialog,
   watched: dialog,
+  helpers: () => [],
   runs: { offered: signal(MODELS), start: () => ({ model: MODELS[0], level: "high" }) },
   loadOlder: async () => {},
   reach: async () => false,

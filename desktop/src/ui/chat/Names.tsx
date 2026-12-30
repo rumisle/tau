@@ -1,6 +1,6 @@
 import { computed, effect, Overlay, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { INK, MENU } from "../../look";
-import { chatOf, titleOf } from "../../server/link";
+import { chatOf, isAtWork, titleOf } from "../../server/link";
 import { clock } from "../../transcript";
 import { ChatDot } from "./ChatDot";
 import type { Draft } from "./Field";
@@ -53,7 +53,7 @@ export function Names(props: { view: string; draft: Draft; query: string; over: 
                   <If when={members().filter((x) => titleOf(x) === titleOf(d())).length > 1 ? d().last : undefined}>
                     {(last) => <Text style={{ fontVariant: ["tabular-nums"], fontSize: 12, color: at() === i() ? INK.on : INK.quiet }}>{clock(last().timestamp)}</Text>}
                   </If>
-                  <ChatDot working={d().busy} unread={false} color={at() === i() ? INK.on : undefined} />
+                  <ChatDot working={isAtWork(chatOf(props.view)!.link, d())} unread={false} color={at() === i() ? INK.on : undefined} />
                 </View>
               )}
             </Each>

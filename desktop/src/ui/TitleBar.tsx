@@ -415,11 +415,11 @@ export function TitleBar() {
       class="flex-row items-center"
     >
       <View
-        onPress={() => openPopup(w, "switcher")}
-        onContextMenu={() => openPopup(w, "switcher")}
+        onPress={(e) => (S.oneSession() ? barMenu(w, e.pagePosition) : openPopup(w, "switcher"))}
+        onContextMenu={(e) => (S.oneSession() ? barMenu(w, e.pagePosition) : openPopup(w, "switcher"))}
         role="button"
-        accessibilityLabel="Change Session"
-        tooltip={<Hint label="Change Session" keys={hintOf("Change Session…")} />}
+        accessibilityLabel={S.oneSession() ? "Server" : "Change Session"}
+        tooltip={S.oneSession() ? undefined : <Hint label="Change Session" keys={hintOf("Change Session…")} />}
         style={{
           height: SESSION.height,
           paddingHorizontal: SESSION.pad,
@@ -434,8 +434,10 @@ export function TitleBar() {
       >
         <Icon name={S.session(w).host === "This Mac" ? "laptop" : "server"} size={20} color={INK.icon} />
         <View style={{ transform: [{ translateY: -LIFT.session }] }}>
-          <Text class="text-[12.5px] font-semibold leading-[14px] text-icon">{S.session(w).name}</Text>
-          <Text class="text-[11px] leading-[13px] text-quiet">{withState(S.session(w).host)}</Text>
+          <Text class="text-[12.5px] font-semibold leading-[14px] text-icon">{S.oneSession() ? withState(S.session(w).host) || "tau" : S.session(w).name}</Text>
+          <If when={!S.oneSession()}>
+            <Text class="text-[11px] leading-[13px] text-quiet">{withState(S.session(w).host)}</Text>
+          </If>
         </View>
       </View>
       <View
