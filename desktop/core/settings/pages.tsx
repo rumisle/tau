@@ -3,7 +3,7 @@
 import { type JSX, signal, Text, untracked, View } from "nsh";
 import { INK, RULE, SPACE } from "../ui/look";
 import { PICTURE_RING } from "../ui/Sketch";
-import { aside, held, release } from "../extensions/delivered";
+import { aside, first, held, release } from "../extensions/delivered";
 import { all, comesWith, type Extension, extensions, failureOf, isOn, turn, undone } from "../extensions/extension";
 import { failed, say } from "../ui/notice";
 import { Badge, lively, Value, Words } from "../ui/parts";
@@ -126,7 +126,7 @@ export function ExtensionsPage() {
 }
 
 const undo = (id: string) =>
-  void server()?.client()?.request<{ applied: { state: string }[] }>("extensions.undo", { id }).then(({ applied }) => say(applied.length ? "The last change was undone" : "What was written but not used is gone"), failed("Couldn't undo it"));
+  void server()?.client()?.request<{ applied: { state: string }[] }>("extensions.undo", { id }).then(({ applied }) => say(applied.some((x) => x.state === "removed") ? "It was removed" : applied.length ? "The last change was undone" : "What was written but not used is gone"), failed("Couldn't undo it"));
 
 function Line(props: { title: string; about: string; more?: JSX.Element; children: JSX.Element }) {
   return (
@@ -162,7 +162,7 @@ function One(props: { x: Extension; undone?: string }) {
       }
     >
       <If when={x().hash}>
-        <Press label="Undo Change" onPress={() => undo(x().id)} />
+        <Press label={first().includes(x().id) && !instead() ? "Remove" : "Undo Last Change"} onPress={() => undo(x().id)} />
       </If>
       <If when={x().shell} else={<If when={!x().always || instead()}><Toggle on={isOn(x().id)} label={x().title} onChange={(on) => turn(x().id, on)} /></If>}>
         <If when={isOn(x().id)} else={<Press label="Use" onPress={() => chooseShell(x().id)} />}>

@@ -254,6 +254,7 @@ test("undone, a folder is as it was a step before, and a new one goes for good",
   for (const n of [1, 2, 3]) {
     write("steps", "Steps", `console.log(${n});`);
     await host.apply();
+    assert.equal(!!host.offer().first?.includes("steps"), n === 1);
   }
   write("steps", "Steps", "console.log(4);");
   const { aside, applied } = await host.undo("steps");

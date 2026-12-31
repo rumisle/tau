@@ -44,6 +44,8 @@ export interface Offer {
   off?: string[];
   /** Those of the user's own that are off, and in whose place the one that comes with the app runs. */
   aside?: { id: string; title: string; about: string }[];
+  /** Those that nothing was before: undoing takes them away. */
+  first?: string[];
 }
 export interface Applied {
   id: string;
@@ -145,12 +147,14 @@ export class Extensions {
 
   offer = (): Offer => {
     const aside = Object.entries(this.state.served).filter(([id]) => !this.used(id)).map(([id, { hash }]) => ({ id, ...aboutOf(this.sourceOf(id, hash)) }));
+    const first = Object.entries(this.state.served).flatMap(([id, { before }]) => (before.length ? [] : [id]));
     return {
       extensions: Object.entries(this.state.served).filter(([id]) => this.used(id)).map(([id, { hash, build }]) => ({ id, hash, ...(build === undefined ? { about: aboutOf(this.sourceOf(id, hash)) } : { build }) })),
       undone: Object.fromEntries(Object.entries(this.state.undone).map(([id, { why }]) => [id, why])),
       failed: Object.fromEntries(this.broken),
       ...(this.state.off ? { off: this.state.off } : {}),
       ...(aside.length ? { aside } : {}),
+      ...(first.length ? { first } : {}),
     };
   };
   /** How things are now, in words, for whoever is asked about it. */

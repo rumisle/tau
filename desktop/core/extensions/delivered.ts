@@ -32,8 +32,11 @@ interface Offer {
   off?: string[];
   /** The user's own versions that are off, while the one that comes with the app runs in their place. */
   aside?: { id: string; title: string; about: string }[];
+  /** Those that nothing was before. */
+  first?: string[];
 }
 export const aside = signal<{ id: string; title: string; about: string }[]>([]);
+export const first = signal<string[]>([]);
 /** How a version went. `off`: it is here, and does not run, because of `why`. `refused`: this version of the app can't
  * take it, which says nothing against it. */
 type Went = { state: "running" } | { state: "off" | "failed" | "refused"; why: string };
@@ -213,6 +216,7 @@ function take(client: TauClient | undefined, offer: Offer) {
 async function bring(client: TauClient | undefined, offer: Offer, still: () => boolean) {
   undone.set(offer.undone);
   aside.set(offer.aside ?? []);
+  first.set(offer.first ?? []);
   onServer.set(offer.failed ?? {});
   takeOff(offer.off);
   const left = hangs.filter((x) => offer.extensions.some((y) => y.id === x.id && y.hash === x.hash));
