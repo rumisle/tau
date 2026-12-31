@@ -15,7 +15,7 @@ so a new process runs it again with those results and it carries on where it was
 `server/src/host.ts` installs `createCodemodeExtension({ sandbox })` with a `CodemodeSandbox` of 256 MB.
 
 - The other tools stay offered to the model as they were; the script is one more way to call them. Its prompt section
-  lists them as TypeScript declarations (a fixed text, so the prompt cache keeps it).
+  says what they return in a script, and `api()` in the script gives a tool's declaration.
 - `models.*`: the catalog (`models.getAvailableOfType("chat")` lists the models with a login or key, which the
   subagent tool's `model` points to), `models.classify()` and `models.generateImages()`, for the classifier and image
   providers the server has keys for (TypeSafe, OpenRouter, Cloudflare Workers AI, OpenAI, llama.cpp). The code mode
