@@ -1,78 +1,51 @@
 # tau
 
-A coding agent built on [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable). The iOS client
-is built from Telegram's components.
+A coding agent that runs on your own server. You use it from a Mac, a Windows PC or an iPhone.
 
-## Requirements
+The agent keeps working when you close your laptop, and carries on where it was if the server restarts. You get a
+notification when it is done.
 
-- Linux with systemd, Node 22.18+
-- A model login or API key
-- A route from the phone to the server: plain `ws://` over [Tailscale](https://tailscale.com) (`*.ts.net`) or the
-  local network, or `wss://` anywhere behind a TLS reverse proxy
+You can also ask it to change the app you are using. For example, it can add a page that shows what all your agents are
+doing. The page appears without restarting the app.
 
-## Server
+tau is built on [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable).
+
+## Install
+
+### Server
+
+You need Linux with systemd, and Node 22.18 or later.
 
 ```bash
 curl -fsSL https://github.com/rumisle/tau/releases/latest/download/install.sh | sh
 ```
 
-Installs a systemd user service and prints the address and token. Options: `~/.config/tau/flags`.
+At the end it prints a link that connects the apps to this server. To reach the server from other devices, you can use
+[Tailscale](https://tailscale.com).
 
-Setup's options, at install (`| sh -s -- <options>`) or later (`tau setup <options>`, which changes only those):
+Run `tau upgrade` to update the server, and `tau rollback` to go back to the version before.
 
-```bash
-curl -fsSL https://github.com/rumisle/tau/releases/latest/download/install.sh | sh -s -- --data /var/tmp/$USER/tau
-tau setup --command-memory 24G
-```
+### Apps
 
-- `--data DIR`: where the database is; it moves along with a later `--data`. It must be on a local filesystem: with the
-  default (`~/.local/share/tau`) on an NFS home, setup stops and says what to run instead.
-- `--command-memory SIZE`: the memory all the agents' commands share (`tau-cmd.slice`'s `MemoryMax=`).
-- `--command-scopes` (`--no-command-scopes`): each command in its own systemd scope, in that slice.
+- [Download for Mac](https://github.com/rumisle/tau/releases/latest/download/tau.dmg) (Apple silicon, macOS 14 or later)
+- [Download for Windows](https://github.com/rumisle/tau/releases/latest/download/tau-setup.exe) (Windows 11)
+- iPhone: TestFlight by invitation, or [build it yourself](ios/README.md)
 
-Models use [pi](https://github.com/earendil-works/pi)'s logins (`pi`, then `/login`) or provider API keys in the
-shell environment.
+Open the app and paste the link from the server. Then sign in to Claude, ChatGPT or another provider in Settings >
+Accounts.
 
-```bash
-tau upgrade
-tau rollback
-tau status
-```
+The Mac and Windows apps update themselves. The Windows app is not signed yet, so Windows shows a warning the first time.
+Click More info, then Run anyway.
 
-## Mac app
+## Docs
 
-[Download tau.dmg](https://github.com/rumisle/tau/releases/latest/download/tau.dmg) (Apple silicon, macOS 14 or later). It
-updates itself. Building it: desktop/README.md.
-
-## Windows app
-
-[Download tau-setup.exe](https://github.com/rumisle/tau/releases/latest/download/tau-setup.exe) (Windows 11, x64). It
-updates itself. It is not signed, so Windows warns the first time: More info > Run anyway.
-
-## iOS app
-
-TestFlight by invitation, or build `ios/` (ios/README.md). Add the server in Settings > Servers.
-
-## Rex
-
-With [Rex](https://www.superlogical.com/rex) installed, `--rex` in `~/.config/tau/flags` makes tau's port a Rex server
-too: a Rex client reaches it at `http://<host>:7878/rex/<token>` (docs/rex.md).
-
-## Notifications
-
-TestFlight build: ask for a relay token, then add to `~/.config/tau/flags`:
-
-```
---push-relay <url> --push-relay-token-file ~/.config/tau/relay-token
-```
-
-Own build: `--apns-key <AuthKey_ID.p8> --apns-team <team id>`, or your own relay (relay/README.md).
-
-## Development
-
-AGENTS.md.
+- [Server options](docs/deploy.md)
+- [How to change the app](extension-host/README.md)
+- [iPhone notifications](docs/notifications.md)
+- [Using tau with Rex](docs/rex.md)
+- [Development](AGENTS.md)
 
 ## License
 
-GPL v3 or later. Built on Telegram-iOS (GPL v2 or later) and Telegram Desktop's wallpaper (GPL v3); third-party
-notices are kept with each copied part (`ios/ThirdParty`).
+GPL v3 or later. The iPhone app is built from [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) (GPL v2 or
+later) and uses Telegram Desktop's wallpaper (GPL v3).
