@@ -43,7 +43,7 @@ export function Activity() {
       hint="No activity"
       fieldBelow
       unlit
-      left={(S.areas()[w]?.x ?? 0) >= SIDEBAR && !S.win(w).alone ? ACTIVITY.left : (S.windowSizes()[w]?.w ?? 1600) - ACTIVITY.right - ACTIVITY.width}
+      left={(S.areaOf(w)?.x ?? 0) >= SIDEBAR && !S.win(w).alone ? ACTIVITY.left : (S.windowSizes()[w]?.w ?? 1600) - ACTIVITY.right - ACTIVITY.width}
       top={ACTIVITY.top}
       width={ACTIVITY.width}
       onClose={closePopup}

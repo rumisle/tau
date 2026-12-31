@@ -1,13 +1,12 @@
 // The panes of the tab a window shows.
 
-import { computed, effect, PanResponder, signal, untracked, View } from "nsh";
+import { computed, PanResponder, untracked, View } from "nsh";
 import { type Divider as DividerInfo, GAP, type Rect } from "tau/tree";
 import * as T from "tau/tree";
 import * as S from "tau/workspace";
 import { AwayCard } from "./Away";
-import type { Room } from "./contract";
+import { Ghost, Pane, type Room } from "./contract";
 import { growWindow } from "./grow";
-import { Ghost, Pane, type Zone } from "./Pane";
 
 /** Follows the pointer without animation. */
 function Divider(props: { divider: () => DividerInfo }) {
@@ -50,12 +49,8 @@ const REST = 3;
 /** Drawn as siblings, so that they keep what they hold wherever they move. */
 export function Panes(props: Room) {
   const w = S.here();
-  const zone = signal<{ pane: string; zone: Zone } | null>(null);
   const area = () => props.area;
-  effect(() => {
-    const a = area();
-    untracked(() => S.areas.set({ ...S.areas(), [w]: a }));
-  });
+  S.lay(w, { get area() { return props.area; } });
   growWindow(w, props);
   const laid = () => T.layout(S.tab(w).tree, area());
   /** By tab and pane, the latest shown last. */
@@ -92,12 +87,9 @@ export function Panes(props: Room) {
           {(x) => (
             <Pane
               id={untracked(x).pane}
-              tab={() => x().tab}
-              rect={() => rectOf(x().tab, x().pane)}
-              under={() => (props.corner && rectOf(x().tab, x().pane).y < props.corner.h && rectOf(x().tab, x().pane).x < props.corner.w ? props.corner.w - rectOf(x().tab, x().pane).x : 0)}
-              layer={() => (S.floatOf(x().tab, x().pane) ? 3 : (x().tab.zoom ?? x().tab.raised) === x().pane ? 2 : 1)}
-              zone={() => (zone()?.pane === x().pane ? zone()!.zone : null)}
-              onZone={(z) => zone.set(z ? { pane: x().pane, zone: z } : zone()?.pane === x().pane ? null : zone())}
+              tab={x().tab}
+              rect={rectOf(x().tab, x().pane)}
+              under={props.corner && rectOf(x().tab, x().pane).y < props.corner.h && rectOf(x().tab, x().pane).x < props.corner.w ? props.corner.w - rectOf(x().tab, x().pane).x : 0}
             />
           )}
         </Each>

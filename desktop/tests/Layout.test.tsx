@@ -249,3 +249,11 @@ test("a page whose extension is off keeps its place and says so, and what was ke
     expect(tabs(app)).toEqual(["New Tab"]);
   }
 });
+
+test("the keyboard goes to a pane that a zoomed one covers, and it is seen again", async () => {
+  const app = await start([tabOf(1, 1, 2)]);
+  await app.keyboard.press("shift+mod+enter");
+  expect(await at(app, "p1")).toEqual([8, 46, FULL]);
+  await app.keyboard.press("alt+mod+right");
+  expect([await at(app, "p1"), await at(app, "p11")]).toEqual([[8, 46, HALF], [16 + HALF, 46, HALF]]);
+});

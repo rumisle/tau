@@ -110,7 +110,7 @@ function Fill() {
             const { x } = untracked(d);
             // What the last one asked of the window.
             win.set({ titleBar: TITLE_BAR, minSize: LEAST });
-            return x ? <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <Spare />)}>{x.thing.Draw()}</ErrorBoundary> : <Spare />;
+            return x ? <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <Spare />)}>{untracked(() => x.thing.Draw())}</ErrorBoundary> : <Spare />;
           }}
         </Each>
       </If>

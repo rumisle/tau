@@ -1,20 +1,30 @@
 // The current workspace, as "tau/workspace". `change` is the only place that modifies it. It also starts the animations
 // and records undo.
 
-import { batch, LayoutAnimation, signal, untracked } from "nsh";
+import { batch, cleanup, LayoutAnimation, signal, untracked } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { SPRING } from "../ui/motion";
 import type { Dir, Rect } from "./tree";
 import * as W from "./workspace";
 import type { Change, Page, Session, Tab, Undo, Workspace } from "./workspace";
 
-export { allPanes, floatOf, floatRect, NEW, same } from "./workspace";
-export type { Float, Page, Session, Tab, Win, Workspace } from "./workspace";
+export { allPanes, floatOf, floatRect, keptWith, NEW, same } from "./workspace";
+export type { Float, Layout, Page, Session, Tab, Win, Workspace } from "./workspace";
 
 export const workspace = signal<Workspace>(W.blank());
 export const windowSizes = signal<Record<string, { w: number; h: number }>>({});
-/** Where the panes are in each window. Whoever draws them says so. */
-export const areas = signal<W.Areas>({});
+const laid = signal<{ w: string; layout: W.Layout }[]>([]);
+/** For whoever draws the panes of a window: how they stand there, for as long as it does. The last one to say so counts. */
+export function lay(w: string, layout: W.Layout) {
+  const it = { w, layout };
+  untracked(() => laid.set([...laid(), it]));
+  const end = () => laid.set(untracked(laid).filter((x) => x !== it));
+  cleanup(end);
+  return end;
+}
+const layoutOf = (w: string) => laid().findLast((x) => x.w === w)?.layout;
+/** Where the panes are in a window. */
+export const areaOf = (w: string) => layoutOf(w)?.area;
 
 export const here = () => currentWindow().id;
 export const inFront = (w: ReturnType<typeof currentWindow>) => w.state()?.focused !== false;
@@ -41,7 +51,10 @@ export const tabTitle = (t: Tab) => t.title ?? paneTitle(t, facePane(t));
 
 const allTabs = () => workspace().sessions.flatMap((s) => s.tabs);
 /** The pages on screen, in all windows or in some. */
-export const shownPages = (windows?: string[]) => workspace().windows.filter((x) => !windows || windows.includes(x.id)).flatMap((x) => Object.values(tab(x.id).pages));
+export const shownPages = (windows?: string[]) =>
+  workspace()
+    .windows.filter((x) => !windows || windows.includes(x.id))
+    .flatMap((x) => Object.entries(tab(x.id).pages).flatMap(([pane, page]) => (layoutOf(x.id)?.shows?.(pane) === false ? [] : [page])));
 /** Whether it is open somewhere, and only in tabs that are muted. */
 export function isMuted(page: Page) {
   const all = allTabs().filter((t) => Object.values(t.pages).some((p) => W.same(p, page)));
@@ -91,8 +104,9 @@ export const moving = (f: () => void) => batch(() => (panesMove(), f()));
 
 function change<R>(make: (c: Change) => R): R {
   const was = untracked(workspace);
-  const c: Change = { ws: was, areas: untracked(areas), left: [], undo: [], then: [], front: toFront };
-  const made = make(c);
+  const c: Change = { ws: was, layouts: Object.fromEntries(untracked(laid).map((x) => [x.w, x.layout])), left: [], undo: [], then: [], front: toFront };
+  const made = untracked(() => make(c));
+  if (c.ws !== was) untracked(() => W.settle(c));
   closed.push(...c.undo);
   batch(() => {
     for (const x of c.left) sessionHooks.get(x.w)?.(x.session, x.tab);
@@ -124,6 +138,8 @@ export const moveToTab = act(W.moveToTab);
 export const mergeTab = act(W.mergeTab);
 export const paneToTab = act(W.paneToTab);
 export const balance = act(W.balance);
+export const arrange = act(W.arrange);
+export const keepWith = act(W.keepWith);
 export const resize = act(W.resize);
 export const renamePane = act(W.renamePane);
 export const replacePage = act(W.replacePage);

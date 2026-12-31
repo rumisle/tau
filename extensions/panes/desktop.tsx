@@ -2,8 +2,9 @@ import { currentWindow, Window } from "nsh/desktop";
 import { type Command, commands, extension, openPopup, over, popupIn } from "tau";
 import { Rename } from "tau/menu";
 import * as S from "tau/workspace";
-import { Panes } from "./contract";
-import { Panes as Drawn } from "./Panes";
+import * as C from "./contract";
+import { Ghost, Pane } from "./Pane";
+import { Panes } from "./Panes";
 
 const DIRS = ["left", "right", "up", "down"] as const;
 const Dir = { left: "Left", right: "Right", up: "Up", down: "Down" };
@@ -29,7 +30,9 @@ const COMMANDS: Command[] = [
 ];
 
 export default extension((tau) => {
-  tau.draw(Panes, Drawn);
+  tau.draw(C.Panes, Panes);
+  tau.draw(C.Pane, Pane);
+  tau.draw(C.Ghost, Ghost);
   for (const c of COMMANDS) tau.add(commands, c);
   tau.add(over, () => {
     const w = currentWindow().id;

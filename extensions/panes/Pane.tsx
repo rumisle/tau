@@ -10,10 +10,10 @@ import type { Dir, Rect } from "tau/tree";
 import { Icon, type IconName } from "tau/ui";
 import * as S from "tau/workspace";
 import { type Dragged, dragged } from "tau/workspace";
+import type { Placed } from "./contract";
 import { paneMenu } from "./menu";
 
-export type Zone = Dir | "swap";
-
+type Zone = Dir | "swap";
 
 const ENTER_OFFSET = 41;
 const ENTER_FADE = 180;
@@ -21,7 +21,7 @@ const GHOST_FADE = 150;
 const COVER = { out: 110, in: 180 };
 
 /** Near an edge it is that side; in the middle, `swap` if allowed. */
-export function zoneAt(x: number, y: number, w: number, h: number, swap = true): Zone {
+function zoneAt(x: number, y: number, w: number, h: number, swap = true): Zone {
   const sides: [Dir, number][] = [
     ["left", x / w],
     ["right", 1 - x / w],
@@ -46,7 +46,7 @@ function land(w: string, id: string, v: Dragged, zone: Zone) {
   if (v.page) zone === "swap" ? S.openIn(w, v.page, id) : S.openAt(w, v.page, id, zone);
 }
 
-export function zoneRect(zone: Zone, w: number, h: number): Rect {
+function zoneRect(zone: Zone, w: number, h: number): Rect {
   switch (zone) {
     case "left":
       return { x: 0, y: 0, w: w / 2, h };
@@ -158,29 +158,23 @@ function zoomWindow(win: WindowRef) {
   win.setMode(win.state()?.mode === "maximized" ? "normal" : "maximized");
 }
 
-export function Pane(props: {
-  id: string;
-  /** The one it is in, which is not on screen while its page stays. */
-  tab: () => S.Tab;
-  rect: () => Rect;
-  /** 1 in the tree, 2 raised, 3 floating. */
-  layer: () => number;
-  zone: () => Zone | null;
-  onZone: (zone: Zone | null) => void;
-  /** How far its header must move in to clear the window's buttons. */
-  under: () => number;
-}) {
+export function Pane(props: Placed) {
   const w = S.here();
+  const id = untracked(() => props.id);
   const win = currentWindow();
-  const focused = () => props.tab().focus === props.id;
-  const shown = computed(() => props.tab().id === S.tab(w).id);
+  const tab = () => props.tab;
+  const focused = () => tab().focus === id;
+  const shown = computed(() => tab().id === S.tab(w).id);
+  const zone = signal<Zone | null>(null);
+  /** 1 docked, 2 raised, 4 floating: over what a layout puts between the panes to resize them, which is 3. */
+  const layer = () => (S.floatOf(tab(), id) ? 4 : (tab().zoom ?? tab().raised) === id ? 2 : 1);
   /** The last one, while it closes. */
-  let last = untracked(() => props.tab().pages[props.id]);
-  const page = () => (last = props.tab().pages[props.id] ?? last);
+  let last = untracked(() => tab().pages[id]);
+  const page = () => (last = tab().pages[id] ?? last);
   const hovered = signal(false);
-  const covered = () => !!props.tab().zoom && props.tab().zoom !== props.id;
+  const covered = () => props.covered ?? (!!tab().zoom && tab().zoom !== id);
 
-  const came = S.entering()?.pane === props.id ? S.entering()!.dir : null;
+  const came = S.entering()?.pane === id ? S.entering()!.dir : null;
   const d = (dir: Dir) => (came === dir ? ENTER_OFFSET : 0);
   const slide = createMotion(
     came ? { enter: { duration: 300, keyframes: { translateX: [d("right") - d("left"), 0], translateY: [d("down") - d("up"), 0] }, spring: SPRING_PHYSICS } } : {},
@@ -197,30 +191,37 @@ export function Pane(props: {
   return (
     <View
       // In the capture phase, so pressing a button in a pane also focuses it.
-      onTouchStartCapture={() => S.focus(w, props.id)}
+      onTouchStartCapture={() => S.focus(w, id)}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      canDrop={(v) => takes(w, props.id, dragged(v))}
-      onDragOver={(e) => props.onZone(zoneOf(e))}
-      onDragLeave={() => props.onZone(null)}
+      canDrop={(v) => takes(w, id, dragged(v))}
+      onDragOver={(e) => {
+        zone.set(zoneOf(e));
+        props.onDragOver?.(e.x);
+      }}
+      onDragLeave={() => {
+        zone.set(null);
+        props.onDragOver?.(undefined);
+      }}
       onDrop={(e) => {
-        props.onZone(null);
-        land(w, props.id, dragged(e.value), zoneOf(e));
+        zone.set(null);
+        props.onDragOver?.(undefined);
+        land(w, id, dragged(e.value), zoneOf(e));
       }}
       style={{
         position: "absolute",
         // Hidden only, a page is not laid out again when it comes back.
         ...(shown() ? {} : S.restsOf(page()) ? { visibility: "hidden" as const } : { display: "none" as const }),
-        left: props.rect().x,
-        top: props.rect().y,
-        width: props.rect().w,
-        height: props.rect().h,
-        zIndex: props.layer(),
+        left: props.rect.x,
+        top: props.rect.y,
+        width: props.rect.w,
+        height: props.rect.h,
+        zIndex: layer(),
         borderRadius: RADIUS.pane,
         borderCurve: "continuous",
         overflow: "hidden",
         ...(focused() ? PANE.focused : PANE.unfocused),
-        ...(props.layer() === 3
+        ...(layer() === 4
           ? {
               backgroundColor: focused() ? PANE.solid.focused : PANE.solid.unfocused,
               boxShadow: `${(focused() ? PANE.focused : PANE.unfocused).boxShadow}, ${PANE.lifted}`,
@@ -228,33 +229,33 @@ export function Pane(props: {
           : {}),
         transitionProperty: "colors, boxShadow",
         transitionDuration: 150,
-        transform: slide.transform,
+        transform: props.shift ? [{ translateX: props.shift }, ...slide.transform] : slide.transform,
         opacity: fade.opacity,
         pointerEvents: covered() ? "none" : "auto",
       }}
     >
       <View
-        testID={`header:${props.id}`}
-        onContextMenu={(e) => paneMenu(w, props.id, e.pagePosition)}
+        testID={`header:${id}`}
+        onContextMenu={(e) => paneMenu(w, id, e.pagePosition)}
         onPress={(e) => e.clickCount === 2 && zoomWindow(win)}
-        dragValue={{ pane: props.id }}
-        dragPreview={<DragPill icon={S.iconOf(page())} label={S.paneTitle(props.tab(), props.id)} />}
-        style={{ height: HEADER.height, paddingLeft: HEADER.left + props.under(), paddingRight: HEADER.right - (HEADER.pitch - HEADER.buttons) / 2 }}
+        dragValue={{ pane: id }}
+        dragPreview={<DragPill icon={S.iconOf(page())} label={S.paneTitle(tab(), id)} />}
+        style={{ height: HEADER.height, paddingLeft: HEADER.left + (props.under ?? 0), paddingRight: HEADER.right - (HEADER.pitch - HEADER.buttons) / 2 }}
         class="flex-row items-center"
       >
-        <Face id={props.id} tab={props.tab} focused={focused} hovered={hovered} />
+        <Face id={id} tab={tab} focused={focused} hovered={hovered} />
       </View>
-      <S.PageView page={page()} pane={props.id} focused={focused()} shown={shown()} />
-      <If when={props.zone()}>
+      <S.PageView page={page()} pane={id} focused={focused()} shown={shown()} />
+      <If when={zone()}>
         {(zone) => (
           <View
             style={{
               pointerEvents: "none",
               position: "absolute",
-              left: zoneRect(zone(), props.rect().w, props.rect().h).x,
-              top: zoneRect(zone(), props.rect().w, props.rect().h).y,
-              width: zoneRect(zone(), props.rect().w, props.rect().h).w,
-              height: zoneRect(zone(), props.rect().w, props.rect().h).h,
+              left: zoneRect(zone(), props.rect.w, props.rect.h).x,
+              top: zoneRect(zone(), props.rect.w, props.rect.h).y,
+              width: zoneRect(zone(), props.rect.w, props.rect.h).w,
+              height: zoneRect(zone(), props.rect.w, props.rect.h).h,
               borderRadius: RADIUS.pane,
               borderCurve: "continuous",
               ...LANDING.look,

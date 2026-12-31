@@ -194,7 +194,7 @@ export function layout(tree: Tree, rect: Rect): { panes: Map<string, Rect>; divi
   return out;
 }
 
-export function neighbor(rects: Map<string, Rect>, from: string, dir: Dir): string | null {
+export function neighbor(rects: ReadonlyMap<string, Rect>, from: string, dir: Dir): string | null {
   const r = rects.get(from);
   if (!r) {
     return null;

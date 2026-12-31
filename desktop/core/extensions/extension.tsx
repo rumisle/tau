@@ -339,7 +339,7 @@ function guard(by: Extension, thing: unknown): unknown {
     else if (typeof d.value !== "function") Object.defineProperty(out, key, { enumerable: true, value: d.value });
     else {
       const f = d.value.bind(thing) as (...args: unknown[]) => unknown;
-      const value = /^[A-Z]/.test(key) ? (props: unknown) => <ErrorBoundary fallback={(e: unknown) => (fail(by, e), <></>)}>{f(props) as JSX.Element}</ErrorBoundary> : tried(by, f);
+      const value = /^[A-Z]/.test(key) ? (props: unknown) => <ErrorBoundary fallback={(e: unknown) => (fail(by, e), <></>)}>{untracked(() => f(props) as JSX.Element)}</ErrorBoundary> : tried(by, f);
       Object.defineProperty(out, key, { enumerable: true, value });
     }
   }
@@ -360,7 +360,7 @@ const tried =
 
 /** Draws everything in a slot of components. One that throws is left out. */
 export const Everything = (props: { in: Slot<() => JSX.Element> }) => (
-  <Each of={inside(props.in)}>{(x) => <ErrorBoundary fallback={(e: unknown) => (fail(untracked(x).from, e), <></>)}>{untracked(x).thing()}</ErrorBoundary>}</Each>
+  <Each of={inside(props.in)}>{(x) => <ErrorBoundary fallback={(e: unknown) => (fail(untracked(x).from, e), <></>)}>{untracked(() => x().thing())}</ErrorBoundary>}</Each>
 );
 
 drawsWith((name, props) => {
@@ -368,12 +368,13 @@ drawsWith((name, props) => {
   const other = () => place(name)().find((x) => x.by !== owner(name));
   type Drawn = (instead: object) => JSX.Element;
   const given = (BuiltIn: Drawn, instead: object = {}) => Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(props), ...Object.getOwnPropertyDescriptors(instead), BuiltIn: { value: BuiltIn } }) as { BuiltIn: Drawn };
-  /** Keyed by the thing itself: a new version of its extension draws anew. */
+  /** Keyed by the thing itself: a new version of its extension draws anew. Untracked, or one that reads a signal before it
+   * draws would be made anew whenever that changes. */
   const BuiltIn = (instead: object) => (
     <Each of={[own()]} key={(x) => x}>
       {(now) => {
         const x = untracked(now);
-        return x ? <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <></>)}>{(x.thing as Way<object>)(given(() => <></>, instead))}</ErrorBoundary> : <></>;
+        return x ? <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <></>)}>{untracked(() => (x.thing as Way<object>)(given(() => <></>, instead)))}</ErrorBoundary> : <></>;
       }}
     </Each>
   );
@@ -382,7 +383,7 @@ drawsWith((name, props) => {
       {(now) => {
         const x = untracked(now);
         if (!x) return <BuiltIn />;
-        return <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <BuiltIn />)}>{(x.thing as Way<object>)(given(BuiltIn))}</ErrorBoundary>;
+        return <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <BuiltIn />)}>{untracked(() => (x.thing as Way<object>)(given(BuiltIn)))}</ErrorBoundary>;
       }}
     </Each>
   );

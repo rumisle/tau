@@ -23,6 +23,8 @@ export interface Tab {
   floats?: Float[];
   title?: string;
   titles?: Record<string, string>;
+  /** What layouts keep with a pane, each by a name of its own, such as how wide its column is. */
+  kept?: Record<string, Record<string, unknown>>;
   /** Its pages tell of nothing new. */
   muted?: true;
   /** The tab it was opened from. Closing it returns there, unless another tab was visited in between. */
@@ -82,10 +84,31 @@ const isNew = (t: Tab, pane = t.focus) => t.pages[pane]?.kind === NEW;
 const comesTo = (s: Session) => (s.tabs.find((t) => t.id === s.active) ?? s.tabs[0]).id;
 const inTree = (t: Tab) => (T.has(t.tree, t.focus) ? t.focus : T.panes(t.tree)[0]);
 
+/** How the panes of a window stand, as whoever draws them says. With no more than the room, they tile it, as the tree says.
+ * All but `shows` go by the tab they are given. */
+export interface Layout {
+  area: Rect;
+  /** Where each docked pane is. */
+  rects?: (t: Tab) => ReadonlyMap<string, Rect>;
+  /** The pane that a direction leads to from the focused one, if not the nearest there. */
+  next?: (t: Tab, dir: Dir) => string | undefined;
+  /** The tree with the focused pane moved, if not in the place of the one there. */
+  move?: (t: Tab, dir: Dir) => Tree | undefined;
+  /** The tab as this layout can draw it: its tree, and what is kept with its panes. Asked after each change. */
+  settle?: (t: Tab) => Tab;
+  /** Whether a pane of the tab on screen is to be seen, for a layout that has more than fits. */
+  shows?: (pane: string) => boolean;
+}
 /** By window. */
-export type Areas = Record<string, Rect>;
-/** Where its panes are, as whoever draws them said last. */
-const areaOf = (c: Change, w: string): Rect => c.areas[w] ?? { x: 0, y: 0, w: 1600, h: 900 };
+export type Layouts = Record<string, Layout | undefined>;
+const areaOf = (c: Change, w: string): Rect => c.layouts[w]?.area ?? { x: 0, y: 0, w: 1600, h: 900 };
+const docked = (c: Change, w: string, t: Tab): ReadonlyMap<string, Rect> => c.layouts[w]?.rects?.(t) ?? T.layout(t.tree, areaOf(c, w)).panes;
+const samePanes = (a: Tree, b: Tree) => T.panes(a).sort().join() === T.panes(b).sort().join();
+/** A tree from a layout, unless that lost a pane or has one twice. */
+function sound(tree: Tree | undefined, was: Tree) {
+  if (!tree || samePanes(tree, was)) return tree;
+  console.error("A layout gave a tree with other panes. It is not used.");
+}
 
 export function floatRect(f: Float, a: Rect): Rect {
   const w = Math.min(a.w, Math.max(T.LEAST.row, f.frame.w * a.w));
@@ -126,7 +149,7 @@ export type Undo = (c: Change, w: string) => void;
 /** A change in progress, and its side effects, which state.ts carries out. */
 export interface Change {
   ws: Workspace;
-  areas: Areas;
+  layouts: Layouts;
   /** Whether panes and tab bars should animate. */
   panes?: true;
   bars?: true;
@@ -193,9 +216,8 @@ function showIn(c: Change, w: string, session: string, tab: string) {
 }
 
 function rects(c: Change, w: string, t: Tab) {
-  const a = areaOf(c, w);
-  const r = T.layout(t.tree, a).panes;
-  for (const f of t.floats ?? []) r.set(f.pane, floatRect(f, a));
+  const r = new Map(docked(c, w, t));
+  for (const f of t.floats ?? []) r.set(f.pane, floatRect(f, areaOf(c, w)));
   return r;
 }
 
@@ -225,7 +247,12 @@ export function replacePage(c: Change, old: Page, page: Page) {
 
 // --- Panes
 
-export const focus = (c: Change, w: string, pane: string) => editTab(c, w, (t) => (t.focus === pane ? t : { ...t, focus: pane }), false);
+/** A pane that a zoomed one covers is seen again when the keyboard goes there. A layout of its own has room for both. */
+export function focus(c: Change, w: string, pane: string) {
+  const t = tab(c.ws, w);
+  const covered = !!t.zoom && t.zoom !== pane && !floatOf(t, pane) && !c.layouts[w]?.rects;
+  editTab(c, w, (t) => (t.focus === pane && !covered ? t : { ...t, focus: pane, ...(covered ? { zoom: null, raised: t.zoom! } : {}) }), covered);
+}
 
 export function splitFocused(c: Change, w: string, dir: Dir | "auto", page?: Page) {
   const t = tab(c.ws, w);
@@ -282,8 +309,9 @@ const reopenPane = (session: string, was: Tab, also?: () => void): Undo => {
 
 export function focusDir(c: Change, w: string, dir: Dir) {
   const t = tab(c.ws, w);
-  const next = T.neighbor(rects(c, w, t), t.focus, dir);
-  if (next) focus(c, w, next);
+  const { next } = c.layouts[w] ?? {};
+  const to = next && !floatOf(t, t.focus) ? next(t, dir) : T.neighbor(rects(c, w, t), t.focus, dir);
+  if (to && allPanes(t).includes(to)) focus(c, w, to);
 }
 
 export function focusStep(c: Change, w: string, step: 1 | -1) {
@@ -294,14 +322,20 @@ export function focusStep(c: Change, w: string, step: 1 | -1) {
 
 export function moveFocused(c: Change, w: string, dir: Dir) {
   const t = tab(c.ws, w);
-  const other = !floatOf(t, t.focus) && T.neighbor(T.layout(t.tree, areaOf(c, w)).panes, t.focus, dir);
+  if (floatOf(t, t.focus)) return;
+  const { move } = c.layouts[w] ?? {};
+  if (move) {
+    const tree = sound(move(t, dir), t.tree);
+    return tree && editTab(c, w, (t) => ({ ...t, tree, zoom: null, raised: t.focus }));
+  }
+  const other = T.neighbor(docked(c, w, t), t.focus, dir);
   if (other) editTab(c, w, (t) => ({ ...t, tree: T.swap(t.tree, t.focus, other), zoom: null, raised: t.focus }));
 }
 
 export function toggleZoom(c: Change, w: string) {
   const t = tab(c.ws, w);
   if (floatOf(t, t.focus)) return;
-  editTab(c, w, (t) => (T.panes(t.tree).length < 2 && !t.zoom ? t : { ...t, zoom: t.zoom ? null : t.focus, raised: t.zoom ?? t.focus }));
+  editTab(c, w, (t) => (T.panes(t.tree).length < 2 && !t.zoom ? t : { ...t, zoom: t.zoom === t.focus ? null : t.focus, raised: t.focus }));
 }
 
 export function drop(c: Change, w: string, pane: string, target: string, side: Dir | "swap") {
@@ -326,7 +360,7 @@ export function moveToTab(c: Change, w: string, pane: string, target: string) {
   const to = session(c.ws, w).tabs.find((t) => t.id === target);
   if (!to || to.id === from.id || !allPanes(from).includes(pane)) return;
   const left = without(from, pane);
-  const moved: Tab = { ...to, tree: T.split(to.tree, inTree(to), pane, "right"), focus: pane, zoom: null, pages: { ...to.pages, [pane]: from.pages[pane] } };
+  const moved: Tab = { ...to, tree: T.split(to.tree, inTree(to), pane, "right"), focus: pane, zoom: null, pages: { ...to.pages, [pane]: from.pages[pane] }, ...along(from, to, pane) };
   c.panes = true;
   editSession(c, w, (s) => ({ ...s, tabs: s.tabs.flatMap((t) => (t.id === to.id ? moved : t.id === from.id ? (left ?? []) : t)) }), left ? undefined : to.id);
 }
@@ -343,6 +377,7 @@ export function mergeTab(c: Change, w: string, id: string, side: Dir = "right", 
     zoom: null,
     pages: { ...to.pages, ...from.pages },
     titles: { ...to.titles, ...from.titles },
+    ...(from.kept ? { kept: { ...to.kept, ...from.kept } } : {}),
   };
   c.bars = true;
   c.panes = true;
@@ -356,12 +391,38 @@ export function paneToTab(c: Change, w: string) {
   closeFocused(c, w);
   c.undo.pop();
   newTab(c, w, t.pages[t.focus]);
+  editTab(c, w, (now) => ({ ...now, ...along(t, now, t.focus, now.focus) }), false);
 }
 
 export function balance(c: Change, w: string) {
   const along = (tree: Tree, axis: T.Axis): number => (tree.kind === "split" && tree.axis === axis ? along(tree.a, axis) + along(tree.b, axis) : 1);
   const even = (tree: Tree): Tree => (tree.kind === "pane" ? tree : { ...tree, ratio: along(tree.a, tree.axis) / (along(tree.a, tree.axis) + along(tree.b, tree.axis)), a: even(tree.a), b: even(tree.b) });
   editTab(c, w, (t) => ({ ...t, tree: even(t.tree), zoom: null }));
+}
+
+/** The docked panes in another order, or nested otherwise. */
+export function arrange(c: Change, w: string, tree: Tree) {
+  if (!samePanes(tree, tab(c.ws, w).tree)) throw new Error("Arranging can't add, remove or repeat a pane");
+  editTab(c, w, (t) => ({ ...t, tree }));
+}
+/** After a change: the trees that show, as the layouts that draw them need them. */
+export function settle(c: Change) {
+  for (const { id } of c.ws.windows) {
+    const { settle } = c.layouts[id] ?? {};
+    const t = tab(c.ws, id);
+    const is = settle?.(t);
+    if (is && is !== t && sound(is.tree, t.tree)) editTab(c, id, (t) => ({ ...t, tree: is.tree, kept: is.kept }), is.tree !== t.tree);
+  }
+}
+
+export const keptWith = (t: Tab, pane: string, name: string): unknown => t.kept?.[pane]?.[name];
+/** By pane. It goes where the pane goes, and comes back with it when its closing is undone. */
+export const keepWith = (c: Change, w: string, name: string, values: Record<string, unknown>) =>
+  editTab(c, w, (t) => ({ ...t, kept: { ...t.kept, ...Object.fromEntries(Object.entries(values).map(([pane, value]) => [pane, { ...t.kept?.[pane], [name]: value }])) } }), false);
+/** What a pane takes along to another tab, where it may have another name. */
+function along(from: Tab, to: Tab, pane: string, as = pane): Partial<Tab> {
+  const [title, kept] = [from.titles?.[pane], from.kept?.[pane]];
+  return { ...(title ? { titles: { ...to.titles, [as]: title } } : {}), ...(kept ? { kept: { ...to.kept, [as]: kept } } : {}) };
 }
 
 export const resize = (c: Change, w: string, path: string, span: Rect, ratio: number) => editTab(c, w, (t) => ({ ...t, tree: T.setRatio(t.tree, path, T.clampRatio(t.tree, path, span, ratio)) }), false);
@@ -715,6 +776,7 @@ export function repair(kept: unknown): Workspace {
     if (!tree || !fresh(x.id)) return [];
     const panes = [...T.panes(tree), ...floats.map((f) => f.pane)];
     const titles = isRecord(x.titles) ? Object.fromEntries(Object.entries(x.titles).filter(([p, title]) => panes.includes(p) && isId(title))) : {};
+    const own = isRecord(x.kept) ? Object.fromEntries(Object.entries(x.kept).filter((e): e is [string, Record<string, unknown>] => panes.includes(e[0]) && isRecord(e[1]))) : {};
     return [{
       id: x.id,
       tree,
@@ -724,6 +786,7 @@ export function repair(kept: unknown): Workspace {
       ...(floats.length ? { floats } : {}),
       ...(isId(x.title) ? { title: x.title } : {}),
       ...(Object.keys(titles).length ? { titles: titles as Record<string, string> } : {}),
+      ...(Object.keys(own).length ? { kept: own } : {}),
       ...(isId(x.opener) ? { opener: x.opener } : {}),
       ...(x.muted === true ? { muted: true } : {}),
     }];

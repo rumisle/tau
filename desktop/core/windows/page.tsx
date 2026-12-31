@@ -79,12 +79,12 @@ function Drawn(props: { page: Page; pane: string; focused: boolean; shown: boole
           <Each of={[props.page.key]} key={(key) => key}>
             {(key) => (
               <ErrorBoundary fallback={(e: unknown) => (fail(x.from, e), <Without words="This page can't be shown." />)}>
-                {x.thing.Draw({
+                {untracked(() => x.thing.Draw({
                   page: untracked(key),
                   get pane() { return props.pane; },
                   get focused() { return props.focused; },
                   get shown() { return props.shown; },
-                })}
+                }))}
               </ErrorBoundary>
             )}
           </Each>

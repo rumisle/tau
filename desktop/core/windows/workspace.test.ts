@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import * as W from "./workspace";
 
-const on = (ws: W.Workspace): W.Change => ({ ws, areas: {}, left: [], undo: [], then: [], front: () => {} });
+const on = (ws: W.Workspace): W.Change => ({ ws, layouts: {}, left: [], undo: [], then: [], front: () => {} });
 const after = <A extends unknown[]>(ws: W.Workspace, f: (c: W.Change, ...a: A) => unknown, ...a: A) => {
   const c = on(ws);
   f(c, ...a);

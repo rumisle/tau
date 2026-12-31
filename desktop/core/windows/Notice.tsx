@@ -10,7 +10,7 @@ export function Notice(props: { settings?: true }) {
   const w = untracked(() => props.settings) ? undefined : S.here();
   const at = () => (said()!.at === "settings" ? (Window.get("settings") ? undefined : S.workspace().windows[0].id) : S.win(said()!.at).id);
   const mine = () => (said() && at() === w ? [said()!] : []);
-  const place = () => (w === undefined ? { left: 0, right: 0, bottom: 28 } : { left: S.areas()[w]?.x ?? 0, ...(S.areas()[w] ? { width: S.areas()[w].w } : { right: 0 }), bottom: 172 });
+  const place = () => (w === undefined ? { left: 0, right: 0, bottom: 28 } : { left: S.areaOf(w)?.x ?? 0, ...(S.areaOf(w) ? { width: S.areaOf(w)!.w } : { right: 0 }), bottom: 172 });
   return (
     <Each of={mine()}>
       {(s) => <Line text={s().text} act={s().act} place={place()} />}
