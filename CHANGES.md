@@ -1,5 +1,14 @@
 # Changes
 
+## 0.2.1
+
+- A change to one of the agent's tools no longer makes your chats cost more. Before, after an upgrade or a new extension
+  with a tool, each long chat was read again twice at the full price. This needs the new server.
+- You can use Claude Opus 5.6, Claude Sonnet 5.6 and GPT-6.3 Astra.
+- The Chat List and One Chat layouts are gone. If you used one of them, press Use Tabs when the app asks.
+- The server changes the format of its database, and an older server can't open it any more. So `tau rollback` does not
+  work after this upgrade. Copy `~/.local/share/tau` first if you want to be able to go back.
+
 ## 0.2.0
 
 - You can ask the agent to change the app itself. For example, it can add a page or a button, and the change appears
