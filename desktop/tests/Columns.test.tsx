@@ -201,3 +201,10 @@ test("an answer in a column that is out of sight is new until the window goes th
   await app.wait(700);
   expect(await news()).not.toContain("Bike tyre");
 });
+
+test("the strip does not reach over the tabs, whose clicks it would take on a Mac", async () => {
+  const app = await start();
+  await at(app, "p1");
+  const bar = app.layout("id:title-bar")!;
+  expect(app.layout("id:strip:t1")!.y).toBe(bar.y + bar.height);
+});

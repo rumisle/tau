@@ -234,44 +234,47 @@ function Strip(props: { tab: S.Tab; shown: boolean; room: Room; recent: () => st
         decelerationRate="fast"
         onScroll={(e) => setOffset(e.offset.x)}
         onScrollEnd={rested}
-        style={{ flex: 1 }}
+        // It takes every click in it, so it must not reach over the tabs.
+        style={{ position: "absolute", left: 0, top: area().y, right: 0, bottom: 0 }}
       >
-        <View style={{ width: Math.max(laid().length, room(), resizing() === undefined ? 0 : untracked(offset) + view()), height: area().y + area().h + GAP, transform: [{ translateX: glide }] }}>
-          <Each of={all()} key={(p) => p}>
-            {(p) => {
-              const pane = untracked(p);
-              const floats = () => !!S.floatOf(t(), pane);
-              const zoomed = () => !!t().zoom && t().zoom !== pane && !floats() && !!laid().columns.find((c) => c.panes.includes(pane))?.panes.includes(t().zoom!);
-              return <Pane id={pane} tab={t()} rect={rectOf(pane)} under={under(pane)} covered={zoomed()} shift={floats() ? still.sub(base()) : undefined} onDragOver={(x) => draggedAt(pane, x === undefined ? x : untracked(() => rectOf(pane).x - offset() + x))} />;
-            }}
-          </Each>
-          <Each of={laid().columns} key={(c) => c.path}>
-            {(c) => (
-              <Handle
-                id={`edge:${c().path}`}
-                axis="row"
-                rect={{ x: c().rect.x + c().rect.w, y: c().rect.y, w: GAP, h: c().rect.h }}
-                onStart={() => c().rect.w}
-                onMove={(from, by) => laid().columns.length > 1 && widen(c(), (from + by + GAP) / (area().w + GAP))}
-                onTwice={() => S.moving(() => widen(c(), nextPreset(shareOf(t(), c()))))}
-              />
-            )}
-          </Each>
-          <Each of={t().zoom ? [] : laid().columns.flatMap((c) => c.dividers.map((d) => ({ ...d, path: c.path + d.path })))} key={(d) => d.path}>
-            {(d) => (
-              <Handle
-                id={`divider:${d().path}`}
-                axis="column"
-                rect={d().rect}
-                onStart={() => {
-                  if (settled(t()) !== t().tree) S.arrange(w, settled(t()));
-                  const at = T.at(settled(t()), d().path);
-                  return at.kind === "split" ? at.ratio : 0.5;
-                }}
-                onMove={(from, by) => S.resize(w, d().path, d().span, from + by / (d().span.h - GAP))}
-              />
-            )}
-          </Each>
+        <View style={{ width: Math.max(laid().length, room(), resizing() === undefined ? 0 : untracked(offset) + view()), height: area().h + GAP }}>
+          <View style={{ position: "absolute", left: 0, top: -area().y, right: 0, bottom: 0, transform: [{ translateX: glide }] }}>
+            <Each of={all()} key={(p) => p}>
+              {(p) => {
+                const pane = untracked(p);
+                const floats = () => !!S.floatOf(t(), pane);
+                const zoomed = () => !!t().zoom && t().zoom !== pane && !floats() && !!laid().columns.find((c) => c.panes.includes(pane))?.panes.includes(t().zoom!);
+                return <Pane id={pane} tab={t()} rect={rectOf(pane)} under={under(pane)} covered={zoomed()} shift={floats() ? still.sub(base()) : undefined} onDragOver={(x) => draggedAt(pane, x === undefined ? x : untracked(() => rectOf(pane).x - offset() + x))} />;
+              }}
+            </Each>
+            <Each of={laid().columns} key={(c) => c.path}>
+              {(c) => (
+                <Handle
+                  id={`edge:${c().path}`}
+                  axis="row"
+                  rect={{ x: c().rect.x + c().rect.w, y: c().rect.y, w: GAP, h: c().rect.h }}
+                  onStart={() => c().rect.w}
+                  onMove={(from, by) => laid().columns.length > 1 && widen(c(), (from + by + GAP) / (area().w + GAP))}
+                  onTwice={() => S.moving(() => widen(c(), nextPreset(shareOf(t(), c()))))}
+                />
+              )}
+            </Each>
+            <Each of={t().zoom ? [] : laid().columns.flatMap((c) => c.dividers.map((d) => ({ ...d, path: c.path + d.path })))} key={(d) => d.path}>
+              {(d) => (
+                <Handle
+                  id={`divider:${d().path}`}
+                  axis="column"
+                  rect={d().rect}
+                  onStart={() => {
+                    if (settled(t()) !== t().tree) S.arrange(w, settled(t()));
+                    const at = T.at(settled(t()), d().path);
+                    return at.kind === "split" ? at.ratio : 0.5;
+                  }}
+                  onMove={(from, by) => S.resize(w, d().path, d().span, from + by / (d().span.h - GAP))}
+                />
+              )}
+            </Each>
+          </View>
         </View>
       </Scroll>
       <If when={props.shown ? S.ghost() : null}>{(g) => <Ghost id={g().pane} rect={{ ...g().rect, x: g().rect.x - left() }} />}</If>
