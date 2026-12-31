@@ -1,7 +1,7 @@
 import { Storage } from "nsh";
 import { expect, test } from "nsh/test";
 import { moved, takeOver } from "./move";
-import { repair } from "./workspace";
+import { repair } from "./windows/workspace";
 
 const NAME = "home:7878";
 const OLD = {

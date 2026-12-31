@@ -57,7 +57,7 @@ valid, but not whose it is.
 
 ## The app's updates
 
-`desktop/base/updates.ts` checks when the app starts and once a day. It downloads a newer version quietly and installs it
+`desktop/core/updates.ts` checks when the app starts and once a day. It downloads a newer version quietly and installs it
 when the app quits, or at once with Relaunch to Update. It starts before the rest of the app, so that a version whose
 window is broken can still update.
 

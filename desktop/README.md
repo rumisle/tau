@@ -12,33 +12,29 @@ nsh check && node scripts/check.mjs  # types, and what a compiler can't see. Aft
 
 | | |
 |---|---|
-| `base/` | What the core is made with, and knows nothing of it: sizes, colours and icons, reading a server's entries into turns and rows, the connection |
-| `core/contract.ts` | What extensions share: slots and parts, as names with types |
-| `core/extension.tsx` | Which extensions there are, which are on, and what is in the slots |
-| `core/commands.ts` | What can be done, by name and by key |
-| `core/server.ts`, `core/connect.tsx` | The connection to the server, over which extensions talk, and making one |
-| `core/models.ts` | The models there are, which one each chat runs on, and the settings all clients share. As `tau/models` |
-| `core/popup.ts`, `core/menu.tsx` | One popup at a time, and the one with a field and a list, as `tau/menu` |
-| `core/notice.tsx`, `core/presence.ts` | `say("Archived")` at the bottom of a window, and whether the user is at the app |
-| `core/setup.tsx` | The first launch, whose steps extensions add (`setupSteps`) |
-| `core/secrets.ts`, `core/native.ts`, `native/` | The token in the system's keychain, with the app's own Rust. Needs Rust 1.97 or later; the first build takes some minutes |
-| `core/updates.ts` | Updates of the app, before all else, so that a broken version finds its next |
-| `core/delivered.ts`, `core/shared.ts` | Extensions that come from the server while the app runs, and the modules they share with it |
-| `core/remote.ts` | The server halves: values read from there, and `call` |
-| `core/watch.ts`, `assets/watch.sh` | Notices that the app hangs, and starts it again. The server uses the script too |
-| `core/workspace.ts`, `core/state.ts` | What is open and where: windows, sessions, tabs, panes and their pages. As `tau/workspace` |
-| `core/keep.ts` | Keeps that on this computer, for each server |
-| `core/stored.ts`, `core/move.ts` | What else is kept here, and taking over what the app before 0.2 kept |
-| `core/page.tsx` | The kinds of pages that extensions bring, and drawing one |
-| `core/window.tsx` | The windows, which a shell fills, and what stands there when the shell breaks |
-| `core/settings.tsx`, `core/pages.tsx`, `core/shortcuts.tsx` | The settings window: the core's pages, and those extensions add |
-| `core/preferences.ts`, `core/places.ts`, `core/forms.tsx` | What such a page is made of, and going from one to another, as `tau/settings` |
-| `core/client.ts`, `core/transcript.ts` | As `tau/client` and `tau/transcript`: `../client`, and reading entries into turns |
-| `tests/` | Tests of the whole app, against `fake-server.ts` in the place of the socket. `samples/` are small extensions that show what one can do, and go wrong at |
-| `core/ui.tsx`, `core/match.ts` | Controls and fuzzy search, as `tau/ui` and `tau/match`; `tau/look` is `base/look.ts` |
+| `App.tsx` | Starts it all |
+| `extensions.ts` | The extensions that come with the app, written by `scripts/check.mjs` |
+| `core/` | What extensions stand on |
+| `native/` | The app's own Rust: the system's keychain, and whether the user is there. Needs Rust 1.97 or later, and the first build takes some minutes |
+| `tests/` | Tests of the whole app, against `fake-server.ts` in the place of the socket. `samples/` are small extensions that show what one can do, and go wrong at. Tests of one file are next to it |
 | `../extensions/<name>/` | One feature in one folder |
 | `../extension-host/` | Checks, builds and sends the user's own extensions, on the server |
 | `../server/src/extensions/` | Runs their server halves (`docs/extensions-server.md`) |
+
+In `core/`, where a name in brackets is what an extension imports it as:
+
+| | |
+|---|---|
+| `index.ts` (`tau`), `contract.ts` | What every extension uses: slots and parts, as names with types |
+| `commands.ts` | What can be done, by name and by key |
+| `updates.ts` | Updates of the app, before all else, so that a broken version finds its next |
+| `stored.ts`, `move.ts` | What is kept on this computer, and taking over what the app before 0.2 kept |
+| `extensions/` | Which there are, which are on, and what is in the slots (`extension.tsx`). Those that come from the server while the app runs (`delivered.ts`), the modules they share with it (`shared.ts`), and their server halves (`remote.ts`). `watch.ts`, with `assets/watch.sh`, notices that the app hangs, and starts it again. The server uses the script too |
+| `server/` | The connection, over which extensions talk, and making one. The models there are, and which one each chat runs on (`tau/models`), search (`tau/search`), and `../client` (`tau/client`) |
+| `transcript/` | Reading a chat's entries into turns and rows (`tau/transcript`) |
+| `ui/` | Sizes and colours (`tau/look`, `tau/theme`), controls (`tau/ui`), lines that open (`tau/lines`), the popup with a field and a list (`tau/menu`), fuzzy search (`tau/match`), and `say("Archived")` at the bottom of a window |
+| `windows/` | What is open and where: windows, sessions, tabs, panes and their pages (`tau/workspace`, `tau/tree`). `window.tsx` draws a window, which a shell fills, and what stands there when the shell breaks. `keep.ts` keeps it all on this computer, and `setup.tsx` is the first launch, whose steps extensions add |
+| `settings/` | The settings window with the core's pages, and what a page is made of (`tau/settings`) |
 
 An extension's files, of which only the first and one of the halves are needed:
 
@@ -95,7 +91,7 @@ breaks loses nothing.
 - **`open(page)`** goes to where it is open, or into a tab; `open(page, "beside")` splits. What is dragged with
   `dragValue={{ page }}` can be dropped on any pane, tab or tab bar.
 - **`tau/workspace`** is for layouts: what is open, everything that can be done with it, and `PageView`. The rules are
-  plain functions (`core/workspace.ts`), tested with thousands of random actions, and with data that was damaged.
+  plain functions (`core/windows/workspace.ts`), tested with thousands of random actions, and with data that was damaged.
 - **`panes`** draws the panes of a tab, for any layout to place. **`tabs`** is the layout, over the window or at its
   side; `chat-list` and `one-chat` are others.
 
@@ -134,7 +130,7 @@ NSH runs only signed packages. Each server signs with a key of its own under a r
 (`extension-host/root`), so the signature proves nothing. What the app trusts is the server the user connected it to, as a
 browser does with a page: code comes only from there, and only over https or a private network.
 
-An extension built apart gets `tau` and its parts from the running app (`core/shared.ts`). When what they export changes
+An extension built apart gets `tau` and its parts from the running app (`core/extensions/shared.ts`). When what they export changes
 so that extensions break, the major version of `extensions.api` in `nsh.json` goes up.
 
 Slots, parts and values go by name, not by object: an extension built apart from tau carries its own copy of the

@@ -39,7 +39,7 @@ import usage from "../extensions/usage/desktop";
 import usageAbout from "../extensions/usage/extension.json";
 import widgets from "../extensions/widgets/desktop";
 import widgetsAbout from "../extensions/widgets/extension.json";
-import type { Extension } from "./core/extension";
+import type { Extension } from "./core/extensions/extension";
 
 export const EXTENSIONS: Extension[] = [
   { id: "accounts", ...accountsAbout, start: accounts },

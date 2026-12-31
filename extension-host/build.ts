@@ -78,7 +78,7 @@ export class Builder {
     const like = `${at}/${path.basename(APP)}`;
     fs.rmSync(at, { recursive: true, force: true });
     fs.mkdirSync(like, { recursive: true });
-    for (const part of ["base", "core", "assets", "theme.json"]) fs.cpSync(`${APP}/${part}`, `${like}/${part}`, { recursive: true });
+    for (const part of ["core", "assets", "theme.json"]) fs.cpSync(`${APP}/${part}`, `${like}/${part}`, { recursive: true });
     for (const beside of ["client", "extensions"]) fs.symlinkSync(`${TREE}/${beside}`, `${at}/${beside}`);
     write(`${like}/core/native.ts`, "export const Keychain = undefined, User = undefined, Watch = undefined;\n");
     const { dependencies: _, ...rest } = app as typeof app & { dependencies?: unknown };

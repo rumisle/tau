@@ -10,7 +10,7 @@ const sources = (dir) => fs.readdirSync(dir, { recursive: true }).filter((x) => 
 const read = (file) => fs.readFileSync(file, "utf8");
 const uses = (file) => [...read(file).matchAll(/^(?:import|export)( type)?[^;]*?from "([^"]+)"/gm)].map((m) => ({ type: !!m[1], from: m[2] }));
 const under = (dir, file) => !path.relative(dir, file).startsWith("..");
-const all = [extensions, "core", "base"].flatMap(sources);
+const all = [extensions, "core"].flatMap(sources);
 
 // An extension imports tau, NSH, its own files, and others' contracts as "extensions/<name>". A contract imports only tau
 // and other contracts, or types. The core imports no extension.
@@ -71,7 +71,7 @@ has.forEach(put);
 const name = (id) => id.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const list = `// Written by scripts/check.mjs from the folders in ../extensions.
 ${order.map((id) => `import ${name(id)} from "../extensions/${id}/desktop";\nimport ${name(id)}About from "../extensions/${id}/extension.json";`).join("\n")}
-import type { Extension } from "./core/extension";
+import type { Extension } from "./core/extensions/extension";
 
 export const EXTENSIONS: Extension[] = [
 ${order.map((id) => `  { id: "${id}", ...${name(id)}About, start: ${name(id)} },`).join("\n")}

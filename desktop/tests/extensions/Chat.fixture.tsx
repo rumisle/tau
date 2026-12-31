@@ -10,7 +10,7 @@ import { caught } from "../../../extensions/chat/open";
 import { live } from "../../../extensions/chat/live";
 import { ChatView } from "../../../extensions/chat/ChatView";
 import chat from "../../../extensions/chat/desktop";
-import { install, load } from "../../core/extension";
+import { install, load } from "../../core/extensions/extension";
 import { setZoom } from "tau/lines";
 import type { Item, Step, Turn } from "tau/transcript";
 

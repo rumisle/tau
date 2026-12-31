@@ -22,7 +22,7 @@ export interface ExtensionOptions {
 }
 type Params = Record<string, unknown>;
 
-/** As the apps' (desktop/core/watch.ts). */
+/** As the apps' (desktop/core/extensions/watch.ts). */
 const TRIAL = 10 * 60_000;
 
 export class ServerExtensions {

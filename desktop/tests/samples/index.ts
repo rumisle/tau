@@ -1,6 +1,6 @@
 // Small extensions for the tests: each shows one thing an extension can do, or go wrong at.
 
-import type { Extension } from "../../core/extension";
+import type { Extension } from "../../core/extensions/extension";
 import blueBubbles from "./blue-bubbles/desktop";
 import brokenBubbles from "./broken-bubbles/desktop";
 import brokenShell from "./broken-shell/desktop";

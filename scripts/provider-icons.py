@@ -4,7 +4,7 @@
 """Model providers' logos (docs/accounts.md), from LobeHub's icons (github.com/lobehub/lobe-icons, MIT), into the app's
 asset catalog (ios/Tau/Assets.xcassets/Providers, vector, a template unless in color) and the desktop
 client's (desktop/assets/providers). Which provider shows which logo on which color is the apps' own
-(ios/Tau/Accounts/ProviderIcon.swift, desktop/core/provider.tsx). Usage: uv run scripts/provider-icons.py
+(ios/Tau/Accounts/ProviderIcon.swift, desktop/core/ui/provider.tsx). Usage: uv run scripts/provider-icons.py
 """
 
 import json

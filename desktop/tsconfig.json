@@ -6,7 +6,7 @@
         "./core/index.ts"
       ],
       "tau/look": [
-        "./base/look.ts"
+        "./core/ui/look.ts"
       ],
       "nsh": [
         "./.nsh/types/nsh/index.d.ts"
@@ -18,40 +18,40 @@
         "./.nsh/types/*.d.ts"
       ],
       "tau/ui": [
-        "./core/ui.tsx"
+        "./core/ui/controls.tsx"
       ],
       "tau/workspace": [
-        "./core/panes.ts"
+        "./core/windows/index.ts"
       ],
       "tau/match": [
-        "./core/match.ts"
+        "./core/ui/match.ts"
       ],
       "tau/theme": [
-        "./core/theme.ts"
+        "./core/ui/theme.ts"
       ],
       "tau/lines": [
-        "./core/lines.tsx"
+        "./core/ui/lines.tsx"
       ],
       "tau/tree": [
-        "./base/tree.ts"
+        "./core/windows/tree.ts"
       ],
       "tau/client": [
-        "./core/client.ts"
+        "./core/server/client.ts"
       ],
       "tau/transcript": [
-        "./core/transcript.ts"
+        "./core/transcript/index.ts"
       ],
       "tau/menu": [
-        "./core/menu.tsx"
+        "./core/ui/menu.tsx"
       ],
       "tau/models": [
-        "./core/models.ts"
+        "./core/server/models.ts"
       ],
       "tau/settings": [
-        "./core/preferences.ts"
+        "./core/settings/index.ts"
       ],
       "tau/search": [
-        "./base/server/search.ts"
+        "./core/server/search.ts"
       ],
       "extensions/*": [
         "../extensions/*/contract.ts"

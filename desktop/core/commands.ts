@@ -1,13 +1,13 @@
 // What can be done, by name and by key. Whoever shows commands (the palette, a menu) reads them here.
 
 import { computed, effect, keymap, signal, Storage, untracked } from "nsh";
-import type { IconName } from "../base/ui/Icon";
+import type { IconName } from "./ui/Icon";
 import { slot } from "./contract";
-import { closePopup, openPopup, popup } from "./popup";
-import { askToRemove, SERVER_NAME, server } from "./server";
-import { openSettings } from "./places";
-import { all, extensions, guarded, inside, isOn, titleOf, turn } from "./extension";
-import { chooseShell } from "./window";
+import { closePopup, openPopup, popup } from "./ui/popup";
+import { askToRemove, SERVER_NAME, server } from "./server/server";
+import { openSettings } from "./settings/places";
+import { all, extensions, guarded, inside, isOn, titleOf, turn } from "./extensions/extension";
+import { chooseShell } from "./windows/window";
 import { isList, isText, stored } from "./stored";
 
 export interface Command {

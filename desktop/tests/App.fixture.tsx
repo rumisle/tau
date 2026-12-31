@@ -5,12 +5,12 @@ import "../App";
 import * as samples from "./samples";
 import { type JSX, signal, Text, View } from "nsh";
 import { method, value } from "../core/contract";
-import { install, load, read, replace, uninstall } from "../core/extension";
-import { call } from "../core/remote";
+import { install, load, read, replace, uninstall } from "../core/extensions/extension";
+import { call } from "../core/extensions/remote";
 import { ChatView } from "extensions/chat";
 import { commands } from "../core/commands";
-import { pages } from "../core/page";
-import { over, shells } from "../core/window";
+import { pages } from "../core/windows/page";
+import { over, shells } from "../core/windows/window";
 
 const items = value<string[]>("list.items");
 const add = method<{ text: string }, number>("list.add");
