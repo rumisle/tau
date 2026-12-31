@@ -101,7 +101,7 @@ function Fill() {
       onDrop={() => carrying.set(false)}
       onTouchStartCapture={touch}
       onLayout={({ bounds }) => S.windowSizes.set({ ...untracked(S.windowSizes), [w]: { w: bounds.size.width, h: bounds.size.height } })}
-      style={{ backgroundColor: inFront() ? GLASS.wash : GLASS.behind, ...RIM, ...LETTERS }}
+      style={{ backgroundImage: GLASS.wash(inFront()), ...RIM, ...LETTERS }}
       macos={{ backdrop: { material: GLASS.material, blending: "behindWindow", state: inFront() ? "active" : "inactive" } }}
     >
       <If when={server()} else={<If when={serverRead()}><Welcome /></If>}>

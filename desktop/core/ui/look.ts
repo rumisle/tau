@@ -115,7 +115,7 @@ export const DARK = {
 /** Where a drag will land. */
 export const LANDING = { get look() { return { borderWidth: 1, borderColor: INK.accent, backgroundColor: tint(0.12) }; } };
 
-export const GLASS = { material: "titlebar" as MacOsBackdropMaterial, get wash() { return thin("wash", dark() ? 0.55 : 0.45); }, get behind() { return thin("behind", 0.86); } };
+export const GLASS = { material: "titlebar" as MacOsBackdropMaterial, wash: (front: boolean) => { const a = front ? 0.88 : 0.95; return `linear-gradient(150deg, ${thin("wash", a)}, ${thin("glow", a)})`; } };
 /** How far a window's controls fade when it is not in front. */
 export const BEHIND = 0.5;
 
@@ -123,12 +123,12 @@ export const PANE = themed({
   lifted: "0 0 44px rgba(0, 0, 0, 0.2)",
   solid: { get focused() { return token("solid"); }, get unfocused() { return token("solid-off"); } },
   focused: {
-    get backgroundColor() { return thin("pane", dark() ? 0.78 : 0.6); },
+    get backgroundColor() { return thin("pane", dark() ? 0.96 : 0.92); },
     boxShadow:
       "inset 0 2px 3px -1px rgba(255, 255, 255, 0.7), inset 0 -1px 0 rgba(255, 255, 255, 1), inset 0 -9px 7px -6px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.07), 0 0 10px rgba(0, 0, 0, 0.15)",
   },
   unfocused: {
-    get backgroundColor() { return thin("pane", dark() ? 0.55 : 0.43); },
+    get backgroundColor() { return thin("pane", dark() ? 0.62 : 0.55); },
     boxShadow:
       "inset 0 2px 3px -1px rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.95), inset 0 -9px 7px -6px rgba(255, 255, 255, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.035), 0 0 10px rgba(0, 0, 0, 0.075)",
   },
@@ -180,36 +180,32 @@ export const TAB = themed({
   height: 30,
   padding: 10,
   selected: {
-    backgroundColor: "rgba(255, 255, 255, 0.5)",
+    get backgroundColor() { return dark() ? thin("ink", 0.14) : thin("raised", 0.9); },
     boxShadow:
       "inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -1px 0 rgba(255, 255, 255, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.08)",
   },
   /** Selected, in a window that is not in front. */
-  behind: { backgroundColor: "rgba(255, 255, 255, 0.6)", boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.09)" },
+  behind: { get backgroundColor() { return dark() ? thin("ink", 0.08) : thin("raised", 0.7); }, boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.09)" },
   unselected: { backgroundColor: "rgba(0, 0, 0, 0)", boxShadow: "none" },
   leave: { duration: 100 },
   arrive: { delay: 135, duration: 170 },
   /** A tab that is open in its own window. */
   away: 0.45,
-  hovered: { backgroundColor: "rgba(0, 0, 0, 0.06)", boxShadow: "none" },
+  hovered: { get backgroundColor() { return thin("ink", 0.07); }, boxShadow: "none" },
   close: { size: 15, right: 8 },
   /** With a pane dragged over it. */
-  dropOver: { backgroundColor: "rgba(255, 255, 255, 0.45)", boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.06)" },
-  track: { backgroundColor: "rgba(0, 0, 0, 0.085)", inset: 2, left: 16.5 },
+  dropOver: { get backgroundColor() { return dark() ? thin("ink", 0.17) : thin("raised", 0.6); }, boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.06)" },
+  track: { get backgroundColor() { return thin("ink", dark() ? 0.055 : 0.075); }, inset: 2, left: 16.5 },
   fade: "linear-gradient(to left, transparent, black 14px)",
   fadeUnderClose: "linear-gradient(to left, transparent 16px, black 34px)",
   room: 10,
-  separator: { width: 1, height: 16, color: "rgba(0, 0, 0, 0.13)" },
+  separator: { width: 1, height: 16, get color() { return thin("ink", 0.14); } },
 }, {
-  behind: { backgroundColor: "rgba(255, 255, 255, 0.07)", boxShadow: "0 0 0 1px rgba(230, 237, 243, 0.12)" },
+  behind: { boxShadow: "0 0 0 1px rgba(230, 237, 243, 0.12)" },
   selected: {
-    backgroundColor: "rgba(255, 255, 255, 0.13)",
     boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 4px rgba(0, 0, 0, 0.35)",
   },
-  hovered: { backgroundColor: "rgba(255, 255, 255, 0.07)" },
-  dropOver: { backgroundColor: "rgba(255, 255, 255, 0.16)", boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.1)" },
-  track: { backgroundColor: "rgba(0, 0, 0, 0.24)" },
-  separator: { color: "rgba(255, 255, 255, 0.13)" },
+  dropOver: { boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.1)" },
 });
 
 export const HEADER = { height: 36, left: 13, buttons: 13, pitch: 24, right: 11.5 };
@@ -301,6 +297,8 @@ export const CHAT = zoomed({
 });
 
 export const TONE = themed({
+  /** The user's own messages. */
+  get own() { return tint(dark() ? 0.24 : 0.15); },
   user: "rgba(118, 118, 128, 0.12)",
   get ghost() { return shade(0.16); },
   get thread() { return RULE.color; },

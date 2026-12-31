@@ -317,7 +317,7 @@ function BubbleWords(props: { raw: string; entry?: number; pane: string; ghost?:
   );
 }
 
-/** The bubble, unless another extension draws one: in the theme's accent. */
+/** The bubble, unless another extension draws one: in some of the theme's accent. */
 export const OwnBubble = (props: Bubbled) => {
   const ghost = untracked(() => props.ghost);
   return (
@@ -327,12 +327,12 @@ export const OwnBubble = (props: Bubbled) => {
         paddingVertical: CHAT.bubble.above - (ghost ? 1 : 0),
         borderRadius: CHAT.bubble.radius,
         borderCurve: "continuous",
-        backgroundColor: ghost ? "transparent" : INK.accent,
+        backgroundColor: ghost ? "transparent" : TONE.own,
         borderWidth: ghost ? 1 : 0,
         borderColor: TONE.ghost,
       }}
     >
-      <props.Words ink={ghost ? undefined : INK.on} />
+      <props.Words />
     </View>
   );
 };

@@ -6,7 +6,7 @@ import { dark } from "tau/theme";
 import * as X from "tau/transcript";
 import * as S from "tau/workspace";
 import { copyLink } from "./actions";
-import { inked, PARTS, PLAIN, plainOf, Quotable, selecting, sizes } from "./Answer";
+import { PARTS, plainOf, Quotable, selecting, sizes } from "./Answer";
 import { marksOf } from "./find";
 import { chatOf } from "./home";
 import { openAt, openLink } from "./links";
@@ -40,8 +40,8 @@ export function PostView(props: { post: X.Post; follows: boolean; view: string; 
             searchMatches={marksIn(props.pane, plain()).map(([start, end]) => ({ start, end }))}
             currentSearchMatch={standsAt(props.pane, p().entry) ? hereIn(props.pane, plain()) : null}
             selectable
-            classes={mine() ? PLAIN : PARTS}
-            styles={mine() ? inked(INK.on) : sizes()}
+            classes={PARTS}
+            styles={sizes()}
             onSelectionChange={onSelect}
             contextMenu={[{ id: "copy" }, ...(selecting() ? [{ id: "quote", label: "Quote" }] : []), { id: "copyLink" }, ...(p().entry === undefined ? [] : [{ id: "message", label: "Copy Message Link" }])]}
             onContextMenuSelect={(e) => (e.id === "quote" ? quote() : e.id === "message" && copyLink(props.view, p().entry))}
@@ -56,7 +56,7 @@ export function PostView(props: { post: X.Post; follows: boolean; view: string; 
       when={!mine()}
       else={
         <View style={{ gap: z(4), ...(come ?? {}) }} class="items-end">
-          <View style={{ maxWidth: "78%", paddingHorizontal: CHAT.bubble.text, paddingVertical: CHAT.bubble.above, borderRadius: CHAT.bubble.radius, borderCurve: "continuous", backgroundColor: INK.accent }}>{words()}</View>
+          <View style={{ maxWidth: "78%", paddingHorizontal: CHAT.bubble.text, paddingVertical: CHAT.bubble.above, borderRadius: CHAT.bubble.radius, borderCurve: "continuous", backgroundColor: TONE.own }}>{words()}</View>
           <View>{time()}</View>
         </View>
       }
