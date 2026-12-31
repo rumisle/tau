@@ -123,12 +123,12 @@ export const PANE = themed({
   lifted: "0 0 44px rgba(0, 0, 0, 0.2)",
   solid: { get focused() { return token("solid"); }, get unfocused() { return token("solid-off"); } },
   focused: {
-    get backgroundColor() { return thin("pane", dark() ? 0.96 : 0.92); },
+    get backgroundColor() { return thin("pane", dark() ? 0.74 : 0.92); },
     boxShadow:
       "inset 0 2px 3px -1px rgba(255, 255, 255, 0.7), inset 0 -1px 0 rgba(255, 255, 255, 1), inset 0 -9px 7px -6px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.07), 0 0 10px rgba(0, 0, 0, 0.15)",
   },
   unfocused: {
-    get backgroundColor() { return thin("pane", dark() ? 0.62 : 0.55); },
+    get backgroundColor() { return thin("pane", dark() ? 0.42 : 0.55); },
     boxShadow:
       "inset 0 2px 3px -1px rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.95), inset 0 -9px 7px -6px rgba(255, 255, 255, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.035), 0 0 10px rgba(0, 0, 0, 0.075)",
   },
@@ -298,7 +298,7 @@ export const CHAT = zoomed({
 
 export const TONE = themed({
   /** The user's own messages. */
-  get own() { return tint(dark() ? 0.24 : 0.15); },
+  get own() { return tint(dark() ? 0.3 : 0.15); },
   user: "rgba(118, 118, 128, 0.12)",
   get ghost() { return shade(0.16); },
   get thread() { return RULE.color; },
