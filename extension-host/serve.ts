@@ -18,6 +18,7 @@ const state = process.env.TAU_EXTENSIONS_STATE ?? `${os.homedir()}/.local/state/
 const extensions = new Extensions(home, state);
 await extensions.start();
 fs.writeFileSync(`${home}/README.md`, fs.readFileSync(new URL("README.md", import.meta.url), "utf8").replaceAll("{APP}", APP).replaceAll("{BUILT_IN}", BUILT_IN).replaceAll("{TYPES}", typesIn(state)));
+fs.mkdirSync(`${home}/.bin`, { recursive: true });
 fs.writeFileSync(`${home}/.bin/tau`, `#!/bin/sh\nshift\nPORT=${PORT} exec node --no-warnings ${fileURLToPath(new URL("ext.ts", import.meta.url))} "$@"\n`, { mode: 0o755 });
 
 type Json = Record<string, unknown>;

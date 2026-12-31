@@ -89,7 +89,7 @@ export function menuBar(): MenuItem[] {
     },
     {
       label: "Tab",
-      by: ["tabs", "chat-list", "one-chat"],
+      by: ["tabs"],
       submenu: [
         ...item("tabs/next"), ...item("tabs/previous"), LINE, ...item("tabs/rename"), ...item("tabs/mute", { label: S.tab(w).muted ? "Unmute Tab" : "Mute Tab" }), LINE,
         ...item("tabs/move-left"), ...item("tabs/move-right"), ...item("tabs/to-window"),

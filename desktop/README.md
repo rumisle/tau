@@ -66,7 +66,7 @@ the extension installed first, and the other says so.
 | `models`, `context` | In the composer: which model, and how full the chat is |
 | `subagents`, `widgets` | Tools of the agent, with their cards. Both have a server half |
 | `search`, `activity`, `palette` | ⌘P, ⌘. and ⇧⌘P |
-| `panes`, `tabs` | The layout. `chat-list` and `one-chat` are others |
+| `panes`, `tabs` | The layout |
 | `notifications`, `updates`, `menu-bar`, `appearance` | |
 | `accounts`, `usage`, `memory`, `timers` | Pages of settings for what the server keeps |
 
@@ -93,7 +93,7 @@ breaks loses nothing.
 - **`tau/workspace`** is for layouts: what is open, everything that can be done with it, and `PageView`. The rules are
   plain functions (`core/windows/workspace.ts`), tested with thousands of random actions, and with data that was damaged.
 - **`panes`** draws the panes of a tab, for any layout to place. **`tabs`** is the layout, over the window or at its
-  side; `chat-list` and `one-chat` are others.
+  side. Two others, a list with one chat and one chat alone, are in `tests/samples/`.
 
 The shell is an extension too, with `"shell": true` in its `extension.json`. One is in use, which can be changed for
 another but not turned off, and the others do not run.
