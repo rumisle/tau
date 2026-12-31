@@ -79,35 +79,6 @@ message), delivered the same way: `@812` wakes 812.
 The model's time (docs/time-sense.md) counts a channel message as no more the user's than a report: it gets its time,
 and the gap stays from the user's own previous message.
 
-## In the web app
-
-- **Mentions** read as the chat's title, `@Release on nest`, as Telegram's mention of a user, and a click opens that
-  chat. The title is the chat list's now, else the one `named` kept, else the ID. Code keeps `@812` as written.
-- **The channel's chat** is a Telegram group: Web A's own group messages, each member's in a bubble on the left under
-  its name and avatar, the user's on the right. The chat is a basic group to Web A (its conversation ID stays a user's
-  ID, so `MessageList` is told a channel is not a private chat), each member's chat its user. Members' colors go by the
-  order they joined (blue, green, violet, cyan, pink, orange, and red, which reads as an error, last), each one no other
-  member there has while one is left, and a chat keeps the color it got first: its name in the channel and its avatar in
-  the list match. Markdown shows as Telegram's rich messages do (lists, code, tables). A click on a name opens that
-  chat. The field says `Message #tau`, and there is no context ring.
-- **In an agent's chat**, a card drawn by who the message is from, so what it said and what it got never look alike:
-  - **Its own call** (`say`, `join`, `leave`) is drawn as its other calls, a card in the tool's colors that starts with
-    what it did: `Said in #tau`, and what came of it on the right, `to 3 members, woke 1` (`sending` while it goes
-    out; `to no one` when every other member is quiet and none was named); what it said follows. `Joined #tau` says
-    `4 members`, or `quietly, 4 members`; `Left #tau`.
-  - **A message it got** is in a quote, as a subagent's report: it starts with who said it, `Fix the build in #tau`
-    (`You` for the user's), and says `mentioned you` on the right, in the accent, when it named this chat and so woke
-    it.
-
-  A click opens the channel at the message, marked, as a found message opens (Web A's `focusMessage`); a click on a
-  name or a mention, that chat.
-- **`@` in a channel's field** offers its members, by title, in Web A's own mention list (its group members' list,
-  fed the channel's `members`). A member picked shows by its title and goes out as `@<conversation>`.
-- **The chat list** previews a message with its mentions as titles: `#tau Fix the build: @Release on nest …`.
-
-- **The Channels folder**: a tab of every channel, once there is one, by Web A's Groups type (a channel is a group to
-  it).
-
 ## In the iOS app
 
 - **The channel's chat** reads as a group: each member's message in Telegram's incoming bubble, its name over the text
@@ -115,7 +86,7 @@ and the gap stays from the user's own previous message.
   take the colors the chat list gives each chat (by its ID, `LetterAvatar.palette`), the names in Telegram's name
   colors for them. A tap on a name or an avatar opens that chat. The field says `Message #tau`; the chat's menu has no
   Model or Thinking.
-- **In an agent's chat**, the same two cards as the web app's (`ChannelCard`): its call in the tool card's colors,
+- **In an agent's chat**, two cards (`ChannelCard`): its call in the tool card's colors,
   `Said in #tau` and what came of it on the right; a message it got in a subagent report's quote, `Fix the build in
   #tau`, and `mentioned you`. A tap opens the channel at the message, marked, as a found message is.
 - **`@` in a channel's field** lists the members whose titles match what follows it, over the field in its glass

@@ -45,7 +45,7 @@ Without a token (loopback only, or `--no-auth`), Rex is at `/rex/` itself.
   needs nothing new from tau. tau's 45-second idle watchdog does not apply; Rex pings on its own.
 - tau's own WebSocket takes its handshakes from the same upgrade handler, with the token checked as before.
 - The server's close ends every connection piped to Rex.
-- Without `--rex`, `/rex` is not special: the web app's like any path, and a WebSocket there needs tau's token.
+- Without `--rex`, `/rex` is not special, and a WebSocket there needs tau's token.
 
 The tests (`server/test/rex.test.ts`) run against a stand-in Rex on a temporary socket and need no Rex installed.
 

@@ -63,12 +63,12 @@ try {
 	const { client } = running;
 	const hello = (await client.request("hello", { protocol: 1 })) as { piRevision?: string };
 	if (!hello.piRevision) failures.push("hello has no piRevision");
-	// The web app it carries, served on its port: the page, and a script the page names (docs/web.md)
+	// The observatory it carries, served on its port: the page, and a script the page names
 	const origin = running.url.replace("ws://", "http://");
-	const page = await (await fetch(`${origin}/`)).text();
-	const script = /<script[^>]+src="\.?\/?(assets\/[^"]+\.js)"/.exec(page)?.[1];
-	if (!page.includes('id="root"') || script === undefined) failures.push("web: / is not the app's index.html");
-	else if ((await fetch(`${origin}/${script}`)).status !== 200) failures.push(`web: /${script} is not served`);
+	const page = await (await fetch(`${origin}/observatory/`)).text();
+	const script = /<script[^>]+src="([^"]+\.js)"/.exec(page)?.[1];
+	if (script === undefined) failures.push("/observatory/ is not its index.html");
+	else if ((await fetch(new URL(script, `${origin}/observatory/`))).status !== 200) failures.push(`${script} is not served`);
 	const { dialog } = (await client.request("conversation.create", { title: "release check" })) as { dialog: { conversation: { id: number } } };
 	const replica = new ConversationReplica(dialog.conversation.id);
 	await replica.sync(client);
@@ -116,4 +116,4 @@ if (failures.length > 0) {
 	console.error(`release check failed:\n- ${failures.join("\n- ")}`);
 	process.exit(1);
 }
-console.log("release check: the web app, a command, code mode, a subagent, an extension, the search index built again");
+console.log("release check: the observatory, a command, code mode, a subagent, an extension, the search index built again");

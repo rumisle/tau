@@ -2,9 +2,9 @@
 # requires-python = ">=3.11"
 # ///
 """Model providers' logos (docs/accounts.md), from LobeHub's icons (github.com/lobehub/lobe-icons, MIT), into the app's
-asset catalog (ios/Tau/Assets.xcassets/Providers, vector, a template unless in color) and the web client's
-(web/src/tau/assets/providers). Which provider shows which logo on which color is the apps' own
-(ios/Tau/Accounts/ProviderIcon.swift, web/src/tau/api/providerIcons.ts). Usage: uv run scripts/provider-icons.py
+asset catalog (ios/Tau/Assets.xcassets/Providers, vector, a template unless in color) and the desktop
+client's (desktop/assets/providers). Which provider shows which logo on which color is the apps' own
+(ios/Tau/Accounts/ProviderIcon.swift, desktop/core/provider.tsx). Usage: uv run scripts/provider-icons.py
 """
 
 import json
@@ -37,8 +37,8 @@ def normalized(svg: str, template: bool) -> str:
 
 def main() -> None:
     catalog = ROOT / "ios/Tau/Assets.xcassets/Providers"
-    web = ROOT / "web/src/tau/assets/providers"
-    for directory in (catalog, web):
+    desktop = ROOT / "desktop/assets/providers"
+    for directory in (catalog, desktop):
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir(parents=True)
     (catalog / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}, "properties": {"provides-namespace": True}}) + "\n")
@@ -50,7 +50,7 @@ def main() -> None:
         (imageset / f"{name}.svg").write_text(svg)
         properties = {"preserves-vector-representation": True, "template-rendering-intent": "template" if template else "original"}
         (imageset / "Contents.json").write_text(json.dumps({"images": [{"filename": f"{name}.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": properties}) + "\n")
-        (web / f"{name}.svg").write_text(svg)
+        (desktop / f"{name}.svg").write_text(svg)
         print(name)
 
 

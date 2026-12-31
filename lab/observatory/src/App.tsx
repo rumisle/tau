@@ -64,7 +64,7 @@ function Connect() {
 			</h1>
 			{servedByTau ? (
 				<p className="text-sm text-muted-foreground">
-					This server's token, as <a className="underline underline-offset-2" href="/">tau's web app</a> takes it: signed in to one, signed in to both. The observatory only reads.
+					This server's token, from ~/.config/tau/token on its machine. The observatory only reads.
 				</p>
 			) : (
 				<>

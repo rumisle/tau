@@ -268,7 +268,7 @@ test("what fails later, in a timer or after an await, does not end the server. W
 	let child!: ReturnType<typeof spawn>;
 	/** As systemd: it is started again whenever it ends. */
 	const start = () => {
-		child = spawn(process.execPath, ["--no-warnings", main, "--db", join(at, "tau.db"), "--port", "0", "--no-web", "--extensions", own], { env: { ...process.env, TAU_WATCHED: "2" }, stdio: ["ignore", "pipe", "ignore"] });
+		child = spawn(process.execPath, ["--no-warnings", main, "--db", join(at, "tau.db"), "--port", "0", "--extensions", own], { env: { ...process.env, TAU_WATCHED: "2" }, stdio: ["ignore", "pipe", "ignore"] });
 		child.on("exit", () => child.killed || start());
 		child.stdout!.on("data", async (text: Buffer) => {
 			const url = /listening on (\S+)/.exec(String(text))?.[1];

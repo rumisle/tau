@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the server as a release (docs/deploy.md): one bundle with pi in it, the image worker beside it, the two
-# WebAssembly packages the bundle resolves at run time, so a machine needs only Node, not vendor/pi, and the web app it
-# serves (docs/web.md) with the observatory (lab/observatory).
+# WebAssembly packages the bundle resolves at run time, so a machine needs only Node, not vendor/pi, and the
+# observatory it serves (lab/observatory).
 # In tree/ is what the user's extensions are made with (scripts/release-tree.ts), and in it NSH and TypeScript, which are
 # for one processor (scripts/setup-nsh.sh): so there is another archive for arm64.
 # Needs Rust and Zig the first time.
@@ -40,8 +40,6 @@ for package in quickjs-wasi @silvia-odwyer/photon; do
 done
 rm -rf "$out/node_modules/quickjs-wasi/dist" "$out/node_modules/quickjs-wasi/src"
 
-# The web app the server serves on its port (docs/web.md): web/ beside the bundle.
-scripts/web/build.sh "$out/web" > /dev/null
 # The observatory, under /observatory/: observatory/ beside it.
 scripts/observatory/build.sh "$out/observatory" > /dev/null
 

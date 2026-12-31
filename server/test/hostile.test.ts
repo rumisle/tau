@@ -1,13 +1,14 @@
 // Whatever reaches the port, the server answers or refuses, and goes on: hostile request targets, headers and
-// handshakes, with and without a token and the web app. Requests are written raw, as no well-behaved client sends them.
+// handshakes, with and without a token and the observatory. Requests are written raw, as no well-behaved client sends them.
 import assert from "node:assert/strict";
+import type { IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Host, openHost } from "../src/host.ts";
-import { WebApp } from "../src/http-web.ts";
+import { Observatory } from "../src/observatory.ts";
 import { type Server, serve } from "../src/server.ts";
 
 const TOKEN = "a-token-long-enough-to-pass";
@@ -54,13 +55,13 @@ describe("hostile requests", () => {
 	let dir: string;
 	const servers: { name: string; server: Server; port: number }[] = [];
 	before(async () => {
-		dir = mkdtempSync(join(tmpdir(), "tau-web-"));
+		dir = mkdtempSync(join(tmpdir(), "tau-observatory-"));
 		writeFileSync(join(dir, "index.html"), "<!doctype html><title>tau</title>");
 		host = await openHost({ cwd: tmpdir() });
 		for (const [name, options] of [
-			["token and web", { token: TOKEN, web: WebApp.at(dir)! }],
-			["web without a token", { web: WebApp.at(dir)! }],
-			["token without web", { token: TOKEN }],
+			["token and observatory", { token: TOKEN, observatory: Observatory.at(dir)! }],
+			["observatory without a token", { observatory: Observatory.at(dir)! }],
+			["token without observatory", { token: TOKEN }],
 		] as const) {
 			const server = await serve(host, options);
 			servers.push({ name, server, port: Number(new URL(server.url).port) });
@@ -75,7 +76,7 @@ describe("hostile requests", () => {
 	test("request targets that do not decode or parse are answered, never with a 5xx, and the server goes on", async () => {
 		for (const { name, port } of servers) {
 			for (const target of TARGETS) {
-				// The app, a refusal or not found; never a failure, never silence
+				// The page, a refusal or not found; never a failure, never silence
 				const status = await raw(port, get(target));
 				assert.ok(status >= 200 && status < 500, `${name}: ${target} -> ${status}`);
 			}
@@ -83,7 +84,7 @@ describe("hostile requests", () => {
 		}
 	});
 
-	test("a malformed path is a 400 from the web app, before anything else", async () => {
+	test("a malformed path is a 400, before anything else", async () => {
 		const { port } = servers[0]!;
 		assert.equal(await raw(port, get("/%E0%A4%A")), 400);
 		assert.equal(await raw(port, get("/%00")), 400);
@@ -117,8 +118,8 @@ describe("hostile requests", () => {
 	});
 
 	test("a failure of the server's own is a 500 and a log line, and the server goes on", async () => {
-		const broken = { handle: () => { throw new Error("boom"); } } as unknown as WebApp;
-		const server = await serve(host, { web: broken });
+		const broken = { handle: (request: IncomingMessage) => { if (request.url === "/") throw new Error("boom"); return false; } } as unknown as Observatory;
+		const server = await serve(host, { observatory: broken });
 		const logged: string[] = [];
 		const error = console.error;
 		console.error = (line: string) => logged.push(line);

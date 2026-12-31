@@ -6,10 +6,8 @@
 //   [--push-relay url --push-relay-token-file path]
 //   [--command-scopes [--command-slice name.slice]] (each bash command in its own systemd scope, in tau-cmd.slice or the
 //   slice named: src/scopes.ts, docs/command-isolation.md; off by default)
-//   [--web dir | --web-dev url | --no-web] (the built web app it serves on its port: by default web/ beside a
-//   release's bundle, or web/dist in a checkout, when built; --web-dev passes the app's requests to Vite's dev server
-//   instead; docs/web.md). The observatory (lab/observatory, a read-only view of the model calls) is under
-//   /observatory/ when built: observatory/ beside a release's bundle, or lab/observatory/dist in a checkout.
+//   The observatory (lab/observatory, a read-only view of the model calls) is under /observatory/ when built:
+//   observatory/ beside a release's bundle, or lab/observatory/dist in a checkout.
 //   [--check-data] (prints the database's path, then makes the check every start makes, the data on a local
 //   filesystem (src/localfs.ts), and exits: 2 with the reason when it fails; `tau setup` asks it before it starts)
 //   [--provider file]... (a model provider from outside tau, an ES module exporting a pi-ai Provider and optionally its
@@ -18,8 +16,8 @@
 //   is skipped; `tau status` asks it)
 //   [--rex [--rex-socket path]] (a Rex server on this port, at /rex/<token>/: its requests go to the account's own
 //   Rex server, $XDG_RUNTIME_DIR/rex/server.sock, or to --rex-socket's; src/rex-proxy.ts, docs/rex.md)
-//   [--extensions dir] (the user's extensions, in dir: src/extensions, docs/extensions-server.md; needs a checkout and
-//   nsh. Versions and packages are kept beside the database)
+//   [--extensions dir] (the user's extensions, in dir: src/extensions, docs/extensions-server.md. Versions and
+//   packages are kept beside the database)
 // Clients must give the server's token (`Authorization: Bearer <token>`) when it has one: TAU_TOKEN, or else the
 // --token-file's (by convention ~/.config/tau/token), which must be readable by its owner only. Without one the server
 // listens on loopback only, unless --no-auth: anyone who reaches it can run commands as this user.
@@ -39,8 +37,8 @@ import type { Halves } from "./extensions/halves.ts";
 import type { ServerExtensions } from "./extensions/serve.ts";
 import { openHost } from "./host.ts";
 import { storageRefusal } from "./localfs.ts";
+import { Observatory } from "./observatory.ts";
 import { Apns } from "./apns.ts";
-import { WebApp, WebDevProxy } from "./http-web.ts";
 import { PushRelay } from "./relay.ts";
 import { serve } from "./server.ts";
 
@@ -67,9 +65,6 @@ const { values } = parseArgs({
 		"check-data": { type: "boolean", default: false },
 		provider: { type: "string", multiple: true, default: [] },
 		"check-providers": { type: "boolean", default: false },
-		web: { type: "string" },
-		"web-dev": { type: "string" },
-		"no-web": { type: "boolean", default: false },
 		rex: { type: "boolean", default: false },
 		"rex-socket": { type: "string" },
 		extensions: { type: "string" },
@@ -148,13 +143,11 @@ if (host.models.getModel(model.provider, model.modelId) === undefined) {
 	console.error(`[tau] model ${model.provider}/${model.modelId} is not known yet: new chats on it fail until its provider lists it`);
 }
 const apns = openApns() ?? openRelay();
-const web = openWeb();
 const observatoryDir = typeof TAU_VERSION === "string" ? join(import.meta.dirname, "observatory") : join(import.meta.dirname, "..", "..", "lab", "observatory", "dist");
-const observatory = WebApp.at(observatoryDir, "/observatory");
+const observatory = Observatory.at(observatoryDir);
 const rexSocket = rexSocketPath();
 const server = await serve(host, {
 	...(apns === undefined ? {} : { apns }),
-	...(web === undefined ? {} : { web }),
 	...(observatory === undefined ? {} : { observatory }),
 	...(rexSocket === undefined ? {} : { rexSocket }),
 	...(extensions === undefined ? {} : { extensions }),
@@ -168,7 +161,6 @@ console.log(`  model    ${model.provider}/${model.modelId}`);
 console.log(`  cwd      ${host.cwd}`);
 console.log(`  server   ${host.serverId}`);
 console.log(`  apns     ${apns === undefined ? "none" : apns instanceof PushRelay ? `relay ${apns.url}` : `key ${apns.keyId}, team ${apns.teamId}`}`);
-console.log(`  web      ${web === undefined ? "none" : web.dir}`);
 if (observatory !== undefined) console.log(`  observatory /observatory/ -> ${observatory.dir}`);
 if (rexSocket !== undefined) {
 	// The address carries the token, which stays out of the log (docs/rex.md).
@@ -333,19 +325,3 @@ function openRelay(): PushRelay | undefined {
 	}
 }
 
-/** The web app to serve: --web's, else the release's or the checkout's build, when there is one. */
-function openWeb(): WebApp | WebDevProxy | undefined {
-	if (values["no-web"]) return undefined;
-	// Vite's dev server behind this one, for the web app's tests while iterating
-	if (values["web-dev"] !== undefined) return new WebDevProxy(values["web-dev"]);
-	if (values.web !== undefined) {
-		const app = WebApp.at(resolve(expandHome(values.web)));
-		if (app === undefined) {
-			console.error(`No web app at ${values.web} (no index.html): build it with scripts/web/build.sh`);
-			process.exit(1);
-		}
-		return app;
-	}
-	const beside = typeof TAU_VERSION === "string" ? join(import.meta.dirname, "web") : join(import.meta.dirname, "..", "..", "web", "dist");
-	return WebApp.at(beside);
-}

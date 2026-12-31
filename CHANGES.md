@@ -11,6 +11,7 @@
   they were. The others are listed when you remove it (Settings > the server's name).
 - Your messages are in the color of the theme, with text that reads on it.
 - Going back to a chat takes half the time.
+- The web client is gone. The desktop app and the iPhone app do what it did.
 - At rest the app no longer uses the GPU.
 
 ## 0.1.6

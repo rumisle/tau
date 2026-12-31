@@ -16,13 +16,11 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 |---|---|
 | `ios/` | The iOS app: Telegram-iOS's own UI code (themes, context menus, attachment menu) around ported chat screens (see ios/README.md) |
 | `server/` | The server: `src/host.ts` (Harness setup), `src/connection.ts` (protocol), `src/rex-proxy.ts` (Rex on its port), `src/dialogs.ts` (chat list), `src/extensions/` (the server halves of extensions, among them `extensions/subagents`), `src/titles.ts` (automatic titles) |
-| `client/` | The protocol client in TypeScript, no Node or DOM: the connection, a conversation's replica (cache, holes, ops), the chat list by version; the state machine the iOS app implements, shared by the web app and the server's tests |
+| `client/` | The protocol client in TypeScript, no Node or DOM: the connection, a conversation's replica (cache, holes, ops), the chat list by version; the state machine the iOS app implements, shared by the desktop client and the server's tests |
 | `server/src/client.ts` | That client on Node's `ws`, for the tests and the CLI |
-| `web/` | The web client: Telegram Web A at the commit in `web/UPSTREAM`, edited only at `tau:` marks; tau's own code in `web/src/tau`, its end-to-end tests in `web/e2e` (docs/web.md) |
 | `desktop/` | The client for Mac and Windows, in NSH (desktop/README.md): the core, which extensions are put into |
 | `extensions/` | What the desktop client is made of, a folder for each; some have a server half |
 | `extension-host/` | Checks, builds and sends the user's own extensions, in the server; `nsh/small.patch` cuts NSH down for it |
-| `scripts/web/` | The web client's workflows: `dev.sh`, `test.sh`, `build.sh`, `upstream.ts` (import, update, diff of Web A), `parity.sh` (`web/PARITY.md`) |
 | `relay/` | The push relay, a Cloudflare Worker that holds the APNs key, for servers without it (docs/notifications.md) |
 | `vendor/pi` | pi at the commit in `PI_REVISION` (gitignored); the server links durable, pi-ai, and chord from it |
 | `scripts/setup-nsh.sh` | Builds the NSH and TypeScript that extensions are made with, into `vendor/nsh` (docs/deploy.md) |
@@ -54,7 +52,7 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `docs/rex.md` | Rex on tau's port (`--rex`): a Rex client reaches the account's Rex server at `/rex/<token>/`, piped byte for byte; why the token is in the path |
 | `docs/search.md` | Search: the index each server keeps as entries are written (`server/src/search`), matching and ranking, and the benchmark |
 | `docs/history.md` | history_search and history_read: an agent searches and reads the server's chats by tau link, its own past compaction, its subagents', its owner's; tool calls and output in the index; the cards |
-| `docs/channels.md` | Channels: IRC for agents and the user, a channel a conversation that runs no model; the `channel` tool, chats named by conversation ID, `@812` wakes, any other message waits in the context; cards and mentions in the web app |
+| `docs/channels.md` | Channels: IRC for agents and the user, a channel a conversation that runs no model; the `channel` tool, chats named by conversation ID, `@812` wakes, any other message waits in the context |
 | `docs/memory.md` | Memory: files under /memories the model keeps with one tool, the top in every memory chat's prompt, versions with who made them, optimistic concurrency, hidden review chats (dreaming); the server's switch and the chat's, fixed at its start |
 | `docs/timers.md` | Timers: a chat's timer fires a message into it, once or on a schedule; title for the user, prompt for the model, `quiet` for a fire with nothing to say; a durable task that sleeps on time and a signal; Settings > Timers |
 | `docs/later.md` | Laters (design, not built): something a conversation puts off, picked up on its own thread when its time comes, a short card in the original |
@@ -70,7 +68,6 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | `docs/desktop-design.md` | The Mac client's design system: room, corners, lines, states, heights, what stands on one line, and how to choose |
 | `docs/typography.md` | How answers are set: clreq's and Butterick's rules, what Core Text does and what tau adds, and iOS's text size |
 | `docs/edits-and-forks.md` | Design, not built: an edit changes the chat (versions in one conversation, Versions in the message menu), a fork makes another with copies of its subagents; what edit forks did to two servers' lists, subagents and cost counters |
-| `docs/web.md` | The web client: Telegram Web A vendored in `web/` with marked edits, a shared `client/` package, served by the server on its port; tests, workflows, M0 then a walk through tau's history (`web/PARITY.md`), risks |
 
 ## Run from the source
 
@@ -87,8 +84,7 @@ npm start -- --host 0.0.0.0 --token-file ~/.config/tau/token  # reachable from t
 npm test
 npm run check
 cd ../client && npm test && npm run check   # the shared client
-scripts/web/dev.sh                          # the web client with hot reload, on a dev server (docs/web.md)
-scripts/web/test.sh
+cd ../desktop && nsh test && nsh check       # the desktop client (desktop/README.md)
 ```
 
 A server reachable beyond loopback runs commands for anyone who reaches it, so it must have a token: `--token-file`

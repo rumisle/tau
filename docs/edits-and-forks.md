@@ -1,7 +1,7 @@
 # Edits and forks
 
 Status: built on the server and in the app (server/src/versions.ts, extensions/subagents/subagent.server.ts; the app's side is in
-docs/sending.md "Edits and drafts"; the web's in docs/web.md). "What there is now" below is how it was
+docs/sending.md "Edits and drafts"). "What there is now" below is how it was
 before, kept for the data.
 
 ## What there was
@@ -104,7 +104,7 @@ Most of the time nobody goes back, so the versions stay out of the way until ask
      first). A switch only appends an edit, so nothing is lost and it can be undone.
   - Not a swipe on the bubble: it would fight Telegram's swipe to reply. Not a standing row under the message ("2
     earlier versions"): one per edit clutters the chat again.
-- **Web**, by desktop conventions (docs/web.md): `‹ 2/3 ›` in the message's hover actions, and the same Versions list
+- **On a computer**, by desktop conventions: `‹ 2/3 ›` in the message's hover actions, and the same Versions list
   from its context menu.
 - A first version can ship with **edited** and the **Versions** menu and list only; the data is there for any later
   look.
@@ -161,7 +161,7 @@ the fork point" is exact: its newest entry with an ID below the fork point.
 ## Decided
 
 1. An edit changes the chat; a fork is a separate action.
-2. Versions show as **edited** and **Versions** in the menu (web: hover actions).
+2. Versions show as **edited** and **Versions** in the menu (on a computer: hover actions).
 3. Subagents of a version edited away go on and report, saying where they were started.
 4. An edit before the last compaction becomes a fork.
 5. A fork's counter starts at zero; its cost card says what was spent before the fork.

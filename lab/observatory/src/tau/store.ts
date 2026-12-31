@@ -148,20 +148,19 @@ export type Snapshot = {
 
 export type Config = { server: string; token: string };
 
-/** Served by a tau server, under /observatory/: it reads that server, with the token its web app keeps */
+/** Served by a tau server, under /observatory/: it reads that server, with the token kept here */
 export const servedByTau = location.pathname.startsWith("/observatory");
 
-// Where the web app keeps a server's token (web/src/tau/auth.ts): IndexedDB, database `tau`, store `tokens`, by origin
+// A server's token: IndexedDB, database `tau`, store `tokens`, by origin
 const TOKENS = createStore("tau", "tokens");
 
-/** This server's socket, as the web app's: `wss:` for an `https:` page */
+/** This server's socket: `wss:` for an `https:` page */
 function ownSocket(): string {
 	return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/socket`;
 }
 
 /**
- * The server and token. Served by a tau server: that server, and the token its web app keeps for it, or a `#token=`
- * link's, kept the same way, so signing in to either signs in both. From a dev server: the page's hash
+ * The server and token. Served by a tau server: that server, and the token kept for it, or a `#token=` link's. From a dev server: the page's hash
  * (`#server=…&token=…`), kept in localStorage.
  */
 export async function loadConfig(): Promise<Config | undefined> {

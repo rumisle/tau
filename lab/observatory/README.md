@@ -12,9 +12,8 @@ change a chat.
 ## Served by tau
 
 Every tau server serves it under `/observatory/` (`scripts/observatory/build.sh` builds it into `dist/`, which a
-checkout's server serves; a release carries it beside the web app). It reads that server, with the token tau's web app
-keeps for it (IndexedDB, by origin): signed in to the web app, signed in here, and the other way round. A
-`#token=…` link works as the web app's does.
+checkout's server serves; a release carries it). It reads that server. Sign in with a link that has its token,
+`http://<server>/observatory/#token=…`, or type it: it is kept in IndexedDB, by origin.
 
 ## Developing
 

@@ -9,7 +9,7 @@ import { WebSocketServer } from "ws";
 import { Connection } from "./connection.ts";
 import { Dialogs } from "./dialogs.ts";
 import { handleFiles } from "./http-files.ts";
-import type { WebApp, WebDevProxy } from "./http-web.ts";
+import type { Observatory } from "./observatory.ts";
 import type { Host } from "./host.ts";
 import { Notifier, type PushSender } from "./notifier.ts";
 import { RexProxy, redactRexKey } from "./rex-proxy.ts";
@@ -21,13 +21,11 @@ export type ServerOptions = {
 	port?: number;
 	/**
 	 * Required when set: as `Authorization: Bearer <token>`, `?token=<token>`, or on a WebSocket from a browser, which
-	 * cannot set headers, as the subprotocol `tau.token.<token in base64url>` beside `tau.v1` (docs/web.md).
+	 * cannot set headers, as the subprotocol `tau.token.<token in base64url>` beside `tau.v1`.
 	 */
 	token?: string;
-	/** The built web app to serve (src/http-web.ts); none when undefined. */
-	web?: WebApp | WebDevProxy;
 	/** The observatory (lab/observatory), a read-only view of the server's model calls, under /observatory/ */
-	observatory?: WebApp;
+	observatory?: Observatory;
 	/** The user's extensions (src/extensions, docs/extensions-server.md). */
 	extensions?: ServerExtensions;
 	/** Apple's push service, with the account's key (src/apns.ts); without it, no pushes. */
@@ -70,7 +68,7 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 	const connections = new Set<Connection>();
 	const rex = options.rexSocket === undefined ? undefined : new RexProxy(options.rexSocket, options.token);
 	// HTTP for files (src/http-files.ts) behind the same token, `/auth` to ask whether a token is taken (204 or 401),
-	// and the web app (src/http-web.ts) without one; the WebSocket upgrades on the same port.
+	// and the observatory (src/observatory.ts) without one; the WebSocket upgrades on the same port.
 	// Anyone who reaches the port may send anything: nothing a request carries may throw out of here, where it would
 	// end the process. A request it cannot read is a 400; a failure of the server's own, a 500 and a log line.
 	const http = createServer((request, response) => {
@@ -78,14 +76,9 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 			const url = requestUrl(request);
 			if (url === undefined) return fail(request, response, 400, "bad_request", "The request's path cannot be read");
 			const path = url.pathname;
-			// Rex's, with the token in its path (src/rex-proxy.ts); without Rex, /rex is the web app's like any path.
+			// Rex's, with the token in its path (src/rex-proxy.ts).
 			if (rex !== undefined && RexProxy.owns(path)) return rex.request(request, response);
-			const isApi = path === "/auth" || path === "/files" || path.startsWith("/files/");
-			if (!isApi && options.observatory?.handle(request, response)) return;
-			if (!isApi && options.web?.handle(request, response)) return;
-			// The web app served by another tau server reaches this one's API too (docs/web.md "Several servers"):
-			// any origin may, since the bearer token, not a cookie, is what authorizes.
-			if (allowCrossOrigin(request, response)) return;
+			if (options.observatory?.handle(request, response)) return;
 			if (!authorized(request, options.token)) return fail(request, response, 401, "unauthorized", "A token is needed");
 			if (path === "/auth") {
 				response.writeHead(204, { "Cache-Control": "no-store" });
@@ -182,24 +175,6 @@ function requestUrl(request: IncomingMessage): URL | undefined {
 	} catch {
 		return undefined;
 	}
-}
-
-/** CORS for the API: the response names the asking origin; a preflight is answered here (true) */
-function allowCrossOrigin(request: IncomingMessage, response: ServerResponse): boolean {
-	const origin = request.headers.origin;
-	if (origin === undefined) return false;
-	response.setHeader("Access-Control-Allow-Origin", origin);
-	response.setHeader("Vary", "Origin");
-	response.setHeader("Access-Control-Expose-Headers", "Content-Disposition, Content-Range, Content-Length, Accept-Ranges");
-	if (request.method !== "OPTIONS") return false;
-	response.writeHead(204, {
-		"Access-Control-Allow-Methods": "GET, HEAD, POST, PUT",
-		"Access-Control-Allow-Headers": "Authorization, Content-Type, Range",
-		"Access-Control-Max-Age": "600",
-	});
-	response.end();
-	request.resume();
-	return true;
 }
 
 function fail(request: IncomingMessage, response: ServerResponse, status: number, code: string, message: string): void {

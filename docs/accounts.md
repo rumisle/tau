@@ -1,14 +1,13 @@
 # Accounts
 
 Status: built on the server (server/src/accounts.ts, server/src/plan-usage.ts) and in the app (ios/Tau/Accounts, the
-usage widget in ios/TauWidgets/AccountsWidget.swift) and in the web client (Settings > Accounts, in Devices' place:
-web/src/tau/components/AccountsSettings.tsx and LoginModal.tsx, where an account opens in a dialog and a right
-click has its actions). A dev server
+usage widget in ios/TauWidgets/AccountsWidget.swift), and the desktop client
+(extensions/accounts). A dev server
 (`--dev-tps`) has a Dev Account provider whose sign-in completes on its own, with usage (server/src/dev-accounts.ts),
 for the app's UI test `testAccounts`.
 
 The server's logins to model providers: several accounts per provider, one of them in use, added and switched from
-the app or the web, with each account's plan usage.
+the apps, with each account's plan usage.
 
 ## What there was
 

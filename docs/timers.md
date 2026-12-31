@@ -1,8 +1,8 @@
 # Timers
 
 Status: built: the server (`server/src/timers.ts`, `schedule.ts`, `timers-protocol.ts`) and the iOS app
-(`ios/Tau/Settings/TimersController.swift`, the fire's card, the chat's menu). The web app draws a fire's card and the
-tool's; Settings > Timers is the iOS app's.
+(`ios/Tau/Settings/TimersController.swift`, the fire's card, the chat's menu). The desktop client
+has them in `extensions/timers`.
 
 A conversation can set a timer: once, or on a schedule. When it fires, a message goes into that conversation and
 starts a run. Repetition is the main case: a morning brief, a daily watch, a weekly review, a check every two hours.

@@ -1,5 +1,5 @@
 // A model provider from outside tau, as `--provider` loads it (src/external-providers.ts), for
-// test/external-providers.test.ts and the web client's end-to-end tests: a gateway whose catalog is asked with the key,
+// test/external-providers.test.ts: a gateway whose catalog is asked with the key,
 // one chat model that echoes what it was asked and with which key, and its keys' usage: a budget with a limit and the
 // month's spend without one. A key "bad-usage" answers a malformed report, "slow-usage" never answers. It imports pi-ai
 // as any provider file does; its default export makes it a pi extension too, which tau leaves alone.

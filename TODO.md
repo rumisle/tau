@@ -1,13 +1,5 @@
 # To do
 
-## The web client still forks on an edit
-
-The server and the app edit in place (docs/edits-and-forks.md): `conversation.submit` with `edit`, the `tau.versions`
-doc's hidden spans, `tau.edit` and `tau.version` entries, `conversation.version`. The web client still edits by
-`conversation.fork`, so an edit there makes a second chat, and a chat edited on the phone shows every version, the
-hidden ones too. To do: send `edit`, hide what `tau.versions` hides and the two entry kinds, mark an edited message,
-and switch versions from hover `‹ 2/3 ›` and the message's context menu.
-
 ## A deploy that changes a tool costs every working chat its prompt cache twice
 
 Seen on a server's restarts from October 21 to December 9, 2026 (80 restarts, Anthropic models, chats whose cache was

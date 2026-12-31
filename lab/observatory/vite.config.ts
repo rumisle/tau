@@ -8,7 +8,7 @@ export default defineConfig({
 	resolve: {
 		alias: {
 			"@": path.resolve(import.meta.dirname, "src"),
-			// tau's protocol client, shared with the web app and the server's tests
+			// tau's protocol client, shared with the desktop client and the server's tests
 			"tau-client": path.resolve(import.meta.dirname, "../../client/src"),
 		},
 	},
