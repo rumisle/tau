@@ -98,7 +98,9 @@ function wrongs(): string[] {
 
 const first = S.workspace();
 
-function play(seed: number, steps: number, each: (name: string, w: string, run: () => void) => string[], more: (random: ReturnType<typeof dice>) => Record<string, (w: string) => void> = () => ({})) {
+async function play(seed: number, steps: number, each: (name: string, w: string, run: () => void) => string[], more: (random: ReturnType<typeof dice>) => Record<string, (w: string) => void> = () => ({})) {
+  // One after another, as a busy machine would take too long for all at once.
+  await new Promise((r) => setTimeout(r));
   const random = dice(seed);
   S.reset(JSON.parse(JSON.stringify(first)));
   const acts = { ...actions(random), ...more(random) };
@@ -117,9 +119,9 @@ function play(seed: number, steps: number, each: (name: string, w: string, run: 
   }
 }
 
-test("whatever is opened, moved, closed and undone, in any order, the workspace holds together", () => {
+test("whatever is opened, moved, closed and undone, in any order, the workspace holds together", async () => {
   const found = [];
-  for (let seed = 1; seed <= 80; seed++) found.push(play(seed, 150, (_, __, run) => (run(), wrongs())));
+  for (let seed = 1; seed <= 80; seed++) found.push(await play(seed, 150, (_, __, run) => (run(), wrongs())));
   expect(found.filter(Boolean)).toEqual([]);
 });
 
@@ -146,11 +148,11 @@ const columnActions = ({ one }: ReturnType<typeof dice>) => {
 };
 const isStack = (tree: T.Tree): boolean => tree.kind === "pane" || (tree.axis === "column" && isStack(tree.a) && isStack(tree.b));
 
-test("in columns as well, and each is one pane or a stack, as wide for all in it", () => {
+test("in columns as well, and each is one pane or a stack, as wide for all in it", async () => {
   const found = [];
   for (let seed = 1; seed <= 80; seed++)
     found.push(
-      play(
+      await play(
         seed,
         150,
         (_, __, run) => {
@@ -186,12 +188,12 @@ function there(columns = false) {
 }
 const CLOSES = ["closeTab", "closeFocused", "closeOthers", "closeIn", "closeSession", "closeWindow", "restore"];
 
-for (const columns of [false, true]) test(`what is closed and undone is there again as it was${columns ? ", in columns" : ""}`, () => {
+for (const columns of [false, true]) test(`what is closed and undone is there again as it was${columns ? ", in columns" : ""}`, async () => {
   const found = [];
   let tried = 0;
   for (let seed = 1; seed <= 80; seed++)
     found.push(
-      play(seed, 150, (name, w, run) => {
+      await play(seed, 150, (name, w, run) => {
         if (columns) layColumns();
         const was = there(columns);
         run();
@@ -211,9 +213,9 @@ for (const columns of [false, true]) test(`what is closed and undone is there ag
   expect(tried).toBeGreaterThan(500);
 });
 
-test("whatever was done, the workspace kept is loaded as it was left", () => {
+test("whatever was done, the workspace kept is loaded as it was left", async () => {
   for (let seed = 1; seed <= 60; seed++) {
-    play(seed, 80, (_, __, run) => (run(), []));
+    await play(seed, 80, (_, __, run) => (run(), []));
     const was = S.workspace();
     // Of a session no window shows, the tab shown last may be closed since. Any of its tabs is as good. And
     // the names of panes that were closed are not needed any more.
