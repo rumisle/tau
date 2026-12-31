@@ -1,14 +1,14 @@
 // Small extensions for the tests: each shows one thing an extension can do, or go wrong at.
 
-import type { Extension } from "./core/extension";
-import blueBubbles from "./samples/blue-bubbles/desktop";
-import brokenBubbles from "./samples/broken-bubbles/desktop";
-import brokenShell from "./samples/broken-shell/desktop";
-import copy from "./samples/copy/desktop";
-import duplicateChat from "./samples/duplicate-chat/desktop";
-import greenBubbles from "./samples/green-bubbles/desktop";
-import messageTimes from "./samples/message-times/desktop";
-import wordCount from "./samples/word-count/desktop";
+import type { Extension } from "../../core/extension";
+import blueBubbles from "./blue-bubbles/desktop";
+import brokenBubbles from "./broken-bubbles/desktop";
+import brokenShell from "./broken-shell/desktop";
+import copy from "./copy/desktop";
+import duplicateChat from "./duplicate-chat/desktop";
+import greenBubbles from "./green-bubbles/desktop";
+import messageTimes from "./message-times/desktop";
+import wordCount from "./word-count/desktop";
 
 export const ALL: Extension[] = [
   { id: "blue-bubbles", title: "Blue Bubbles", about: "", start: blueBubbles },

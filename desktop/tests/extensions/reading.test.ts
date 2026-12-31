@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import * as R from "../../extensions/chat/reading";
-import { type Place, stampOf } from "../../extensions/chat/reading";
+import * as R from "../../../extensions/chat/reading";
+import { type Place, stampOf } from "../../../extensions/chat/reading";
 import type { Item } from "tau/transcript";
 
 const opensAt = (place: Place | undefined, items: Item[], context: number) => R.opensAt(place, items.map((i) => i.id), stampOf(items), context);

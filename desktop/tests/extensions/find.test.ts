@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import * as F from "../../extensions/chat/find";
+import * as F from "../../../extensions/chat/find";
 import type { Hit } from "tau/search";
 
 test("a find goes from mark to mark, the newest first, through each message's and around", () => {

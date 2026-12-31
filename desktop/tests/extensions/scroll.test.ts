@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { atEnd, begins, behind, came, CONTEXT, FOLLOW, outgrew, type Scroll, scrolled, settled } from "../../extensions/chat/scroll";
+import { atEnd, begins, behind, came, CONTEXT, FOLLOW, outgrew, type Scroll, scrolled, settled } from "../../../extensions/chat/scroll";
 
 const at = (offset: number) => ({ offset, height: 600, content: 2000 });
 const END = 1400;

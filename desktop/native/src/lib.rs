@@ -1,6 +1,6 @@
 //! What NSH has not: the user's secrets where the system keeps them (the login keychain on macOS, the Credential Manager
 //! on Windows), whether the user is at the computer, and somebody who notices that the app hangs (Windows only: elsewhere
-//! watch/watch.sh does). `available()` says what there is.
+//! assets/watch.sh does). `available()` says what there is.
 
 use nsh_core::prelude::*;
 
@@ -12,7 +12,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Watch>();
 }
 
-/// Ends the app and starts it again once the thread that runs its code stands still. watch.sh in ../../watch does the same
+/// Ends the app and starts it again once the thread that runs its code stands still. ../../assets/watch.sh does the same
 /// from outside.
 #[module]
 pub struct Watch;

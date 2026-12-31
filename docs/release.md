@@ -24,12 +24,12 @@ iOS app goes through TestFlight (`ios/scripts/testflight.sh`).
 
 It checks the desktop client and the extension host, builds the server here and the apps over ssh, on a Mac (`$TAU_MAC`, or the host in
 `~/.config/tau/mac`) and on Windows (`$TAU_WINDOWS`, or `~/.config/tau/windows`), and publishes only once every file is
-there. On the Mac, `desktop/release.sh` signs the app, has
+there. On the Mac, `desktop/scripts/package-mac.sh` signs the app, has
 Apple notarize it, and starts it once in a home of its own. `~/.config/tau/release.env` there, if there is one, sets the
 environment it builds in.
 
 The server's part needs Rust and Zig here, for the NSH that goes with it. Windows needs NSH, Rust, Visual Studio's Build Tools (C++ and the Windows SDK) and Inno Setup 6, and a user who is an
-administrator with PowerShell as the ssh shell. `desktop/release.ps1` packages the app there and starts it once, on the desktop of that user, who must be signed in.
+administrator with PowerShell as the ssh shell. `desktop/scripts/package-windows.ps1` packages the app there and starts it once, on the desktop of that user, who must be signed in.
 
 A server must work with an app that is older, and an app with a server that is older, since each updates when its user
 wants.

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import * as R from "../../extensions/tabs/recent";
+import * as R from "../../../extensions/tabs/recent";
 import * as S from "tau/workspace";
 
 const w = "main";

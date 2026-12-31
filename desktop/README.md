@@ -4,12 +4,10 @@ A desktop client for tau, for macOS and Windows, written in [NSH](https://nsh.de
 [Rex](https://www.superlogical.com/rex)'s. It is made of small blocks: everything the user sees is an extension.
 
 ```sh
-./package.sh --open         # build the app, sign it, and put it in /Applications (releases: docs/release.md)
-nsh run App.tsx             # to try something
-nsh test                    # tests, headless
-nsh check && node check.mjs # types, and who may import what
-node check-look.ts          # design rules (docs/desktop-design.md)
-node list.mjs               # after adding an extension to ../extensions
+scripts/package-mac.sh --install     # build the app and put it in /Applications (releases: docs/release.md)
+nsh run App.tsx                      # to try something
+nsh test                             # tests, headless
+nsh check && node scripts/check.mjs  # types, and what a compiler can't see. After adding an extension too
 ```
 
 | | |
@@ -23,11 +21,11 @@ node list.mjs               # after adding an extension to ../extensions
 | `core/popup.ts`, `core/menu.tsx` | One popup at a time, and the one with a field and a list, as `tau/menu` |
 | `core/notice.tsx`, `core/presence.ts` | `say("Archived")` at the bottom of a window, and whether the user is at the app |
 | `core/setup.tsx` | The first launch, whose steps extensions add (`setupSteps`) |
-| `core/secrets.ts`, `core/native.ts`, `ext/native` | The token in the system's keychain, with the app's own Rust. Needs Rust 1.97 or later; the first build takes some minutes |
+| `core/secrets.ts`, `core/native.ts`, `native/` | The token in the system's keychain, with the app's own Rust. Needs Rust 1.97 or later; the first build takes some minutes |
 | `core/updates.ts` | Updates of the app, before all else, so that a broken version finds its next |
 | `core/delivered.ts`, `core/shared.ts` | Extensions that come from the server while the app runs, and the modules they share with it |
 | `core/remote.ts` | The server halves: values read from there, and `call` |
-| `core/watch.ts`, `watch/watch.sh` | Notices that the app hangs, and starts it again. The server uses the script too |
+| `core/watch.ts`, `assets/watch.sh` | Notices that the app hangs, and starts it again. The server uses the script too |
 | `core/workspace.ts`, `core/state.ts` | What is open and where: windows, sessions, tabs, panes and their pages. As `tau/workspace` |
 | `core/keep.ts` | Keeps that on this computer, for each server |
 | `core/stored.ts`, `core/move.ts` | What else is kept here, and taking over what the app before 0.2 kept |
@@ -36,8 +34,7 @@ node list.mjs               # after adding an extension to ../extensions
 | `core/settings.tsx`, `core/pages.tsx`, `core/shortcuts.tsx` | The settings window: the core's pages, and those extensions add |
 | `core/preferences.ts`, `core/places.ts`, `core/forms.tsx` | What such a page is made of, and going from one to another, as `tau/settings` |
 | `core/client.ts`, `core/transcript.ts` | As `tau/client` and `tau/transcript`: `../client`, and reading entries into turns |
-| `samples.ts`, `samples/` | Small extensions for the tests: what one can do, and go wrong at |
-| `extensions-tests/` | Tests of extensions, such as scrolling |
+| `tests/` | Tests of the whole app, against `fake-server.ts` in the place of the socket. `samples/` are small extensions that show what one can do, and go wrong at |
 | `core/ui.tsx`, `core/match.ts` | Controls and fuzzy search, as `tau/ui` and `tau/match`; `tau/look` is `base/look.ts` |
 | `../extensions/<name>/` | One feature in one folder |
 | `../extension-host/` | Checks, builds and sends the user's own extensions, on the server |
@@ -128,7 +125,7 @@ gets to the screen, and what holds:
   and its effects live in one too. A failure is put down to the version it came from.
 - **It leaves nothing.** A stopped version can add nothing more, and is let go. A test counts them.
 - **One that never returns** stops the app, as all runs on one thread. While something is on trial, a small script beside the
-  app asks it every two seconds (`watch/watch.sh`; on Windows a thread of the app's own, `Watch` in `ext/native`). After eight
+  app asks it every two seconds (`assets/watch.sh`; on Windows a thread of the app's own, `Watch` in `native/`). After eight
   without an answer it ends the app and starts it again, and that launch leaves the version out, tells the server, and says it
   to the user.
 - **Only what is its fault is.** A lost connection, an app too old for it, or one that has it turned off takes nothing back.
@@ -139,8 +136,6 @@ browser does with a page: code comes only from there, and only over https or a p
 
 An extension built apart gets `tau` and its parts from the running app (`core/shared.ts`). When what they export changes
 so that extensions break, the major version of `extensions.api` in `nsh.json` goes up.
-
-The tests talk to `fake-server.ts`, which takes the place of the socket.
 
 Slots, parts and values go by name, not by object: an extension built apart from tau carries its own copy of the
 contracts it uses. A part's or a value's name starts with the extension it belongs to.

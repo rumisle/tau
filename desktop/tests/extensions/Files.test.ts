@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import type { FileRef } from "../../extensions/chat/file";
-import { album } from "../../extensions/chat/Files";
+import type { FileRef } from "../../../extensions/chat/file";
+import { album } from "../../../extensions/chat/Files";
 
 const photo = (width: number, height: number): FileRef => ({ name: "p", photo: true, type: "image/png", width, height });
 

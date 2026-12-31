@@ -1,4 +1,4 @@
-// Written by list.mjs from the folders in ../extensions.
+// Written by scripts/check.mjs from the folders in ../extensions.
 import accounts from "../extensions/accounts/desktop";
 import accountsAbout from "../extensions/accounts/extension.json";
 import chat from "../extensions/chat/desktop";

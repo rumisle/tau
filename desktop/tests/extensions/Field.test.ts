@@ -1,8 +1,8 @@
 import { Storage } from "nsh";
 import { expect, test } from "nsh/test";
 import { command, deleteRange, insertContentAt, selectAll, setNodeSelection, setTextSelection, undo } from "nsh/base";
-import { said } from "../base/notice";
-import { Draft, draftOf, loadDrafts } from "../../extensions/chat/Field";
+import { said } from "../../base/notice";
+import { Draft, draftOf, loadDrafts } from "../../../extensions/chat/Field";
 
 const q = (s: string) => `<tau:quote>\n${s}\n</tau:quote>`;
 const TWO = `${q("first")}\nbetween\n${q("second")}`;

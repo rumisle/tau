@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import "../fake-server";
+import "../tests/fake-server";
 import { connect, disconnect, isSafe, server } from "./server";
 
 test("the server's key is known from the first connection on", async () => {

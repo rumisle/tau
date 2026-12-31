@@ -84,7 +84,7 @@ npm start -- --host 0.0.0.0 --token-file ~/.config/tau/token  # reachable from t
 npm test
 npm run check
 cd ../client && npm test && npm run check   # the shared client
-cd ../desktop && nsh test && nsh check       # the desktop client (desktop/README.md)
+cd ../desktop && nsh test && nsh check && node scripts/check.mjs   # the desktop client (desktop/README.md)
 ```
 
 A server reachable beyond loopback runs commands for anyone who reaches it, so it must have a token: `--token-file`

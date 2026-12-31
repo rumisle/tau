@@ -17,7 +17,7 @@ const copy = (from: string, to: string) => {
 	copyFileSync(from, join(out, to));
 };
 
-const SOURCE = ["desktop/base", "desktop/core", "desktop/assets", "desktop/watch", "desktop/theme.json", "desktop/nsh.json", "client/src", "extensions", "extension-host/ext.ts", "extension-host/README.md", "extension-host/root", "extension-host/examples", "PI_REVISION"];
+const SOURCE = ["desktop/base", "desktop/core", "desktop/assets", "desktop/theme.json", "desktop/nsh.json", "client/src", "extensions", "extension-host/ext.ts", "extension-host/README.md", "extension-host/root", "extension-host/examples", "PI_REVISION"];
 for (const file of execFileSync("git", ["ls-files", ...SOURCE], { cwd: TREE, encoding: "utf8" }).trim().split("\n"))
 	if (!/\.(test|fixture)\.tsx?$/.test(file)) copy(`${TREE}/${file}`, file);
 

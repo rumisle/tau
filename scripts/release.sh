@@ -29,7 +29,7 @@ rm -rf "$out" && mkdir -p "$out"
 awk -v head="## $version" '/^## /{on = $0 == head; next} on' CHANGES.md | sed '/./,$!d' > "$out/notes.md"
 [ "$(grep -m 1 '^## ' CHANGES.md)" = "## $version" ] && [ -s "$out/notes.md" ] || die "CHANGES.md does not start with the notes of $version"
 
-(cd desktop && nsh check && nsh test && node check.mjs && node check-look.ts)
+(cd desktop && nsh check && nsh test && node scripts/check.mjs)
 (cd extension-host && npm ci --silent && npm test)
 scripts/build-release.sh "$version"
 mv "dist/tau-server-$version.tar.gz" "dist/tau-server-$version-arm64.tar.gz" "$out/"
@@ -47,13 +47,13 @@ build=$(git rev-list --count HEAD)
 windows_app() {
 	local old='Get-ChildItem client, desktop, extensions -Exclude .nsh, target -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force'
 	tar -C "$source" -cf - desktop client extensions | ssh -o BatchMode=yes "$windows" "New-Item -ItemType Directory -Force tau-release | Out-Null; cd tau-release; $old; cmd /c 'tar -xf -'"
-	ssh -o BatchMode=yes "$windows" "powershell -NoProfile -ExecutionPolicy Bypass -File tau-release/desktop/release.ps1 $build" < /dev/null
+	ssh -o BatchMode=yes "$windows" "powershell -NoProfile -ExecutionPolicy Bypass -File tau-release/desktop/scripts/package-windows.ps1 $build" < /dev/null
 	scp -q -o BatchMode=yes "$windows:tau-release/desktop/.nsh/release/*" "$out/"
 }
 windows_app > "$out/windows.log" 2>&1 &
 windows_built=$!
 url="https://github.com/$(gh repo view --json nameWithOwner --jq .nameWithOwner)/releases/download/$tag"
-run "cd $work && desktop/release.sh $build"
+run "cd $work && desktop/scripts/package-mac.sh $build"
 wait $windows_built || { cat "$out/windows.log" >&2; die "the Windows app was not built"; }
 rm "$out/windows.log"
 # Both apps read the same latest.json, which only the Mac has the key to sign.

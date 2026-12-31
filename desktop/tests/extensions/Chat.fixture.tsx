@@ -2,15 +2,15 @@
 
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { answer, closeFind, openFind } from "../../extensions/chat/find";
-import { allRead, atNewest, ends, moves, placeOf } from "../../extensions/chat/reading";
-import type { Home } from "../../extensions/chat/home";
-import { home } from "../../extensions/chat/home";
-import { caught } from "../../extensions/chat/open";
-import { live } from "../../extensions/chat/live";
-import { ChatView } from "../../extensions/chat/ChatView";
-import chat from "../../extensions/chat/desktop";
-import { install, load } from "../core/extension";
+import { answer, closeFind, openFind } from "../../../extensions/chat/find";
+import { allRead, atNewest, ends, moves, placeOf } from "../../../extensions/chat/reading";
+import type { Home } from "../../../extensions/chat/home";
+import { home } from "../../../extensions/chat/home";
+import { caught } from "../../../extensions/chat/open";
+import { live } from "../../../extensions/chat/live";
+import { ChatView } from "../../../extensions/chat/ChatView";
+import chat from "../../../extensions/chat/desktop";
+import { install, load } from "../../core/extension";
 import { setZoom } from "tau/lines";
 import type { Item, Step, Turn } from "tau/transcript";
 

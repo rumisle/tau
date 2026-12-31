@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { inflateSync } from "zlib";
-import { pngOf } from "../../extensions/chat/bitmap";
+import { pngOf } from "../../../extensions/chat/bitmap";
 
 /** Rows from the bottom up, blue first, as Windows keeps them. */
 function bitmap(width: number, height: number, of: (x: number, y: number) => number[], bits = 32) {

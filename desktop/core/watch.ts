@@ -1,4 +1,4 @@
-// Someone outside the app to notice that it hangs (watch/watch.sh). Only while something new runs in it: asking all the time
+// Someone outside the app to notice that it hangs (assets/watch.sh). Only while something new runs in it: asking all the time
 // would keep the computer awake for nothing.
 
 import { readFile, unlink } from "fs/promises";
@@ -7,7 +7,7 @@ import process, { type ChildProcess, spawn } from "process";
 
 /** What the app was starting when it hung. In the app's data folder, where the watcher runs. */
 const FILE = "hung.json";
-/** Windows has no shell for a script: there a thread of the app's own (ext/native) does what the script does elsewhere. */
+/** Windows has no shell for a script: there a thread of the app's own (native/) does what the script does elsewhere. */
 const THREAD = Watch.available();
 const CAN = THREAD || process.platform === "macos" || process.platform === "linux";
 const BEAT = 1000;
@@ -32,7 +32,7 @@ export function watch(about: readonly unknown[], ms: number) {
   }
   try {
     if (!watcher) {
-      const mine = spawn("asset:/watch/watch.sh", [FILE], { stdin: "pipe", lines: true });
+      const mine = spawn("asset:/assets/watch.sh", [FILE], { stdin: "pipe", lines: true });
       watcher = mine;
       mine.on("stdout", () => watcher === mine && mine.write("!\n"));
       mine.on("exit", () => watcher === mine && (watcher = undefined));

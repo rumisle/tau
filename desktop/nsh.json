@@ -64,7 +64,7 @@
   },
   "dependencies": {
     "native": {
-      "path": "ext/native"
+      "path": "native"
     }
   },
   "extensions": {
@@ -75,7 +75,7 @@
   },
   "macos": {
     "assets": [
-      "watch/watch.sh"
+      "assets/watch.sh"
     ],
     "infoPlist": {
       "LSApplicationCategoryType": "public.app-category.productivity",
@@ -84,7 +84,7 @@
   },
   "linux": {
     "assets": [
-      "watch/watch.sh"
+      "assets/watch.sh"
     ]
   },
   "singleInstance": true,

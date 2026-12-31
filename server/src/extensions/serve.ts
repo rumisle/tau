@@ -74,11 +74,11 @@ export class ServerExtensions {
 		this.#watcher?.stdin?.end();
 	}
 
-	/** Someone outside to notice that the server hangs, for as long as something new runs in it (watch/watch.sh). */
+	/** Someone outside to notice that the server hangs, for as long as something new runs in it (assets/watch.sh). */
 	#watch({ id, hash }: { id: string; hash: string }): void {
 		if (this.#watched === undefined) return;
 		if (this.#watcher === undefined) {
-			const child = spawn("/bin/bash", [`${APP}/watch/watch.sh`, this.#hung, String(this.#watched)], { stdio: ["pipe", "pipe", "ignore"] });
+			const child = spawn("/bin/bash", [`${APP}/assets/watch.sh`, this.#hung, String(this.#watched)], { stdio: ["pipe", "pipe", "ignore"] });
 			this.#watcher = child;
 			child.stdout.on("data", () => child.stdin.write("!\n"));
 			child.stdin.on("error", () => {});

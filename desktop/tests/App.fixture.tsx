@@ -1,16 +1,16 @@
 // The app with a server of its own, and commands for what a test makes happen on it.
 
 import { heard, server, widgetSays } from "./fake-server";
-import "./App";
+import "../App";
 import * as samples from "./samples";
 import { type JSX, signal, Text, View } from "nsh";
-import { method, value } from "./core/contract";
-import { install, load, read, replace, uninstall } from "./core/extension";
-import { call } from "./core/remote";
+import { method, value } from "../core/contract";
+import { install, load, read, replace, uninstall } from "../core/extension";
+import { call } from "../core/remote";
 import { ChatView } from "extensions/chat";
-import { commands } from "./core/commands";
-import { pages } from "./core/page";
-import { over, shells } from "./core/window";
+import { commands } from "../core/commands";
+import { pages } from "../core/page";
+import { over, shells } from "../core/window";
 
 const items = value<string[]>("list.items");
 const add = method<{ text: string }, number>("list.add");

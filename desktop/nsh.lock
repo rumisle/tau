@@ -4,7 +4,7 @@
     {
       "name": "native",
       "version": "0.1.0",
-      "path": "ext/native",
+      "path": "native",
       "module": "native"
     }
   ]

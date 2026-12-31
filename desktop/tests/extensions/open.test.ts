@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "nsh/test";
 import { untracked } from "nsh";
-import type { Push } from "../../client/src/protocol.ts";
+import type { Push } from "../../../client/src/protocol.ts";
 import { type Entry, type OutgoingMessage, RequestError, type TauClient } from "tau/client";
-import { live } from "../../extensions/chat/live";
-import { caught, Chat, type Home, lost } from "../../extensions/chat/open";
+import { live } from "../../../extensions/chat/live";
+import { caught, Chat, type Home, lost } from "../../../extensions/chat/open";
 
 /** A server with one chat, 7, of `n` questions, which answers when told to. */
 function server(n: number) {

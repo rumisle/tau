@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { linked, fromDoc, markdown, parse, preview, toDoc } from "../../extensions/chat/quotes";
+import { linked, fromDoc, markdown, parse, preview, toDoc } from "../../../extensions/chat/quotes";
 
 const two = "看这两处：\n<tau:quote>\n第一处\n有两行\n</tau:quote>\n这里不对，还有\n<tau:quote>\n第二处\n</tau:quote>\n以及 <tau:quote>几个字</tau:quote> 这种说法";
 

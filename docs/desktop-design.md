@@ -1,7 +1,7 @@
 # The desktop client's design system
 
 What the Mac client is made of: lengths, corners, lines, states. The values are in `desktop/base/look.ts`; this says how to
-choose among them. `node desktop/check-look.ts` finds what stands outside it.
+choose among them. `node desktop/scripts/check.mjs` finds what stands outside it.
 
 The window itself (glass, panes, tabs, sidebar, header) has numbers of its own, and a chat's text follows iOS's typography
 (docs/typography.md). Everything else takes a value below. When none fits, the thing is probably one that exists already

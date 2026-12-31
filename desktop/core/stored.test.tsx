@@ -7,7 +7,7 @@ const KEYS = ["extensions.off", "shortcuts", "setup.v1", "workspace.7fa1b2c3", "
 
 for (const bad of ['{"a":', "7", '{"a":1}', "[[1]]", '[null]', "null", '"tabs"'])
   test(`with ${bad} in every place the app starts, with its extensions`, async () => {
-    const app = await open("../App.fixture.tsx", { width: 1100, height: 720, platform: "macos", clock: {}, storage: { server: SERVER, "workspace.last": "7fa1b2c3", ...Object.fromEntries(KEYS.map((k) => [k, bad])) } });
+    const app = await open("../tests/App.fixture.tsx", { width: 1100, height: 720, platform: "macos", clock: {}, storage: { server: SERVER, "workspace.last": "7fa1b2c3", ...Object.fromEntries(KEYS.map((k) => [k, bad])) } });
     await app.wait(700);
     for (const b of ["Continue", "Skip", "Done"]) if (app.count(`role:button[${b}]`)) await app.press(`role:button[${b}]`), await app.wait(400);
     expect(app.texts().some((t) => t.includes("Ask anything"))).toBe(true);
@@ -18,7 +18,7 @@ for (const bad of ['{"a":', "7", '{"a":1}', "[[1]]", '[null]', "null", '"tabs"']
   });
 
 test("what can't be read is put aside, and without a server the first page shows", async () => {
-  const app = await open("../App.fixture.tsx", { width: 1100, height: 720, platform: "macos", clock: {}, storage: { server: '{"origin":', drafts: '{"7fa1b2c3/1":{"text":"half a tho' } });
+  const app = await open("../tests/App.fixture.tsx", { width: 1100, height: 720, platform: "macos", clock: {}, storage: { server: '{"origin":', drafts: '{"7fa1b2c3/1":{"text":"half a tho' } });
   await app.wait(500);
   expect(app.texts()).toContain("Welcome to tau");
   expect(app.storage()["server.unread"]).toBe('{"origin":');
