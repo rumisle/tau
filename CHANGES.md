@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.3
+
+- There are twelve new themes, such as Celadon, Jellyfish and First Light. Each has a light and a dark version, and the
+  window slowly changes from one color to another. Pick one in Settings > Themes.
+- The tab bar and the space around the panes now take the theme's colors. Before, they were mostly gray.
+- Your messages now have a pale background instead of the full color of the theme.
+- The pictures in Settings > Themes show the whole window, so you can tell the themes apart.
+
 ## 0.2.2
 
 - If you zoom a pane and then move to another one with the keyboard, the other pane now shows. Before, it stayed hidden
