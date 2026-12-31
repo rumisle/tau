@@ -300,6 +300,18 @@ test("every extension that comes with the app can be copied and built", async ()
   assert.deepEqual((await host.apply()).filter((x) => x.state !== "removed").sort((a, b) => (a.id < b.id ? -1 : 1)), all.map((id) => ({ id, state: "ready" })));
 });
 
+test("the examples can be used as they are", async () => {
+  const examples = fileURLToPath(new URL("examples", import.meta.url));
+  const all = fs.readdirSync(examples).filter((id) => !fs.existsSync(`${examples}/${id}/server.ts`));
+  for (const id of all) fs.cpSync(`${examples}/${id}`, `${dir}/${id}`, { recursive: true });
+  const a = app();
+  const came = await host.apply(all);
+  assert.deepEqual(came, all.map((id) => ({ id, state: "running" })));
+  for (const id of all) fs.rmSync(`${dir}/${id}`, { recursive: true });
+  await host.apply(all);
+  a.stop();
+});
+
 test("the app takes what a server signs with a key of its own", async () => {
   const [{ id }] = host.offer().extensions;
   const root = JSON.parse(fs.readFileSync(new URL("../desktop/nsh.json", import.meta.url), "utf8")).extensions.roots[0];

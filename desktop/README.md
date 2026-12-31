@@ -92,7 +92,9 @@ breaks loses nothing.
   `dragValue={{ page }}` can be dropped on any pane, tab or tab bar.
 - **`tau/workspace`** is for layouts: what is open, everything that can be done with it, and `PageView`. The rules are
   plain functions (`core/windows/workspace.ts`), tested with thousands of random actions, and with data that was damaged.
-- **`panes`** draws the panes of a tab, for any layout to place. **`tabs`** is the layout, over the window or at its
+- **`panes`** draws the panes of a tab, for any layout to place, side by side as their tree says. Another extension can
+  stand them otherwise, out of the same `Pane`s: `../extension-host/examples/columns` lets the window scroll along them.
+  What it says of itself with `lay` is asked by the core for where the keys lead. **`tabs`** is the layout, over the window or at its
   side. Two others, a list with one chat and one chat alone, are in `tests/samples/`.
 
 The shell is an extension too, with `"shell": true` in its `extension.json`. One is in use, which can be changed for

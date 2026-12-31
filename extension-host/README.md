@@ -158,6 +158,11 @@ for some ten seconds, until it is started again without it. It may import
 A page of its own, which can be a tab or a pane like any chat: `tau.add(pages, { kind: "shopping", title: () => "Shopping", icon: () => "checks", Draw })`,
 and `open({ kind: "shopping", key: "list" })` shows it.
 
+Another way to arrange the panes: draw `Panes` from `extensions/panes`. `Pane` from there is a whole pane with its header, its menu and what can be
+dropped on it, which you give a place, and `lay` of `tau/workspace` says how they stand, so that the keys for going, moving and splitting do
+what is seen on the screen. `arrange` changes their order, and `keepWith` keeps something with a pane, such as a width. Draw the panes of a tab as
+siblings with the same IDs, or they start over when they move. `{HOST}/examples/columns` is a whole one: columns that the window scrolls along.
+
 A call of its tool can have a card in the chat: `tau.add(toolCards, { tool: "buy", when: () => true, Draw })` with `toolCards` from
 `extensions/chat`. `{BUILT_IN}/widgets/Card.tsx` is one.
 

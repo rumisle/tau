@@ -1,4 +1,5 @@
-import { expect, test } from "nsh/test";
+import { afterEach, expect, test } from "nsh/test";
+import * as C from "../../../extension-host/examples/columns/columns";
 import * as S from "./state";
 import { repair } from "./workspace";
 import * as T from "./tree";
@@ -97,10 +98,10 @@ function wrongs(): string[] {
 
 const first = S.workspace();
 
-function play(seed: number, steps: number, each: (name: string, w: string, run: () => void) => string[], from?: S.Workspace) {
+function play(seed: number, steps: number, each: (name: string, w: string, run: () => void) => string[], more: (random: ReturnType<typeof dice>) => Record<string, (w: string) => void> = () => ({})) {
   const random = dice(seed);
-  S.reset(JSON.parse(JSON.stringify(from ?? first)));
-  const acts = actions(random);
+  S.reset(JSON.parse(JSON.stringify(first)));
+  const acts = { ...actions(random), ...more(random) };
   const done: string[] = [];
   for (let i = 0; i < steps; i++) {
     const name = random.one(Object.keys(acts));
@@ -122,27 +123,82 @@ test("whatever is opened, moved, closed and undone, in any order, the workspace 
   expect(found.filter(Boolean)).toEqual([]);
 });
 
+/** Windows with a layout that is not the core's. */
+const AREA = { x: 8, y: 46, w: 1384, h: 746 };
+const laid = new Map<string, () => void>();
+afterEach(() => {
+  for (const end of laid.values()) end();
+  laid.clear();
+});
+function layColumns() {
+  for (const { id } of S.workspace().windows) {
+    if (laid.has(id)) continue;
+    laid.set(id, S.lay(id, { area: AREA, rects: (t) => new Map(C.strip(t, AREA).columns.flatMap((c) => [...c.rects])), next: (t, dir) => C.next(t, dir, [], AREA), move: C.move, settle: C.settle }));
+  }
+}
+const columnActions = ({ one }: ReturnType<typeof dice>) => {
+  const to = (w: string, tree: T.Tree | undefined) => tree && S.arrange(w, tree);
+  return {
+    moveColumn: (w: string) => to(w, C.moveColumn(S.tab(w), one([1, -1] as const))),
+    stack: (w: string) => to(w, C.stack(S.tab(w), one([1, -1] as const))),
+    width: (w: string) => S.keepWith(w, C.WIDTH, Object.fromEntries((C.columnsOf(S.tab(w)).find((c) => c.panes.includes(S.tab(w).focus))?.panes ?? []).map((p) => [p, one(C.PRESETS)]))),
+  };
+};
+const isStack = (tree: T.Tree): boolean => tree.kind === "pane" || (tree.axis === "column" && isStack(tree.a) && isStack(tree.b));
+
+test("in columns as well, and each is one pane or a stack, as wide for all in it", () => {
+  const found = [];
+  for (let seed = 1; seed <= 80; seed++)
+    found.push(
+      play(
+        seed,
+        150,
+        (_, __, run) => {
+          layColumns();
+          run();
+          const wrong = wrongs();
+          for (const { id } of S.workspace().windows) {
+            if (!laid.has(id)) continue;
+            const t = S.tab(id);
+            const { columns, length } = C.strip(t, AREA);
+            if (columns.flatMap((c) => c.panes).sort().join() !== T.panes(t.tree).sort().join()) wrong.push("a pane is in no column, or in two");
+            if (!columns.every((c) => isStack(c.tree))) wrong.push("a column has columns in it");
+            for (const c of columns) if (new Set(c.panes.map((p) => S.keptWith(t, p, C.WIDTH))).size > 1) wrong.push("a column has two widths");
+            columns.forEach((c, i) => i && Math.abs(c.rect.x - columns[i - 1].rect.x - columns[i - 1].rect.w - T.GAP) > 0.5 && wrong.push("columns lie on each other"));
+            const at = C.sees({ columns, length }, t.focus, 0, AREA.w + 2 * T.GAP);
+            const c = columns.find((c) => c.panes.includes(t.focus))?.rect;
+            if (c && (c.x < at || c.x + c.w > at + AREA.w + 2 * T.GAP)) wrong.push("the one with the keyboard does not show whole");
+          }
+          return wrong;
+        },
+        columnActions,
+      ),
+    );
+  expect(found.filter(Boolean)).toEqual([]);
+});
+
 /** What undo must restore. Focus, zoom and the selected tab may differ. */
-function there() {
+function there(columns = false) {
   const { sessions, windows } = S.workspace();
   const tree = (t: T.Tree): unknown => (t.kind === "pane" ? t.id : [t.axis, Math.round(t.ratio * 1000), tree(t.a), tree(t.b)]);
-  const tab = (t: S.Tab) => [t.id, tree(t.tree), Object.entries(t.pages).map(([p, page]) => `${p} ${page.key}`).sort(), (t.floats ?? []).map((f) => f.pane).sort(), t.title, Object.entries(t.titles ?? {}).sort()];
+  const tab = (t: S.Tab) => [t.id, tree(columns ? C.settled(t) : t.tree), Object.entries(t.pages).map(([p, page]) => `${p} ${page.key}`).sort(), (t.floats ?? []).map((f) => f.pane).sort(), t.title, Object.entries(t.titles ?? {}).sort(), S.allPanes(t).map((p) => S.keptWith(t, p, C.WIDTH))];
   return { sessions: sessions.map((s) => ({ id: s.id, name: s.name, tabs: s.tabs.map(tab) })), windows: windows.map((x) => `${x.id}${x.alone ? " alone" : ""}`).sort() };
 }
 const CLOSES = ["closeTab", "closeFocused", "closeOthers", "closeIn", "closeSession", "closeWindow", "restore"];
 
-test("what is closed and undone is there again as it was", () => {
+for (const columns of [false, true]) test(`what is closed and undone is there again as it was${columns ? ", in columns" : ""}`, () => {
   const found = [];
   let tried = 0;
   for (let seed = 1; seed <= 80; seed++)
     found.push(
       play(seed, 150, (name, w, run) => {
-        const was = there();
+        if (columns) layColumns();
+        const was = there(columns);
         run();
-        if (!CLOSES.includes(name) || JSON.stringify(there()) === JSON.stringify(was)) return [];
+        if (!CLOSES.includes(name) || JSON.stringify(there(columns)) === JSON.stringify(was)) return [];
         tried++;
         S.undoClose(S.workspace().windows.some((x) => x.id === w) ? w : S.workspace().windows[0].id);
-        const is = there();
+        const is = there(columns);
         // Two known differences: closing a session's last tab leaves a new page behind, and a window that showed only
         // the closed tab does not reopen.
         const pages = (s: (typeof is.sessions)[number], i: number) => ({ ...s, tabs: was.sessions[i]?.tabs.length === 1 ? s.tabs.slice(0, 1) : s.tabs });
@@ -161,10 +217,10 @@ test("whatever was done, the workspace kept is loaded as it was left", () => {
     const was = S.workspace();
     // Of a session no window shows, the tab shown last may be closed since. Any of its tabs is as good. And
     // the names of panes that were closed are not needed any more.
-    const plain = JSON.parse(JSON.stringify({ ...was, sessions: was.sessions.map((s) => ({ ...s, active: s.tabs.some((t) => t.id === s.active) ? s.active : s.tabs[0].id, tabs: s.tabs.map((t) => ({ ...t, titles: Object.fromEntries(Object.entries(t.titles ?? {}).filter(([p]) => t.pages[p])) })) })) }));
+    const plain = JSON.parse(JSON.stringify({ ...was, sessions: was.sessions.map((s) => ({ ...s, active: s.tabs.some((t) => t.id === s.active) ? s.active : s.tabs[0].id, tabs: s.tabs.map((t) => ({ ...t, titles: Object.fromEntries(Object.entries(t.titles ?? {}).filter(([p]) => t.pages[p])), kept: Object.fromEntries(Object.entries(t.kept ?? {}).filter(([p]) => t.pages[p])) })) })) }));
     const is = repair(plain);
     // What says nothing is not kept: no floats, nothing raised.
-    const bare = (x: unknown) => JSON.stringify(x, (key, v) => (key === "raised" || (key === "floats" && !v.length) || (key === "titles" && !Object.keys(v).length) || key === "place" || key === "next" ? undefined : v));
+    const bare = (x: unknown) => JSON.stringify(x, (key, v) => (key === "raised" || (key === "floats" && !v.length) || ((key === "titles" || key === "kept") && !Object.keys(v).length) || key === "place" || key === "next" ? undefined : v));
     const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)])) : x);
     expect([seed, bare(sorted(is))]).toEqual([seed, bare(sorted(plain))]);
     S.reset(is);
