@@ -40,13 +40,13 @@ run() { ssh -o BatchMode=yes "$mac" "$@" < /dev/null; }
 run "mkdir -p $work"
 source="$(mktemp -d)"
 trap 'rm -rf "$source"' EXIT
-git archive HEAD desktop client extensions | tar -x -C "$source"
+git archive HEAD desktop client extensions extension-host/examples | tar -x -C "$source"
 cp "$out/notes.md" "$source/notes.md"
 rsync -a --delete --exclude .nsh --exclude target "$source/" "$mac:$work/"
 build=$(git rev-list --count HEAD)
 windows_app() {
-	local old='Get-ChildItem client, desktop, extensions -Exclude .nsh, target -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force'
-	tar -C "$source" -cf - desktop client extensions | ssh -o BatchMode=yes "$windows" "New-Item -ItemType Directory -Force tau-release | Out-Null; cd tau-release; $old; cmd /c 'tar -xf -'"
+	local old='Get-ChildItem client, desktop, extensions, extension-host -Exclude .nsh, target -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force'
+	tar -C "$source" -cf - desktop client extensions extension-host | ssh -o BatchMode=yes "$windows" "New-Item -ItemType Directory -Force tau-release | Out-Null; cd tau-release; $old; cmd /c 'tar -xf -'"
 	ssh -o BatchMode=yes "$windows" "powershell -NoProfile -ExecutionPolicy Bypass -File tau-release/desktop/scripts/package-windows.ps1 $build" < /dev/null
 	scp -q -o BatchMode=yes "$windows:tau-release/desktop/.nsh/release/*" "$out/"
 }
