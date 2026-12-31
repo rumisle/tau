@@ -1,5 +1,16 @@
 # Changes
 
+## 0.2.2
+
+- If you zoom a pane and then move to another one with the keyboard, the other pane now shows. Before, it stayed hidden
+  and took what you typed.
+- The lines between panes no longer show on top of a floating pane.
+- A pane that you named keeps its name when you move it to another tab, and when you close it and undo that.
+- In Settings > Extensions, the button for an extension that you never changed now says Remove, because that is what it
+  does. For the others it says Undo Last Change. This needs the new server.
+- An extension can now arrange the panes in its own way. There is an example in `extension-host/examples/columns` that
+  puts them in columns that scroll sideways, like the niri window manager.
+
 ## 0.2.1
 
 - A change to one of the agent's tools no longer makes your chats cost more. Before, after an upgrade or a new extension
