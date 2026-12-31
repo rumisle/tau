@@ -83,9 +83,14 @@ export type PendingCreate = {
 	attempts: number;
 };
 
+/** A request that means the same whenever it arrives, such as a rename. */
+export type LastingRequest = { seq: number; conversationId: number; method: string; params: Record<string, unknown> };
+
 /** What lasts: written before each request goes out. */
 export type OutboxState = {
 	items: OutgoingMessage[];
+	/** Those of the `lasting` requests that no server has answered. */
+	requests?: LastingRequest[];
 	creates: PendingCreate[];
 	/** What became of withdrawn request IDs that a replacement waits on: true when the original reached the model. */
 	withdrawOutcomes: Record<string, boolean>;
@@ -121,6 +126,8 @@ export type OutboxEvents = {
 	created?(create: PendingCreate, conversationId: number, dialog: JsonObject): void;
 	/** Something to tell the user, as a toast. */
 	notice?(conversationId: number, text: string): void;
+	/** A lasting request of a conversation came, or was answered. */
+	asked?(conversationId: number): void;
 	/** A message became an entry of its conversation. */
 	placed?(item: OutgoingMessage, entryId: number): void;
 };
@@ -145,6 +152,8 @@ type Transient = {
 	params: Record<string, unknown>;
 	/** Repeated after a lost connection; false for what must not happen twice (a compaction). */
 	repeatable: boolean;
+	/** Kept with the messages, over a restart. */
+	lasting?: boolean;
 	/** Dropped if not sent by then (epoch ms): a Stop that waited out a long disconnection would stop a later run. */
 	deadline?: number;
 	resolve: (value: any) => void;
@@ -199,9 +208,17 @@ export class Outbox {
 		for (const item of this.state.items) {
 			if (item.state.type === "queued") item.needsRefresh = true;
 		}
+		for (const { seq, conversationId, method, params } of this.state.requests ?? []) {
+			this.#transients.push({ seq, conversationId, method, params, repeatable: true, lasting: true, resolve: () => {}, reject: (error) => this.#events.notice?.(conversationId, error.message) });
+		}
 	}
 
 	// MARK: Queries
+
+	/** What was asked of a conversation and not answered yet, of what lasts, in order. */
+	lasting(conversationId: number): LastingRequest[] {
+		return (this.state.requests ?? []).filter((request) => request.conversationId === conversationId);
+	}
 
 	get items(): readonly OutgoingMessage[] {
 		return this.state.items;
@@ -256,7 +273,11 @@ export class Outbox {
 			this.state.created = {};
 			const dropped = this.#transients;
 			this.#transients = [];
-			for (const transient of dropped) transient.reject(new RequestError("server_changed", "The server's data was replaced"));
+			this.state.requests = [];
+			for (const transient of dropped) {
+				if (transient.lasting && transient.conversationId !== undefined) this.#events.asked?.(transient.conversationId);
+				transient.reject(new RequestError("server_changed", "The server's data was replaced"));
+			}
 		}
 		this.state.serverId = serverId;
 		for (const item of this.state.items) {
@@ -341,7 +362,7 @@ export class Outbox {
 		method: string,
 		target: { conversationId: number } | { createRequestId: string },
 		params: Record<string, unknown> = {},
-		options: { repeatable?: boolean; deadlineMs?: number } = {},
+		options: { repeatable?: boolean; lasting?: boolean; deadlineMs?: number } = {},
 	): Promise<T> {
 		return new Promise<T>((resolve, reject) => {
 			let conversationId = "conversationId" in target ? target.conversationId : this.state.created[target.createRequestId];
@@ -352,11 +373,13 @@ export class Outbox {
 				method,
 				params: conversationId === undefined ? params : { ...params, conversationId },
 				repeatable: options.repeatable ?? true,
+				lasting: options.lasting,
 				deadline: options.deadlineMs === undefined ? undefined : this.#now() + options.deadlineMs,
 				resolve,
 				reject,
 			});
 			this.#save();
+			if (options.lasting && conversationId !== undefined) this.#events.asked?.(conversationId);
 			this.pump();
 		});
 	}
@@ -367,6 +390,8 @@ export class Outbox {
 	 */
 	withdraw(requestId: string, options: { restore?: boolean } = {}): boolean {
 		const result = this.#markWithdrawing(requestId, Boolean(options.restore));
+		const item = this.item(requestId);
+		if (item?.conversationId !== undefined) this.#dropUnsent(item.conversationId);
 		this.pump();
 		return result;
 	}
@@ -388,6 +413,7 @@ export class Outbox {
 		for (const requestId of options.restoring ?? []) {
 			if (requestId !== options.sendNow) this.#markWithdrawing(requestId, true);
 		}
+		this.#dropUnsent(conversationId);
 		const sendNow = options.sendNow === undefined ? undefined : this.item(options.sendNow);
 		const replacing = sendNow !== undefined && this.#markWithdrawing(sendNow.requestId, false) ? sendNow : undefined;
 		const done = this.request("conversation.abort", { conversationId }, {}, { deadlineMs: ABORT_DEADLINE_MS });
@@ -599,6 +625,10 @@ export class Outbox {
 		this.#send(key, transient.method, transient.params, (result) => {
 			if ("error" in result && isConnectionError(result.error) && transient.repeatable) return;
 			this.#transients.splice(this.#transients.indexOf(transient), 1);
+			if (transient.lasting) {
+				this.#save();
+				this.#events.asked?.(conversationId);
+			}
 			if ("error" in result) transient.reject(result.error);
 			else transient.resolve(result.value);
 		});
@@ -833,6 +863,15 @@ export class Outbox {
 		return true;
 	}
 
+	/** What never left the device is back at once, not after a request that takes long, as a Stop can. In order. */
+	#dropUnsent(conversationId: number): void {
+		const waiting = this.state.items.filter((each) => each.conversationId === conversationId && each.state.type === "withdrawing").sort((a, b) => a.seq - b.seq);
+		for (const item of waiting) {
+			if (item.wasSent) return;
+			this.#finishWithdraw(item, false, undefined);
+		}
+	}
+
 	#appendReplacement(item: OutgoingMessage, conversationId: number, mode: SendMode, showsInQueue: boolean): void {
 		const replacement: OutgoingMessage = {
 			requestId: this.#newId(),
@@ -898,6 +937,8 @@ export class Outbox {
 
 	/** Writes a copy, in order after every earlier write: a request goes out once what led to it is written. */
 	#save(): void {
+		const requests = this.#transients.flatMap(({ lasting, seq, conversationId, method, params }) => (lasting && conversationId !== undefined ? [{ seq, conversationId, method, params }] : []));
+		if (requests.length > 0 || this.state.requests !== undefined) this.state.requests = requests;
 		const snapshot = clone(this.state as unknown as JsonObject) as unknown as OutboxState;
 		this.#saved = this.#saved.then(() => this.#persist(snapshot)).catch(() => undefined);
 	}

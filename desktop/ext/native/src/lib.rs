@@ -1,5 +1,6 @@
 //! What NSH has not: the user's secrets where the system keeps them (the login keychain on macOS, the Credential Manager
-//! on Windows), and whether the user is at the computer. Elsewhere there is neither yet, and `available()` says so.
+//! on Windows), whether the user is at the computer, and somebody who notices that the app hangs (Windows only: elsewhere
+//! watch/watch.sh does). `available()` says what there is.
 
 use nsh_core::prelude::*;
 
@@ -8,6 +9,104 @@ use nsh_core::prelude::*;
 fn native(registry: &mut Registry) {
     registry.module::<Keychain>();
     registry.module::<User>();
+    registry.module::<Watch>();
+}
+
+/// Ends the app and starts it again once the thread that runs its code stands still. watch.sh in ../../watch does the same
+/// from outside.
+#[module]
+pub struct Watch;
+
+#[module]
+impl Watch {
+    /// Whether it is here.
+    pub fn available() -> bool {
+        cfg!(windows)
+    }
+
+    /// From now on `beat` has to be called every two seconds. `about` goes into `file` if the app hangs. Called again, it
+    /// is about something else.
+    pub fn start(file: String, about: String) {
+        watch::start(file, about);
+    }
+
+    /// The app runs.
+    pub fn beat() {
+        watch::beat();
+    }
+
+    /// Nobody watches any more.
+    pub fn stop() {
+        watch::stop();
+    }
+}
+
+mod watch {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    struct Watched {
+        file: String,
+        about: String,
+    }
+    static WATCHED: Mutex<Option<Watched>> = Mutex::new(None);
+    static BEAT: AtomicBool = AtomicBool::new(false);
+    static RUNS: AtomicBool = AtomicBool::new(false);
+    const EVERY: Duration = Duration::from_secs(2);
+    /// A computer that wakes up misses one.
+    const MISSES: u32 = 4;
+
+    pub fn start(file: String, about: String) {
+        beat();
+        *WATCHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watched { file, about });
+        if RUNS.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        std::thread::spawn(|| {
+            let mut missed = 0;
+            loop {
+                std::thread::sleep(EVERY);
+                let mut watched = WATCHED.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(it) = watched.as_ref() else {
+                    RUNS.store(false, Ordering::Release);
+                    return;
+                };
+                missed = if BEAT.swap(false, Ordering::AcqRel) { 0 } else { missed + 1 };
+                if missed >= MISSES {
+                    let new = format!("{}.new", it.file);
+                    if std::fs::write(&new, &it.about).is_ok() {
+                        let _ = std::fs::rename(&new, &it.file);
+                    }
+                    *watched = None;
+                    again();
+                }
+            }
+        });
+    }
+
+    pub fn beat() {
+        BEAT.store(true, Ordering::Release);
+    }
+
+    pub fn stop() {
+        *WATCHED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Only one of the app may run, so the next is started by somebody who waits for this one to go.
+    #[cfg(windows)]
+    fn again() {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, GetCurrentProcess, TerminateProcess};
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new("cmd").raw_arg(format!("/d /c ping -n 3 127.0.0.1 >nul & start \"\" \"{}\"", exe.display())).creation_flags(CREATE_NO_WINDOW).spawn();
+        }
+        // SAFETY: takes the handle of this process, which needs no closing. What `exit` tidies up could hang as well.
+        unsafe { TerminateProcess(GetCurrentProcess(), 1) };
+    }
+
+    #[cfg(not(windows))]
+    fn again() {}
 }
 
 /// The system's keychain. A secret is the app's (`service`) and is named by its `account`.

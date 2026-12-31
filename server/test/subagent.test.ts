@@ -7,8 +7,10 @@ import { after, before, describe, test } from "node:test";
 import { ConversationReplica, type Entry, TauClient } from "../src/client.ts";
 import { type Host, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
-import { failureNote } from "../src/subagent.ts";
 import { SUBAGENT_REPORT_KIND } from "../src/reports.ts";
+
+// The names it imports are found once the server is loaded.
+const { failureNote } = await import("../../extensions/subagents/subagent.server.ts");
 
 const MAIN = join(import.meta.dirname, "..", "src", "main.ts");
 

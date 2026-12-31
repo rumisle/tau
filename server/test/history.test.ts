@@ -413,7 +413,7 @@ describe("history_read of a working chat", () => {
 			// An entry linked in the middle of the chat is not its newest end: no live.
 			assert.equal((await read({ link: `${chatLink}/${during.entries[0]!.id}`, older: 0, newer: 0 })).live, undefined, "only at the newest end");
 
-			const { doingText } = await import("../src/subagent.ts");
+			const { doingText } = await import("../../extensions/subagents/subagent.server.ts");
 			const doing = doingText(replica.docs["pi.live"] as never, undefined, Date.now());
 			assert.match(doing ?? "", /^writing its next message, now at: \S/);
 

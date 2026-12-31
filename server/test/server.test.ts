@@ -60,6 +60,9 @@ function assistantText(entry: Entry | undefined): string {
 	return message?.content.find((part) => part.type === "text")?.text ?? "";
 }
 
+/** Without extensions, whose tools would make the start of a chat long enough to be worth keeping warm. */
+const SHORT = async () => {};
+
 describe("tau server", () => {
 	let host: Host;
 	let server: Server;
@@ -379,7 +382,7 @@ describe("tau server", () => {
 	test("keeps a working conversation's prompt cache warm, and lets an idle one's go", async () => {
 		// An 11 s lifetime refreshes every second; a 13 s command outlives it, so only refreshes keep the cache for the
 		// answer after it.
-		const warm = await openHost({ devTokensPerSecond: 2_000, devCacheTtl: 11, cwd: tmpdir() });
+		const warm = await openHost({ devTokensPerSecond: 2_000, devCacheTtl: 11, cwd: tmpdir(), extensions: SHORT });
 		const warmServer = await serve(warm);
 		try {
 			const client = await TauClient.connect(warmServer.url);
@@ -429,7 +432,7 @@ describe("tau server", () => {
 	});
 
 	test("a refresh that fails is logged, counted, and soon stops the warming, which no longer says the entry is kept", async () => {
-		const warm = await openHost({ devTokensPerSecond: 2_000, devCacheTtl: 11, cwd: tmpdir() });
+		const warm = await openHost({ devTokensPerSecond: 2_000, devCacheTtl: 11, cwd: tmpdir(), extensions: SHORT });
 		const warmServer = await serve(warm);
 		const logged: string[] = [];
 		const error = console.error;
@@ -476,7 +479,7 @@ describe("tau server", () => {
 	});
 
 	test("shows a prompt cache only while it is the one of the conversation's model, and not after a reset", async () => {
-		const warm = await openHost({ devTokensPerSecond: 2_000, devCacheTtl: 30, cwd: tmpdir() });
+		const warm = await openHost({ devTokensPerSecond: 2_000, devCacheTtl: 30, cwd: tmpdir(), extensions: SHORT });
 		const warmServer = await serve(warm);
 		try {
 			const client = await TauClient.connect(warmServer.url);

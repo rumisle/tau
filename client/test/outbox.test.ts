@@ -195,6 +195,20 @@ test("Stop withdraws the queued messages back to the field, then aborts", async 
 	assert.deepEqual(events, ["restored 1 one"]);
 });
 
+test("a second Stop gives back at once what was written while the first is at work", async () => {
+	const { outbox, client, next, requests, settle, events } = harness();
+	outbox.connected(client, "db");
+	void outbox.interrupt(1);
+	const abort = await next();
+	const [a, b] = [outbox.enqueue({ text: "one", conversationId: 1 }), outbox.enqueue({ text: "two", conversationId: 1, mode: "followUp" })];
+	void outbox.interrupt(1, { restoring: [a.requestId, b.requestId] });
+	assert.deepEqual(events, ["restored 1 one", "restored 1 two"]);
+	assert.equal(outbox.items.length, 0);
+	abort.resolve({});
+	await settle();
+	assert.deepEqual(requests.map((each) => each.method), ["conversation.abort"]);
+});
+
 test("a draft's messages wait for its create, which is idempotent and carries the agent", async () => {
 	const { outbox, client, next, settle, events } = harness();
 	outbox.connected(client, "db");
@@ -327,4 +341,21 @@ test("an entry matches a message with files by its caption and how many files it
 	assert.equal(outbox.item("r1")?.state.type, "queued");
 	outbox.matchPlacements(1, [{ id: 11, text: "", files: 1 }]);
 	assert.deepEqual(outbox.item("r1")?.state, { type: "placed", entryId: 11 });
+});
+
+test("a rename that did not get out is sent after a restart; a Stop is not", async () => {
+	const first = harness();
+	void first.outbox.request("conversation.rename", { conversationId: 1 }, { title: "Trip" }, { lasting: true });
+	void first.outbox.request("conversation.abort", { conversationId: 1 }).catch(() => undefined);
+	await first.settle();
+	assert.deepEqual(first.outbox.lasting(1).map((each) => each.params), [{ title: "Trip", conversationId: 1 }]);
+	const { outbox, client, next, settle, requests, saved } = harness(first.saved.at(-1));
+	outbox.connected(client, "db");
+	const rename = await next();
+	assert.deepEqual([rename.method, rename.params], ["conversation.rename", { title: "Trip", conversationId: 1 }]);
+	rename.resolve({});
+	await settle();
+	assert.equal(requests.length, 0);
+	assert.deepEqual(outbox.lasting(1), []);
+	assert.deepEqual(saved.at(-1)?.requests, []);
 });

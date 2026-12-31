@@ -29,9 +29,10 @@ rm -rf "$out" && mkdir -p "$out"
 awk -v head="## $version" '/^## /{on = $0 == head; next} on' CHANGES.md | sed '/./,$!d' > "$out/notes.md"
 [ "$(grep -m 1 '^## ' CHANGES.md)" = "## $version" ] && [ -s "$out/notes.md" ] || die "CHANGES.md does not start with the notes of $version"
 
-(cd desktop && nsh check && nsh test && node check-look.ts)
+(cd desktop && nsh check && nsh test && node check.mjs && node check-look.ts)
+(cd extension-host && npm ci --silent && npm test)
 scripts/build-release.sh "$version"
-mv "dist/tau-server-$version.tar.gz" "$out/"
+mv "dist/tau-server-$version.tar.gz" "dist/tau-server-$version-arm64.tar.gz" "$out/"
 cp scripts/install.sh "$out/"
 
 work=work/tau-release
@@ -39,13 +40,13 @@ run() { ssh -o BatchMode=yes "$mac" "$@" < /dev/null; }
 run "mkdir -p $work"
 source="$(mktemp -d)"
 trap 'rm -rf "$source"' EXIT
-git archive HEAD desktop client | tar -x -C "$source"
+git archive HEAD desktop client extensions | tar -x -C "$source"
 cp "$out/notes.md" "$source/notes.md"
 rsync -a --delete --exclude .nsh --exclude target "$source/" "$mac:$work/"
 build=$(git rev-list --count HEAD)
 windows_app() {
-	local old='Get-ChildItem client, desktop -Exclude .nsh, target -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force'
-	tar -C "$source" -cf - desktop client | ssh -o BatchMode=yes "$windows" "New-Item -ItemType Directory -Force tau-release | Out-Null; cd tau-release; $old; cmd /c 'tar -xf -'"
+	local old='Get-ChildItem client, desktop, extensions -Exclude .nsh, target -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force'
+	tar -C "$source" -cf - desktop client extensions | ssh -o BatchMode=yes "$windows" "New-Item -ItemType Directory -Force tau-release | Out-Null; cd tau-release; $old; cmd /c 'tar -xf -'"
 	ssh -o BatchMode=yes "$windows" "powershell -NoProfile -ExecutionPolicy Bypass -File tau-release/desktop/release.ps1 $build" < /dev/null
 	scp -q -o BatchMode=yes "$windows:tau-release/desktop/.nsh/release/*" "$out/"
 }

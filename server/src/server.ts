@@ -2,6 +2,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { ServerExtensions } from "./extensions/serve.ts";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
@@ -27,6 +28,8 @@ export type ServerOptions = {
 	web?: WebApp | WebDevProxy;
 	/** The observatory (lab/observatory), a read-only view of the server's model calls, under /observatory/ */
 	observatory?: WebApp;
+	/** The user's extensions (src/extensions, docs/extensions-server.md). */
+	extensions?: ServerExtensions;
 	/** Apple's push service, with the account's key (src/apns.ts); without it, no pushes. */
 	apns?: PushSender;
 	/** A Rex server's Unix socket, reached at /rex/<token>/ on this port (src/rex-proxy.ts, docs/rex.md). */
@@ -121,7 +124,7 @@ export async function serve(host: Host, options: ServerOptions = {}): Promise<Se
 		}
 	});
 	wss.on("connection", (socket, request) => {
-		const connection = new Connection(host, dialogs, socket, notifier, search);
+		const connection = new Connection(host, dialogs, socket, notifier, search, options.extensions);
 		connections.add(connection);
 		const idle = options.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
 		let heard = Date.now();

@@ -151,7 +151,7 @@ What turned out different from the design above, and why.
 
 ## On the desktop
 
-`desktop/src/reading.ts`, `src/scroll.ts` and `ui/chat/scroller.ts`, by the same rules, with what a desk changes:
+`extensions/chat/reading.ts`, `scroll.ts` and `scroller.ts`, by the same rules, with what a desk changes:
 
 - A chat leaves the screen with its tab or pane, and several may be on screen. Each is left with the row at the top of
   its view and how far into it, whether it was following the end (then also the last row on screen and how far down it the

@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 keys="$HOME/.config/tau"
 [ -f "$keys/release.env" ] && . "$keys/release.env"
 keychain="$HOME/Library/Keychains/tau-signing.keychain-db"
+nsh --version | grep -q "^nsh 0\.12\." || { echo "the app needs NSH 0.12, not $(nsh --version)" >&2; exit 1; }
 version=$(plutil -extract version raw nsh.json)
 out="$PWD/.nsh/release"
 rm -rf "$out" && mkdir -p "$out"

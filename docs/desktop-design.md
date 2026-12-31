@@ -1,6 +1,6 @@
 # The desktop client's design system
 
-What the Mac client is made of: lengths, corners, lines, states. The values are in `desktop/src/look.ts`; this says how to
+What the Mac client is made of: lengths, corners, lines, states. The values are in `desktop/base/look.ts`; this says how to
 choose among them. `node desktop/check-look.ts` finds what stands outside it.
 
 The window itself (glass, panes, tabs, sidebar, header) has numbers of its own, and a chat's text follows iOS's typography
@@ -84,7 +84,7 @@ A thing to press takes three grounds from one of four sets, as `hoverStyle` and 
   NSH leaves the held ground on a thing whose own ground changes meanwhile.
 - **Cannot be done now**: `disabled` with `disabledStyle={OFF}` (40 %). A disabled view takes no other state. What never
   can be done here is not there at all.
-- **At work**: words with the glint, or three dots in the accent that light up in turn. One dot is something unread. No spinner. They move together, a third of the time (`round` in `src/motion.ts`): each frame has the system redraw much of the window.
+- **At work**: words with the glint, or three dots in the accent that light up in turn. One dot is something unread. No spinner. They move together, a third of the time (`round` in `base/motion.ts`): each frame has the system redraw much of the window.
 - **Nothing there**: one line in the middle, and under it the button for what to do about it (`Empty`), if there is any.
 - **Has the keyboard**: the caret, in the accent. A box among a card's rows looks like a value, so it has the accent's
   ring besides (`Focus`).
@@ -108,7 +108,7 @@ chevron after them 13, a check 14 (`ICON`), as its drawing is smaller. What is d
 has a `hitSlop` that makes it that. In a chat the heights follow its zoom, and stop at 24 (`pressed`).
 
 An icon's lines are one point at every size (`lineOf`), so that a small one is no fainter than the large one beside it;
-only the arrow of Send, white on the accent, is heavier. They are Lucide's, in `src/ui/icons.ts`; one means one thing:
+only the arrow of Send, white on the accent, is heavier. They are Lucide's, in `base/ui/icons.ts`; one means one thing:
 two sheets is Copy, a pane over another is Float Pane, the tray is Activity.
 
 A heading over rows in a popup is 11 semibold (`MENU.heading`), as a session's name in the sidebar: a row's own size

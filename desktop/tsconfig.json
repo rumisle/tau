@@ -1,4 +1,71 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "include": ["**/*.ts", "**/*.tsx"]
+  "compilerOptions": {
+    "paths": {
+      "tau": [
+        "./core/index.ts"
+      ],
+      "tau/look": [
+        "./base/look.ts"
+      ],
+      "nsh": [
+        "./.nsh/types/nsh/index.d.ts"
+      ],
+      "nsh/*": [
+        "./.nsh/types/nsh/*.d.ts"
+      ],
+      "*": [
+        "./.nsh/types/*.d.ts"
+      ],
+      "tau/ui": [
+        "./core/ui.tsx"
+      ],
+      "tau/workspace": [
+        "./core/panes.ts"
+      ],
+      "tau/match": [
+        "./core/match.ts"
+      ],
+      "tau/theme": [
+        "./core/theme.ts"
+      ],
+      "tau/lines": [
+        "./core/lines.tsx"
+      ],
+      "tau/tree": [
+        "./base/tree.ts"
+      ],
+      "tau/client": [
+        "./core/client.ts"
+      ],
+      "tau/transcript": [
+        "./core/transcript.ts"
+      ],
+      "tau/menu": [
+        "./core/menu.tsx"
+      ],
+      "tau/models": [
+        "./core/models.ts"
+      ],
+      "tau/settings": [
+        "./core/preferences.ts"
+      ],
+      "tau/search": [
+        "./base/server/search.ts"
+      ],
+      "extensions/*": [
+        "../extensions/*/contract.ts"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../extensions/**/*.ts",
+    "../extensions/**/*.tsx"
+  ],
+  "exclude": [
+    "../extensions/**/server.ts",
+    "../extensions/**/*.server.ts"
+  ]
 }

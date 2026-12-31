@@ -25,7 +25,7 @@ export const SLOW_TOOL_MS = 1000;
 
 /** How durable's compaction summary starts (harness/compaction.ts, SUMMARY_PREFIX): a message no one sent. */
 const COMPACTED = "The conversation history before this point was compacted into the following summary:";
-/** A subagent's report (src/subagent.ts, subagentReport). */
+/** A subagent's report (extensions/subagents/subagent.server.ts, subagentReport). */
 const REPORT = "<subagent ";
 /** A channel's message (src/channels.ts): no more the user's than a report. */
 const CHANNEL = "<tau:channel ";

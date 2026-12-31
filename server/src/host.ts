@@ -39,7 +39,8 @@ import type { KeyFetcher, Usage } from "./plan-usage.ts";
 import { Serial } from "./serial.ts";
 import { skillsSection } from "./skills.ts";
 import { contextFilesExtension } from "./context-files.ts";
-import { DEFAULT_SUBAGENT_DEPTH, Subagent, SubagentFailures, SubagentReports } from "./subagent.ts";
+import { subagentsOf } from "./extensions/api.ts";
+import { Halves } from "./extensions/halves.ts";
 import { History, historyExtension } from "./history.ts";
 import { CommandFacts, codingTools } from "./commands.ts";
 import { Commands, type CommandTimes } from "./bash.ts";
@@ -129,7 +130,7 @@ export const SettingsDoc = defineDoc<{
 	cacheWarming?: CacheWarmingMode;
 	/** When compaction starts (src/compaction.ts); 90% of the window, at most 700k tokens, until a client changes it. */
 	compaction?: CompactionThreshold;
-	/** How many levels of subagents a chat may have below it (src/subagent.ts); 2 until a client changes it. */
+	/** Where the subagents extension's setting was before it was one. */
 	subagentDepth?: number;
 	/** The time zone the model reads times in (src/time.ts), an IANA name; the machine's until a client names one. */
 	timeZone?: string;
@@ -178,6 +179,10 @@ export type HostOptions = {
 	commandTimes?: Partial<CommandTimes>;
 	/** Provider files from outside tau (`--provider`, src/external-providers.ts), loaded in order. */
 	providers?: readonly string[];
+	/** Starts the server halves of extensions; default those that come with tau. */
+	extensions?: (halves: Halves) => Promise<void>;
+	/** The folder of the user's own, which the agent is told of. */
+	extensionsDir?: string;
 	/** Where a skipped provider file's reason goes; default stderr. */
 	log?: (line: string) => void;
 	/**
@@ -220,9 +225,8 @@ export type Host = {
 	/** What became of each compaction, for the app's card (src/compactions.ts). */
 	readonly compactions: CompactionLog;
 	setCompactionThreshold(threshold: CompactionThreshold): Promise<void>;
-	/** How many levels of subagents a chat may have below it; a change applies to subagents started after it. */
-	readonly subagentDepth: number;
-	setSubagentDepth(depth: number): Promise<void>;
+	/** The server halves of extensions (docs/extensions-server.md). */
+	readonly halves: Halves;
 	/** The time zone the model reads times in (src/time.ts): the one Settings name, else the machine's. */
 	readonly timeZone: string;
 	/** Whether `timeZone` is the machine's, because Settings name none. */
@@ -270,6 +274,13 @@ Time
   <time> also says how long before.
 - A tool result that took 1 s or more ends with its wall time. Bash results add CPU time.`;
 
+const APP_WORDS = `The user writes to you in tau's own app, and you can change it while it runs. When they ask for that, however they put it
+(another look, a button, a shortcut, a command, a page, something shown with each answer or in the bar, what their agents cost today,
+a tool for you), read {DIR}/README.md and do it there. It also says how to undo it or turn it off. Asked what you changed in the app, or about
+something that was added to it (what happened to it, where it went, whether it works), run \`tau ext list\` first: every chat changes the
+same app, so it is never just what you did in this one, and what fails is taken back after you are done. Do not look for tau's source code to change it. Most who ask do not write code: tell them in
+plain words what they can see now and where, without file names, commands or the word extension.`;
+
 export async function openHost(options: HostOptions = {}): Promise<Host> {
 	const context = BACKGROUND_CONTEXT;
 	const cwd = options.cwd ?? homedir();
@@ -312,7 +323,6 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	const retry = { maxRetries: 32, baseDelayMs: 2000, maxAgentDelayMs: 60_000 };
 	const compaction = new FollowUpCompaction({ retry: () => retry, timeZone: () => timeZone ?? systemTimeZone() });
 	let compactionThreshold: CompactionThreshold = DEFAULT_COMPACTION_THRESHOLD;
-	let subagentDepth = DEFAULT_SUBAGENT_DEPTH;
 	let timeZone: string | undefined;
 
 	const files = new FileStore(options.files ?? (options.database === undefined ? undefined : `${options.database.replace(/\.db$/, "")}.files`), {
@@ -339,15 +349,13 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		...(options.commandTimes === undefined ? {} : { times: options.commandTimes }),
 	});
 	registry.install(codingTools(images, commandFacts, commands));
-	registry.install(Subagent);
-	registry.install(SubagentReports);
 	registry.install(sendFileExtension(files));
 	registry.install(Channels);
 	// history_read and history_search (docs/history.md), over the Harness once it is open.
 	let opened: { harness: Harness; serverId: string; dreamer: Dreamer } | undefined;
 	const history = new History(() => {
 		if (opened === undefined) throw new Error("The server is still starting");
-		return { harness: opened.harness, storage, serverId: opened.serverId, outOfScope: (caller, readContext) => opened!.dreamer.outOfScope(caller, readContext) };
+		return { harness: opened.harness, storage, serverId: opened.serverId, subagents: async (chat, readContext) => (await Promise.all(halves.inside(subagentsOf).map((each) => each(chat, readContext)))).flat(), outOfScope: (caller, readContext) => opened!.dreamer.outOfScope(caller, readContext) };
 	});
 	registry.install(historyExtension(history));
 	registry.install(contextFilesExtension(options.contextFilesAgentDir));
@@ -361,6 +369,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		sections: [
 			section("preamble", () => PREAMBLE, { tag: false }),
 			section("cwd", (input) => input.env?.cwd),
+			section("app", () => options.extensionsDir && APP_WORDS.replaceAll("{DIR}", options.extensionsDir)),
 			skillsSection(options.skillsHome),
 		],
 		hooks: [cache.hook, compaction.hook, timeHook(() => timeZone ?? systemTimeZone())],
@@ -377,7 +386,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		storage: () => storage,
 	});
 	registry.install(memory);
-	// Timers (docs/timers.md): every top-level chat's; subagents go without (src/subagent.ts).
+	// Timers (docs/timers.md): every top-level chat's; subagents go without (extensions/subagents/subagent.server.ts).
 	const clock = options.now ?? Date.now;
 	const timers = new Timers({ timeZone: () => timeZone ?? systemTimeZone(), now: clock, storage: () => storage }, () => {
 		if (opened === undefined) throw new Error("The server is still starting");
@@ -418,13 +427,21 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	// The dev model's chats are short: a manual compaction there keeps little verbatim, so it has something to summarize.
 	const ownOverrides = { [`${DEV_MODEL.provider}/${DEV_MODEL.modelId}`]: { keepRecentTokens: 200 } };
 	// Every extension but memory, which a chat selects when it is created with it.
-	const defaultExtensions = registry.snapshot().installed().filter((extension) => extension.name !== MEMORY_EXTENSION);
+	const defaultExtensions = () => {
+		const all = registry.snapshot().installed().filter((extension) => extension.name !== MEMORY_EXTENSION);
+		// Whenever they were started, these have the place they always had: other tools, or in another order, are told to
+		// the model of every chat.
+		const early = all.filter((extension) => extension.name === "subagent" || extension.name === "subagent-reports");
+		return early.length === 0 ? all : all.filter((extension) => !early.includes(extension)).flatMap((extension) => (extension.name === "coding-tools" ? [extension, ...early] : [extension]));
+	};
 	// Read by the harness at each use; the per-model thresholds are worked out again only when the setting changes.
 	let settings: HarnessSettings = {};
 	const updateSettings = () => {
-		settings = { extensions: defaultExtensions, toolExecution: "parallel", retry, compaction: { modelOverrides: compactionOverrides(models, compactionThreshold, ownOverrides) } };
+		settings = { extensions: defaultExtensions(), toolExecution: "parallel", retry, compaction: { modelOverrides: compactionOverrides(models, compactionThreshold, ownOverrides) } };
 	};
 	updateSettings();
+	// The user's come and go while the server runs (src/extensions).
+	registry.subscribe(updateSettings);
 	const harness = await Harness.open(
 		storage,
 		{
@@ -456,7 +473,6 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	if (savedSettings?.defaultModel !== undefined) defaultModel = savedSettings.defaultModel;
 	let defaultThinkingLevel: ModelThinkingLevel = savedSettings?.defaultThinkingLevel ?? "off";
 	if (savedSettings?.cacheWarming !== undefined) cacheWarming = savedSettings.cacheWarming;
-	if (savedSettings?.subagentDepth !== undefined) subagentDepth = savedSettings.subagentDepth;
 	// A zone this runtime no longer knows reads as the machine's.
 	if (savedSettings?.timeZone !== undefined && isTimeZone(savedSettings.timeZone)) timeZone = savedSettings.timeZone;
 	if (savedSettings?.compaction !== undefined) {
@@ -491,13 +507,15 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 	opened = { harness, serverId, dreamer };
 	accounts.start();
 	if (options.modelCatalog !== false) modelCatalogs.start();
+	// Before the chats go on, as a run may need them, or end and be told of by one.
+	const halves = new Halves(harness, registry);
+	if (savedSettings?.subagentDepth !== undefined) await halves.adopt("subagents", "depth", savedSettings.subagentDepth);
+	await (options.extensions ?? ((all) => all.startBuiltIn()))(halves);
 	// Continue runs the last process left unfinished.
 	harness.resume();
+	halves.ready();
 	// Commands a previous run left watched: those that ended meanwhile, at once.
 	void commands.start().catch((error) => console.error("[tau] commands not watched:", error));
-	// Subagents' failed runs, told to their leaders; those a stop of the server came between at once.
-	const subagentFailures = new SubagentFailures(harness);
-	void subagentFailures.sweep().catch((error) => console.error("[tau] subagent failures not checked:", error));
 	dreamer.start();
 
 	return {
@@ -545,15 +563,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 		get compactionThreshold() {
 			return compactionThreshold;
 		},
-		get subagentDepth() {
-			return subagentDepth;
-		},
-		async setSubagentDepth(depth) {
-			await harness.commit(async (tx) => {
-				(await tx.doc(SettingsDoc)).subagentDepth = depth;
-			}, context);
-			subagentDepth = depth;
-		},
+		halves,
 		get timeZone() {
 			return timeZone ?? systemTimeZone();
 		},
@@ -623,7 +633,7 @@ export async function openHost(options: HostOptions = {}): Promise<Host> {
 			accounts.close();
 			cache.close();
 			compactions.close();
-			subagentFailures.close();
+			halves.close();
 			await harness.close(context);
 			await sandbox.close();
 			files.close();

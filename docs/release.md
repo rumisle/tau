@@ -5,6 +5,7 @@ A release of tau is one page on GitHub, `v<version>`, with everything in it:
 | File | For |
 |---|---|
 | `tau-server-<version>.tar.gz`, `install.sh` | The server (docs/deploy.md) |
+| `tau-server-<version>-arm64.tar.gz` | The same for ARM: only the tools it makes extensions with differ |
 | `tau.dmg` | The Mac app, to install it the first time |
 | `tau-<version>-macos-aarch64.tar.gz` | The Mac app, as installed copies update themselves |
 | `tau-setup.exe` | The Windows app, to install it the first time |
@@ -21,13 +22,13 @@ iOS app goes through TestFlight (`ios/scripts/testflight.sh`).
 2. Commit and push to main.
 3. `scripts/release.sh`. With `--build-only` it stops before publishing, with the files in `dist/v<version>/`.
 
-It checks the desktop client, builds the server here and the apps over ssh, on a Mac (`$TAU_MAC`, or the host in
+It checks the desktop client and the extension host, builds the server here and the apps over ssh, on a Mac (`$TAU_MAC`, or the host in
 `~/.config/tau/mac`) and on Windows (`$TAU_WINDOWS`, or `~/.config/tau/windows`), and publishes only once every file is
 there. On the Mac, `desktop/release.sh` signs the app, has
 Apple notarize it, and starts it once in a home of its own. `~/.config/tau/release.env` there, if there is one, sets the
 environment it builds in.
 
-Windows needs NSH, Rust, Visual Studio's Build Tools (C++ and the Windows SDK) and Inno Setup 6, and a user who is an
+The server's part needs Rust and Zig here, for the NSH that goes with it. Windows needs NSH, Rust, Visual Studio's Build Tools (C++ and the Windows SDK) and Inno Setup 6, and a user who is an
 administrator with PowerShell as the ssh shell. `desktop/release.ps1` packages the app there and starts it once, on the desktop of that user, who must be signed in.
 
 A server must work with an app that is older, and an app with a server that is older, since each updates when its user
@@ -56,7 +57,7 @@ valid, but not whose it is.
 
 ## The app's updates
 
-`desktop/src/updates.ts` checks when the app starts and once a day. It downloads a newer version quietly and installs it
+`desktop/base/updates.ts` checks when the app starts and once a day. It downloads a newer version quietly and installs it
 when the app quits, or at once with Relaunch to Update. It starts before the rest of the app, so that a version whose
 window is broken can still update.
 

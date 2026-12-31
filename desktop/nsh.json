@@ -1,26 +1,34 @@
 {
   "name": "tau",
   "id": "dev.tau.desktop",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "updater": {
     "github": "rumisle/tau",
     "publicKey": "VazUmJuzoF/agMUra8WwuNMx29aCfD0KZLCIRkZIkOk="
   },
+  "entry": "App.tsx",
   "appearance": "system",
+  "theme": "theme.json",
+  "resolve": {
+    "alias": {
+      "tau": "./core/index.ts",
+      "tau/look": "./base/look.ts",
+      "tau/ui": "./core/ui.tsx",
+      "tau/workspace": "./core/panes.ts",
+      "tau/match": "./core/match.ts",
+      "tau/lines": "./core/lines.tsx",
+      "tau/tree": "./base/tree.ts",
+      "tau/theme": "./core/theme.ts",
+      "tau/client": "./core/client.ts",
+      "tau/transcript": "./core/transcript.ts",
+      "tau/menu": "./core/menu.tsx",
+      "tau/models": "./core/models.ts",
+      "tau/settings": "./core/preferences.ts",
+      "tau/search": "./base/server/search.ts",
+      "extensions/*": "../extensions/*/contract.ts"
+    }
+  },
   "capabilities": {
-    "network": {
-      "hosts": [
-        "*"
-      ]
-    },
-    "fs": {
-      "read": [
-        "${dataDir}"
-      ],
-      "write": [
-        "${dataDir}"
-      ]
-    },
     "windows": true,
     "clipboard": true,
     "picker": true,
@@ -34,7 +42,50 @@
         "x-apple.systempreferences",
         "ms-settings"
       ]
+    },
+    "webview": {
+      "hosts": [
+        "*.tau.invalid"
+      ]
+    },
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
     }
+  },
+  "dependencies": {
+    "native": {
+      "path": "ext/native"
+    }
+  },
+  "extensions": {
+    "api": "5.0",
+    "roots": [
+      "gWhQ3hMe2MNEHdCKYBDi2jl0N6+n+pGfPO5gLCNaf8o="
+    ]
+  },
+  "macos": {
+    "assets": [
+      "watch/watch.sh"
+    ],
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.productivity",
+      "NSHumanReadableCopyright": "Free software under the GNU General Public License, version 3."
+    }
+  },
+  "linux": {
+    "assets": [
+      "watch/watch.sh"
+    ]
   },
   "singleInstance": true,
   "icon": {
@@ -42,19 +93,7 @@
     "linux": "assets/icon.png",
     "windows": "assets/icon.png"
   },
-  "theme": "theme.json",
   "schemes": [
     "tau"
-  ],
-  "dependencies": {
-    "native": {
-      "path": "ext/native"
-    }
-  },
-  "macos": {
-    "infoPlist": {
-      "LSApplicationCategoryType": "public.app-category.productivity",
-      "NSHumanReadableCopyright": "Free software under the GNU General Public License, version 3."
-    }
-  }
+  ]
 }

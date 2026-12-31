@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][int]$Build)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:Path = "$env:LOCALAPPDATA\nsh\bin;$env:USERPROFILE\.cargo\bin;$env:Path"
+if ((nsh --version) -notmatch '^nsh 0\.12\.') { throw "the app needs NSH 0.12, not $(nsh --version)" }
 $out = "$PSScriptRoot\.nsh\release"
 Remove-Item $out, "$PSScriptRoot\.nsh\out" -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $out | Out-Null

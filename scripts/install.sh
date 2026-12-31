@@ -28,15 +28,21 @@ fi
 [ -n "$tag" ] || die "no release found in $repo"
 version="${tag#v}"
 
-# The release's own tau does the rest: the download, the check that it starts, the links; then the service.
+# The release's own tau does the rest: the check that it starts, the links; then the service. For ARM there is an archive
+# of its own, which older releases have none of.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-if [ -n "$token" ]; then
-	id="$(api "releases/tags/$tag" | tr ',{' '\n\n' | grep -B30 "\"name\": *\"tau-server-$version.tar.gz\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | tail -n 1)"
-	api "releases/assets/$id" application/octet-stream | tar -xz -C "$work"
-else
-	curl -fsSL "https://github.com/$repo/releases/download/$tag/tau-server-$version.tar.gz" | tar -xz -C "$work"
-fi
-"$work/tau-server-$version/bin/tau" upgrade "$version"
+asset() {
+	if [ -n "$token" ]; then
+		id="$(api "releases/tags/$tag" | tr ',{' '\n\n' | grep -B30 "\"name\": *\"$1\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | tail -n 1)"
+		[ -n "$id" ] && api "releases/assets/$id" application/octet-stream
+	else
+		curl -fsSL "https://github.com/$repo/releases/download/$tag/$1"
+	fi
+}
+if [ "$(uname -m)" = aarch64 ]; then asset "tau-server-$version-arm64.tar.gz" > "$work/tau.tar.gz" 2>/dev/null || true; fi
+[ -s "$work/tau.tar.gz" ] || asset "tau-server-$version.tar.gz" > "$work/tau.tar.gz"
+tar -xzf "$work/tau.tar.gz" -C "$work"
+TAU_DOWNLOADED="$work/tau-server-$version" "$work/tau-server-$version/bin/tau" upgrade "$version"
 "${TAU_BIN:-$HOME/.local/bin}/tau" setup "$@"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "Add ~/.local/bin to your PATH to run tau." ;; esac

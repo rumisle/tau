@@ -1,6 +1,6 @@
 # Edits and forks
 
-Status: built on the server and in the app (server/src/versions.ts, server/src/subagent.ts; the app's side is in
+Status: built on the server and in the app (server/src/versions.ts, extensions/subagents/subagent.server.ts; the app's side is in
 docs/sending.md "Edits and drafts"; the web's in docs/web.md). "What there is now" below is how it was
 before, kept for the data.
 
@@ -10,7 +10,7 @@ before, kept for the data.
   new text as the fork's first message; the fork replaces the chat on screen, the original stays in the list
   (`ServerStore.editResolved`). Editing the first message makes a new conversation. Submitting an edit without changing
   anything does the same: the answer is generated again, in a new chat.
-- **Subagents do not follow.** `tau.subagents` is `fork: "initial"` (server/src/subagent.ts: "a fork starts without
+- **Subagents do not follow.** `tau.subagents` is `fork: "initial"` (extensions/subagents/subagent.server.ts: "a fork starts without
   subagents: they belong to the original"). In the fork the model still reads that it spawned them, but their reports
   go to the original only, and `send` to one answers `No subagent named X`. The model may wait for reports that never
   come, or spawn again and lose the subagent's context.

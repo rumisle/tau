@@ -3,7 +3,7 @@
 // index rebuilt from the database on a second start (the index's worker). Usage (from server/):
 //   node ../scripts/check-release.ts <release dir>
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ConversationReplica, TauClient } from "../server/src/client.ts";
@@ -16,7 +16,7 @@ const failures: string[] = [];
 let log = "";
 
 async function start(): Promise<{ server: ChildProcess; client: TauClient; url: string }> {
-	const server = spawn(process.execPath, ["--no-warnings", join(dir, "tau-server.js"), "--data", data, "--port", "0", "--model", "dev/echo"], {
+	const server = spawn(process.execPath, ["--no-warnings", join(dir, "tau-server.js"), "--data", data, "--extensions", join(data, "extensions"), "--port", "0", "--model", "dev/echo"], {
 		cwd: tmpdir(),
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -79,7 +79,19 @@ try {
 	};
 	await ask("$ echo bash-$((6*7))", "bash-42", "a command");
 	await ask("!code return 'codemode-' + (6*7)", "codemode-42", "code mode");
+	// Of the extensions that come with it (server/src/extensions/built-in.ts).
+	await ask("& helper: hi", "Started helper", "a subagent");
 	await ask("zanzibarquokka", "zanzibarquokka", "a message");
+	// One of the user's: checked, packed and run with what the release has for that (scripts/release-tree.ts).
+	cpSync(join(dir, "tree/extension-host/examples/shopping"), join(data, "extensions/shopping"), { recursive: true });
+	const apply = async () => ((await client.request("extensions.apply", {})) as { applied: { id: string; state: string; why?: string }[] }).applied.map((x) => `${x.id} ${x.state} ${x.why ?? ""}`.trim()).join("\n");
+	const applied = await apply();
+	if (applied !== "shopping ready") failures.push(`an extension: ${applied}`);
+	const { result } = (await client.request("extensions.call", { method: "shopping.add", args: { text: "Milk" } }).catch((e) => ({ result: String(e) }))) as { result?: unknown };
+	if (result !== undefined && result !== null) failures.push(`an extension's server half: ${JSON.stringify(result)}`);
+	writeFileSync(join(data, "extensions/shopping/server.ts"), 'import { extension } from "tau/server";\nexport default extension((tau) => tau.nothing());\n');
+	const wrong = await apply();
+	if (!wrong.includes("'nothing' does not exist")) failures.push(`an extension with an error: ${wrong}`);
 	await stop(running);
 	running = undefined;
 
@@ -104,4 +116,4 @@ if (failures.length > 0) {
 	console.error(`release check failed:\n- ${failures.join("\n- ")}`);
 	process.exit(1);
 }
-console.log("release check: the web app, a command, code mode, the search index built again");
+console.log("release check: the web app, a command, code mode, a subagent, an extension, the search index built again");

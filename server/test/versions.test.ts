@@ -113,6 +113,19 @@ describe("edits in place", () => {
 		assert.deepEqual(shown(replica), ["> beta", "You said: beta (turn 1)"]);
 	});
 
+	test("an edit sent again while its answer runs does not stop it", async () => {
+		const replica = await chat();
+		await say(replica, "gamma", "g1");
+		const again = { conversationId: replica.id, requestId: "g2", content: "~2 delta", edit: userEntry(replica, "gamma").id };
+		// Two at once, as a server that hung reads them, and one more after a lost answer.
+		await Promise.all([client.request("conversation.submit", again), client.request("conversation.submit", again)]);
+		await until(replica, () => !idle(replica));
+		await client.request("conversation.submit", again);
+		await until(replica, () => idle(replica));
+		assert.equal(Object.values(versions(replica).groups)[0]!.versions.length, 2);
+		assert.match(shown(replica).at(-1)!, /\(turn 1\)/);
+	});
+
 	test("switching back shows the earlier version as it was, and the model reads it again", async () => {
 		const replica = await chat();
 		await say(replica, "first", "s1");

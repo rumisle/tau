@@ -57,7 +57,7 @@ The aliases, resolved against the calling conversation (`api.conversationId` in 
 |---|---|
 | `this` | The calling conversation |
 | `owner` | Its creator: `ConversationRecord.owner.conversationId` |
-| `subagents` | Its subagents: the conversations in its `tau.subagents` document (`server/src/subagent.ts`); `in` only, as it names several |
+| `subagents` | Its subagents: the conversations in its `tau.subagents` document (`extensions/subagents/subagent.server.ts`); `in` only, as it names several |
 
 `in` omitted searches every conversation on the server; `link` omitted reads `this`.
 

@@ -4,7 +4,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 
-/** A subagent's report to its leader (src/subagent.ts): `<subagent name="…" conversation="…" status="…">…</subagent>`. */
+/** A subagent's report to its leader (extensions/subagents/subagent.server.ts): `<subagent name="…" conversation="…" status="…">…</subagent>`. */
 export const SUBAGENT_REPORT_KIND = "tau.subagent-report";
 /** A command's report (src/bash.ts): `<command pid="…" state="…" ran="…">…</command>`. */
 export const COMMAND_REPORT_KIND = "tau.command";

@@ -25,6 +25,7 @@ export class TauClient {
 	readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 	readonly #listeners = new Set<(push: Push) => void>();
 	#nextId = 1;
+	#ended = false;
 	/** Resolves when the socket closes; every request still waiting is rejected then. */
 	readonly closed: Promise<void>;
 	hello: Hello | undefined;
@@ -45,6 +46,7 @@ export class TauClient {
 		});
 		this.closed = new Promise((resolve) =>
 			socket.addEventListener("close", () => {
+				this.#ended = true;
 				for (const pending of this.#pending.values()) pending.reject(new Error("connection closed"));
 				this.#pending.clear();
 				resolve();
@@ -67,6 +69,8 @@ export class TauClient {
 	}
 
 	request<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+		// Nothing would ever answer it, and a closed socket takes it without a word.
+		if (this.#ended) return Promise.reject(new Error("connection closed"));
 		const id = this.#nextId++;
 		return new Promise<T>((resolve, reject) => {
 			this.#pending.set(id, { resolve: resolve as (value: unknown) => void, reject });

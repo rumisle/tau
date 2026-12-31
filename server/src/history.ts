@@ -21,7 +21,6 @@ import { MetaDoc } from "./host.ts";
 import type { HitOptions, HitResponse, Scope } from "./search/index.ts";
 import { cut, HISTORY_KINDS, type HistoryKind, toolCallText, toolOutputText, userText } from "./history-text.ts";
 import { modelCallId } from "./shown.ts";
-import { Subagents } from "./subagent.ts";
 import { COMMAND_REPORT_KIND, isSubagentReport, SUBAGENT_REPORT_KIND } from "./reports.ts";
 
 /** What history reads from: the Harness for documents and contexts, the storage for entries, the server's ID for links. */
@@ -29,6 +28,8 @@ export type HistoryHost = {
 	readonly harness: Harness;
 	readonly storage: Storage;
 	readonly serverId: string;
+	/** The subagents of a chat, by name. */
+	subagents(chat: ConversationId, context: Context): Promise<{ name: string; chat: ConversationId }[]>;
 	/** Chats the caller can neither find nor read: a dream's, those out of its scope (docs/memory.md). */
 	outOfScope?(caller: ConversationId, context: Context): Promise<ReadonlySet<number> | undefined>;
 };
@@ -159,19 +160,16 @@ export class History {
 		const owner = record?.owner?.conversationId;
 		if (owner !== undefined) card.owner = { link: this.link(owner), title: await title(owner) };
 		if (record?.parent !== undefined) card.forkOf = { link: this.link(record.parent.conversationId, record.parent.at) };
-		const agents = (await harness.snapshot(Subagents, id, context))?.agents ?? {};
-		const names = Object.keys(agents);
-		if (names.length > 0) {
+		const agents = await this.#host.subagents(id, context);
+		if (agents.length > 0) {
 			card.subagents = [];
-			for (const name of names) card.subagents.push({ name, link: this.link(agents[name]!.conversationId), status: await busy(agents[name]!.conversationId) });
+			for (const { name, chat } of agents) card.subagents.push({ name, link: this.link(chat), status: await busy(chat) });
 		}
 		return card;
 	}
 
-	/** The subagents of a conversation, by its `tau.subagents` document. */
 	async subagents(id: ConversationId, context: Context): Promise<ConversationId[]> {
-		const agents = (await this.#host.harness.snapshot(Subagents, id, context))?.agents ?? {};
-		return Object.values(agents).map((agent) => agent.conversationId);
+		return (await this.#host.subagents(id, context)).map(({ chat }) => chat);
 	}
 
 	/** The entries of `caller`'s context that the model reads, for `inContext`. */

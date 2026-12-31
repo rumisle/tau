@@ -18,6 +18,8 @@
 //   is skipped; `tau status` asks it)
 //   [--rex [--rex-socket path]] (a Rex server on this port, at /rex/<token>/: its requests go to the account's own
 //   Rex server, $XDG_RUNTIME_DIR/rex/server.sock, or to --rex-socket's; src/rex-proxy.ts, docs/rex.md)
+//   [--extensions dir] (the user's extensions, in dir: src/extensions, docs/extensions-server.md; needs a checkout and
+//   nsh. Versions and packages are kept beside the database)
 // Clients must give the server's token (`Authorization: Bearer <token>`) when it has one: TAU_TOKEN, or else the
 // --token-file's (by convention ~/.config/tau/token), which must be readable by its owner only. Without one the server
 // listens on loopback only, unless --no-auth: anyone who reaches it can run commands as this user.
@@ -26,13 +28,15 @@
 // relay that holds the key (../relay), with the relay's token from --push-relay-token-file (owner-only).
 // Its data (the database, the search index beside it) is in --data, by default $XDG_DATA_HOME/tau or
 // ~/.local/share/tau, which only its owner may enter; --db names a database file instead, as the tests do.
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Accounts } from "./accounts.ts";
 import { DEV_MODEL } from "./dev-model.ts";
 import { directory } from "./fs.ts";
+import type { Halves } from "./extensions/halves.ts";
+import type { ServerExtensions } from "./extensions/serve.ts";
 import { openHost } from "./host.ts";
 import { storageRefusal } from "./localfs.ts";
 import { Apns } from "./apns.ts";
@@ -68,6 +72,7 @@ const { values } = parseArgs({
 		"no-web": { type: "boolean", default: false },
 		rex: { type: "boolean", default: false },
 		"rex-socket": { type: "string" },
+		extensions: { type: "string" },
 		version: { type: "boolean", default: false },
 	},
 });
@@ -118,6 +123,7 @@ const database = values.memory ? undefined : databasePath();
 const model = parseModel(values.model ?? `${DEV_MODEL.provider}/${DEV_MODEL.modelId}`);
 // The logins to model providers, beside the database (docs/accounts.md); in memory with --memory.
 const accounts = new Accounts(database === undefined ? undefined : `${database.replace(/\.db$/, "")}.accounts.json`);
+let extensions: ServerExtensions | undefined;
 const host = await openHost({
 	...(database === undefined ? {} : { database }),
 	model,
@@ -129,6 +135,7 @@ const host = await openHost({
 	// For tests that restart a server: how long a call waits for its command, and when reports come (src/bash.ts).
 	...(process.env.TAU_COMMAND_TIMES === undefined ? {} : { commandTimes: JSON.parse(process.env.TAU_COMMAND_TIMES) }),
 	providers: values.provider,
+	...(values.extensions === undefined ? {} : { extensionsDir: resolve(expandHome(values.extensions)), extensions: async (halves: Halves) => void (extensions = await openExtensions(halves, values.extensions!)) }),
 });
 if (host.models.getModel(model.provider, model.modelId) === undefined) {
 	// A provider file's model may not be known yet (its catalog comes with the key) or its file may have been skipped:
@@ -150,6 +157,7 @@ const server = await serve(host, {
 	...(web === undefined ? {} : { web }),
 	...(observatory === undefined ? {} : { observatory }),
 	...(rexSocket === undefined ? {} : { rexSocket }),
+	...(extensions === undefined ? {} : { extensions }),
 	host: values.host,
 	port: Number(values.port),
 	...(token === undefined ? {} : { token }),
@@ -175,6 +183,7 @@ const stop = async (): Promise<void> => {
 	stopping = true;
 	console.log("\nstopping...");
 	await server.close();
+	extensions?.close();
 	apns?.close();
 	await host.close();
 	process.exit(0);
@@ -243,6 +252,31 @@ function readToken(): string | undefined {
 		process.exit(1);
 	}
 	return value;
+}
+
+/** The user's extensions, in the folder that --extensions names. */
+async function openExtensions(halves: Halves, dir: string): Promise<ServerExtensions> {
+	const { ServerExtensions } = await import("./extensions/serve.ts");
+	const tokenFile = values["token-file"];
+	const watched = watchedFor();
+	return ServerExtensions.open(halves, {
+		dir: resolve(expandHome(dir)),
+		state: database === undefined ? mkdtempSync(join(tmpdir(), "tau-extensions-")) : `${database.replace(/\.db$/, "")}.extensions`,
+		port: Number(values.port),
+		...(tokenFile === undefined ? {} : { tokenFile: resolve(expandHome(tokenFile)) }),
+		...(watched === undefined ? {} : { watched }),
+	});
+}
+
+/** A server that hangs is ended after some twenty seconds, if systemd or launchd starts it again. An app gets less time, but
+ * a server has more to do, and a disk may be slow. TAU_WATCHED: for tests. */
+function watchedFor(): number | undefined {
+	if (process.env.TAU_WATCHED) return Number(process.env.TAU_WATCHED);
+	let parent = "";
+	try {
+		parent = readFileSync(`/proc/${process.ppid}/comm`, "utf8").trim();
+	} catch {}
+	return process.ppid === 1 || parent === "systemd" ? 10 : undefined;
 }
 
 /** The Rex server's socket when --rex or --rex-socket asks for Rex on this port. */

@@ -1,0 +1,170 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 8c0ee01..062f491 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -956,3 +956,11 @@ opt-level = "z"
+ opt-level = "z"
+ [profile.web.package.aho-corasick]
+ opt-level = "z"
++
++[profile.small]
++inherits = "release"
++opt-level = "z"
++lto = "fat"
++codegen-units = 1
++panic = "abort"
++strip = "symbols"
+diff --git a/crates/nsh-base/examples/sets.rs b/crates/nsh-base/examples/sets.rs
+new file mode 100644
+index 0000000..e14f25f
+--- /dev/null
++++ b/crates/nsh-base/examples/sets.rs
+@@ -0,0 +1 @@
++fn main() { print!("{}", nsh_core::element::description::Description::of(&[nsh_base::registry()]).to_json()); }
+diff --git a/crates/nsh-bundler/Cargo.toml b/crates/nsh-bundler/Cargo.toml
+index 29ae062..302c284 100644
+--- a/crates/nsh-bundler/Cargo.toml
++++ b/crates/nsh-bundler/Cargo.toml
+@@ -66,7 +66,7 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net"
+ nsh-core.workspace = true
+ # The app's theme (`nsh.json` `"theme"`): its tokens are classes.
+ nsh-base = { workspace = true, features = ["editor", "emoji-picker", "highlight", "plot", "rich-editor", "term"] }
+-nsh-js = { workspace = true, optional = true, features = ["zlib", "crypto"] }
++nsh-js = { workspace = true, optional = true, default-features = false }
+ serde_json.workspace = true
+ log.workspace = true
+ # The app's translations and the language data it ships (nsh.json `locales`).
+diff --git a/crates/nsh-cli/Cargo.toml b/crates/nsh-cli/Cargo.toml
+index 525c29b..3a3428c 100644
+--- a/crates/nsh-cli/Cargo.toml
++++ b/crates/nsh-cli/Cargo.toml
+@@ -25,7 +25,7 @@ nsh-core = { workspace = true, features = ["declarations", "websocket", "updater
+ nsh-i18n = { workspace = true, features = ["build"] }
+ nsh-engine = { workspace = true, features = ["js"] }
+ nsh-dev = { workspace = true, features = ["server", "client"] }
+-nsh-js = { workspace = true, features = ["zlib", "crypto"] }
++nsh-js = { workspace = true, default-features = false }
+ nsh-base = { workspace = true, features = ["editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term"] }
+ nsh-package.workspace = true
+ nsh-testing = { workspace = true, features = ["agent", "bundle"] }
+diff --git a/crates/nsh-cli/src/init.rs b/crates/nsh-cli/src/init.rs
+index 7ef5de6..bafb4e9 100644
+--- a/crates/nsh-cli/src/init.rs
++++ b/crates/nsh-cli/src/init.rs
+@@ -406,9 +406,6 @@ fn write_types_of(dir: &Path, app: &Path) {
+     let types = dir.join(".nsh/types");
+     // The app's sets, and `nsh/test` for its test files.
+     let mut sets = crate::ui_sets().to_vec();
+-    sets.push(nsh_core::element::description::SetDescription::from(
+-        &nsh_testing::registry(),
+-    ));
+     let mut definitions = nsh_js::type_definitions(&sets);
+     definitions.extend(nsh_bundler::type_definitions());
+     // The theme's errors are the build's to report: its names are the
+diff --git a/crates/nsh-cli/src/main.rs b/crates/nsh-cli/src/main.rs
+index 94617bf..5694250 100644
+--- a/crates/nsh-cli/src/main.rs
++++ b/crates/nsh-cli/src/main.rs
+@@ -2,6 +2,7 @@
+ //! components of its own (`nsh.json` `"rust"`) is known to it by the
+ //! description its describe program prints (`rust_app.rs`), and runs in the
+ //! hosts and runners built for it.
++#![allow(dead_code, unused)]
+ 
+ mod android;
+ mod app_assets;
+@@ -82,7 +83,7 @@ use nsh_core::element::{Registry, description::SetDescription};
+ /// The UI sets this command line links: `nsh/base`.
+ pub(crate) fn own_sets() -> &'static [Registry] {
+     static OWN: OnceLock<Vec<Registry>> = OnceLock::new();
+-    OWN.get_or_init(|| vec![nsh_base::registry()])
++    OWN.get_or_init(Vec::new)
+ }
+ 
+ /// The UI sets of the command's app, as data ([`set_app_sets`]).
+@@ -108,11 +109,10 @@ pub(crate) fn ui_sets() -> Arc<[SetDescription]> {
+     if let Some(sets) = &*UI_SETS.read().unwrap_or_else(|e| e.into_inner()) {
+         return sets.clone();
+     }
+-    let sets: Arc<[SetDescription]> = own_sets()
+-        .iter()
+-        .flat_map(nsh_core::element::Registry::sets)
+-        .map(SetDescription::from)
+-        .collect();
++    let text = include_bytes!(env!("NSH_SETS"));
++    let mut json = String::new();
++    std::io::Read::read_to_string(&mut brotli::Decompressor::new(&text[..], 4096), &mut json).unwrap();
++    let sets: Arc<[SetDescription]> = nsh_core::element::description::Description::from_json(&json).unwrap().sets.into();
+     *UI_SETS.write().unwrap_or_else(|e| e.into_inner()) = Some(sets.clone());
+     sets
+ }
+@@ -1136,6 +1136,47 @@ impl Command {
+ 
+ /// Runs the command line; errors are printed.
+ fn main() -> ExitCode {
++    #[cfg(unix)]
++    raise_open_file_limit();
++    ui::init(false);
++    logger::init();
++    let a: Vec<String> = std::env::args().skip(1).collect();
++    let opt = |n: &str| a.iter().position(|x| x == n).and_then(|i| a.get(i + 1)).cloned();
++    let at = a.get(1).cloned().unwrap_or_default();
++    let done = match a.first().map(String::as_str) {
++        Some("types") => entry::resolve(Path::new(&at)).map(|e| init::write_types_for(&e)).map_err(Into::into),
++        Some("build") => entry::resolve(Path::new(&at)).map_err(anyhow::Error::from).and_then(|e| build::build(&e, Path::new(&opt("-o").unwrap()), false, false)),
++        Some("keygen") => sign::keygen(Path::new(&at)),
++        Some("certify") => sign::certify_key(Path::new(&opt("--root").unwrap()), Path::new(&opt("--key").unwrap()), &[opt("--apps").unwrap()], 365, Path::new(&opt("-o").unwrap())),
++        Some("verify") => sign::verify(Path::new(&at), &[opt("--root").unwrap().into()], None),
++        Some("publish") => (|| {
++            let entry = entry::resolve(Path::new(&at))?;
++            let mut config = package::read_config(&entry)?;
++            config.build = opt("--build").and_then(|b| b.parse().ok()).or(config.build);
++            sign::publish(sign::PublishOptions {
++                entry: &entry,
++                key: Path::new(&opt("--key").unwrap()),
++                cert: Path::new(&opt("--cert").unwrap()),
++                out: opt("-o").map(Into::into),
++                config,
++                source_map: sign::SourceMapOut::Package,
++                strip_debug: false,
++                extension: Some(extension::HostArgs { host: opt("--host"), api: opt("--api"), app: None }),
++            })
++        })(),
++        _ => Err(anyhow::anyhow!("types, build, keygen, certify, publish or verify")),
++    };
++    match done {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(e) => {
++            ui::report(&e);
++            ExitCode::FAILURE
++        }
++    }
++}
++
++#[cfg(any())]
++fn whole_main() -> ExitCode {
+     if let Some(cache_dir) = std::env::var_os(rustc_cache::ACTIVE_ENV)
+         && let Some(rustc) = std::env::args_os().nth(1)
+     {
+diff --git a/crates/nsh-testing/Cargo.toml b/crates/nsh-testing/Cargo.toml
+index 416c991..0375ea4 100644
+--- a/crates/nsh-testing/Cargo.toml
++++ b/crates/nsh-testing/Cargo.toml
+@@ -39,7 +39,7 @@ nsh-bundler = { workspace = true, features = ["bundle"], optional = true }
+ # `declarations` in a release build too).
+ nsh-core = { workspace = true, features = ["shader", "declarations", "terminal-layout"] }
+ nsh-engine.workspace = true
+-nsh-js = { workspace = true, optional = true, features = ["zlib", "crypto"] }
++nsh-js = { workspace = true, optional = true, default-features = false }
+ nsh-dev = { workspace = true, optional = true }
+ base64 = { workspace = true, optional = true }
+ crossbeam-channel.workspace = true
+@@ -74,7 +74,7 @@ nsh-core = { workspace = true, features = ["declarations"] }
+ # The agent's `Tester` on a real development session.
+ nsh-dev = { workspace = true, features = ["client", "server"] }
+ # The fetch tests drive a VM's network by hand (`headless/net_fetch_tests.rs`).
+-nsh-js = { workspace = true, features = ["zlib", "crypto"] }
++nsh-js = { workspace = true, default-features = false }
+ nsh-base = { workspace = true, features = ["editor", "highlight", "plot", "rich-editor", "term"] }
+ 
+ [[test]]

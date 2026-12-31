@@ -29,7 +29,7 @@ import { type CompactionThreshold, MAX_COMPACTION_RATIO, MIN_COMPACTION_RATIO, M
 import type { Dialogs } from "./dialogs.ts";
 import { entryImages } from "./media.ts";
 import { clientDocs, clientEntry, clientOp } from "./outgoing.ts";
-import { forkInstructions, makeSubagentCopies, MAX_SUBAGENT_DEPTH, Subagent, subagentCopies } from "./subagent.ts";
+import { forked } from "./extensions/api.ts";
 import { EDIT_KIND, editInPlace, switchVersion, VERSION_KIND, VersionError, VersionsDoc } from "./versions.ts";
 import { CompactionsDoc } from "./compactions.ts";
 import { AccountError } from "./accounts.ts";
@@ -41,6 +41,7 @@ import { MemorySelection, selectsMemory } from "./memory/extension.ts";
 import { MEMORY_METHODS, memoryRequest } from "./memory/protocol.ts";
 import { TIMER_METHODS, timerRequest } from "./timers-protocol.ts";
 import type { ActivityRow } from "./devices.ts";
+import type { ServerExtensions } from "./extensions/serve.ts";
 import type { Notifier, Presence } from "./notifier.ts";
 import { isPushKey } from "./seal.ts";
 import { isTimeZone, systemTimeZone } from "./time.ts";
@@ -135,10 +136,11 @@ export class Connection {
 	#closed = false;
 	readonly #notifier: Notifier | undefined;
 	readonly #search: Search | undefined;
+	readonly #extensions: ReturnType<ServerExtensions["connect"]> | undefined;
 	/** Where the user is, by this client (client.presence). */
 	#presence: Presence | undefined;
 
-	constructor(host: Host, dialogs: Dialogs, socket: Socket, notifier?: Notifier, search?: Search) {
+	constructor(host: Host, dialogs: Dialogs, socket: Socket, notifier?: Notifier, search?: Search, extensions?: ServerExtensions) {
 		this.#host = host;
 		this.#notifier = notifier;
 		this.#search = search;
@@ -147,6 +149,7 @@ export class Connection {
 		const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
 		this.#context = context;
 		this.#cancel = () => cancel(new Error("connection closed"));
+		this.#extensions = extensions?.connect((message) => this.#push(message));
 		this.#cleanups.push(
 			// What became of the conversation's compactions (src/compactions.ts), as one more doc: clients apply it as
 			// they apply the others.
@@ -242,6 +245,7 @@ export class Connection {
 		if (this.#presence !== undefined) this.#notifier?.left(this.#presence);
 		this.#cancel();
 		for (const cleanup of this.#cleanups) cleanup();
+		this.#extensions?.close();
 		this.#stopDialogs?.();
 		this.#stopAccounts?.();
 		const watches = [...this.#subscriptions.values()].map((subscription) => subscription.watch.stop());
@@ -253,6 +257,7 @@ export class Connection {
 		if (!this.#hello) throw new ProtocolError("bad_request", "Send hello first");
 		const context = this.#context;
 		const { harness } = this.#host;
+		if (this.#extensions !== undefined && method.startsWith("extensions.")) return this.#extensions.request(method, params).catch((error: Error) => Promise.reject(new ProtocolError("bad_request", error.message)));
 		switch (method) {
 			case "models.list":
 				return this.#models(params);
@@ -333,8 +338,7 @@ export class Connection {
 				if (compaction !== undefined) await this.#host.setCompactionThreshold(compactionThreshold(compaction, this.#host.compactionThreshold));
 				const depth = int(params, "subagentDepth", true);
 				if (depth !== undefined) {
-					if (depth < 1 || depth > MAX_SUBAGENT_DEPTH) throw new ProtocolError("bad_request", `subagentDepth must be 1 to ${MAX_SUBAGENT_DEPTH}`);
-					await this.#host.setSubagentDepth(depth);
+					await this.#host.halves.call("subagents.setDepth", depth).catch((error: Error) => Promise.reject(new ProtocolError("bad_request", error.message)));
 				}
 				// A zone's IANA name; null or "" goes back to the machine's.
 				if (params.timeZone !== undefined) {
@@ -354,7 +358,7 @@ export class Connection {
 						...(scope === undefined ? {} : { dreamScope: scope }),
 					});
 				}
-				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#host.subagentDepth, ...this.#timeZones(), memory: this.#memorySettings() };
+				return { defaultModel: this.#host.defaultModel, defaultThinkingLevel: this.#host.defaultThinkingLevel, cacheWarming: this.#host.cacheWarming, compaction: this.#host.compactionThreshold, subagentDepth: this.#subagentDepth(), ...this.#timeZones(), memory: this.#memorySettings() };
 			}
 			case "search": {
 				if (this.#search === undefined) throw new ProtocolError("bad_request", "Search is not available");
@@ -462,17 +466,17 @@ export class Connection {
 					agent = await agentChange({ ...patch, model, thinkingLevel: thinkingLevel === "off" ? null : thinkingLevel });
 				}
 				const at = int(params, "at") as EntryId;
-				// Read before the fork's commit, whose init may not read tables: its subagents as they were at `at`, what
-				// the history it starts with cost, and whether it is a subagent's (a chat of its own then).
-				const copies = await subagentCopies(harness, conversation.id, (at + 1) as EntryId, context);
+				// Read before the fork's commit, whose init may not read tables: what extensions give it (its subagents as they
+				// were at `at`), what the history it starts with cost, and whether it is a subagent's (a chat of its own then).
+				const gives = await Promise.all(this.#host.halves.inside(forked).map((each) => each(conversation.id, (at + 1) as EntryId, context)));
 				const spentBefore = await this.#spentThrough(conversation, at);
 				const sourceRecord = await this.#host.storage.conversation(conversation.id, context);
 				const sourceTitle = (await harness.snapshot(MetaDoc, conversation.id, context))?.title;
 				const told: AgentChange = {
 					...agent,
 					instructions: forkInstructions(this.#host.serverId, sourceTitle, conversation.id),
-					// A subagent's fork is a chat: no longer told it is a subagent, and it may start its own.
-					...(sourceRecord?.owner === undefined ? {} : { extensions: { add: [Subagent, ...(selectsMemory(await harness.snapshot(AgentDoc, conversation.id, context)) ? [MemorySelection] : [])] } }),
+					// A subagent's fork is a chat: no longer told it is a subagent, and it has all a chat has.
+					...(sourceRecord?.owner === undefined ? {} : { extensions: { add: selectsMemory(await harness.snapshot(AgentDoc, conversation.id, context)) ? [MemorySelection] : [] } }),
 				};
 				const fork = await conversation.fork(
 					at,
@@ -483,7 +487,7 @@ export class Connection {
 							const meta = await tx.doc(MetaDoc, id);
 							if (title !== undefined) meta.title = title;
 							if (spentBefore > 0) meta.spentBefore = spentBefore;
-							await makeSubagentCopies(tx, id, copies, 1);
+							for (const give of gives) await give(tx, id);
 							// The fork's history was read in the original.
 							meta.read = int(params, "at");
 							if (requestId !== undefined) {
@@ -610,6 +614,11 @@ export class Connection {
 		}
 	}
 
+	/** The subagents extension's, for the apps that have it among the server's settings. */
+	#subagentDepth(): number {
+		return (this.#host.halves.value("subagents.depth") as number | undefined) ?? 2;
+	}
+
 	#helloRequest(params: Record<string, unknown>): unknown {
 		const protocol = int(params, "protocol");
 		if (protocol !== PROTOCOL_VERSION) {
@@ -623,7 +632,7 @@ export class Connection {
 			defaultThinkingLevel: this.#host.defaultThinkingLevel,
 			cacheWarming: this.#host.cacheWarming,
 			compaction: this.#host.compactionThreshold,
-			subagentDepth: this.#host.subagentDepth,
+			subagentDepth: this.#subagentDepth(),
 			...this.#timeZones(),
 			memory: this.#memorySettings(),
 			// Whether it can send Apple's pushes: it has the account's APNs key.
@@ -632,6 +641,7 @@ export class Connection {
 			maxFileBytes: this.#host.files.maxBytes,
 			hostname: hostname(),
 			piRevision: PI_REVISION,
+			...(this.#extensions === undefined ? {} : { extensions: true }),
 			uptime: Math.round(process.uptime()),
 		};
 	}
@@ -1197,4 +1207,11 @@ function activityRows(value: unknown): ActivityRow[] {
 			watchedAt: int(row, "watchedAt"),
 		};
 	});
+}
+
+/** What a fork is told: whose fork it is. Facts only. */
+function forkInstructions(serverId: string, title: string | undefined, source: ConversationId): string {
+	const link = `tau://${serverId.slice(0, 8).toLowerCase()}/${source}`;
+	const chat = title === undefined ? `the chat ${link}` : `the chat "${title}" (${link})`;
+	return `This chat is a fork of ${chat}: the messages up to where it was forked are that chat's.`;
 }

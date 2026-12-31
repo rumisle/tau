@@ -1,5 +1,18 @@
 # Changes
 
+## 0.2.0
+
+- **You can change the app by asking for it.** Everything you see in it is an extension now. Tell the agent what you want
+  to look or work differently, and it is there a second later, without a restart. One that breaks is taken back by itself.
+  Settings > Extensions lists them, each with a switch. Update the server too.
+- The agent can make web pages for you: a chart, a form, a small game. They show in the chat or in a pane of their own, and
+  what you do in one the agent can read.
+- The app has one server. If you had several, it goes on with the one you used last, with its tabs, drafts and shortcuts as
+  they were. The others are listed when you remove it (Settings > the server's name).
+- Your messages are in the color of the theme, with text that reads on it.
+- Going back to a chat takes half the time.
+- At rest the app no longer uses the GPU.
+
 ## 0.1.6
 
 - While you use your computer, only the computer notifies, and the iPhone stays quiet. Leave it, and the iPhone gets what

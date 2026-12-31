@@ -15,6 +15,7 @@
 #                          service does not come up, switches back
 #   tau rollback           back to the version before
 #   tau gc                 removes every version but the current and the one before (upgrade does it)
+#   tau ext [apply|list|undo|off|on|copy]   what you or your agents changed in the app (~/.config/tau/extensions/README.md)
 #   tau version
 #
 # install.sh passes its arguments to tau setup: curl -fsSL .../install.sh | sh -s -- --data /var/tmp/$USER/tau
@@ -62,14 +63,18 @@ github() { # path [accept]
 	curl -fsSL -H "Accept: ${2:-application/vnd.github+json}" ${token:+-H "Authorization: Bearer $token"} "https://api.github.com/repos/$repo/$1"
 }
 
-# A release's tarball, to stdout.
+# A release's tarball, to stdout. On arm64 its own, which older releases have none of.
 download() { # version
+	if [ "$(uname -m)" = aarch64 ] && asset "$1" "tau-server-$1-arm64.tar.gz" 2>/dev/null; then return; fi
+	asset "$1" "tau-server-$1.tar.gz"
+}
+asset() { # version name
 	if [ -z "${TAU_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}" ]; then
-		curl -fsSL "https://github.com/$repo/releases/download/v$1/tau-server-$1.tar.gz"
+		curl -fsSL "https://github.com/$repo/releases/download/v$1/$2"
 		return
 	fi
 	local id
-	id="$(github "releases/tags/v$1" | tr ',{' '\n\n' | grep -B30 "\"name\": *\"tau-server-$1.tar.gz\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | tail -n 1)"
+	id="$(github "releases/tags/v$1" | tr ',{' '\n\n' | grep -B30 "\"name\": *\"$2\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | tail -n 1)"
 	[ -n "$id" ] || return 1
 	github "releases/assets/$id" application/octet-stream
 }
@@ -99,9 +104,13 @@ install_version() { # version
 	mkdir -p "$lib/versions"
 	work="$(mktemp -d "$lib/versions/.download.XXXXXX")"
 	trap 'rm -rf "$work"' RETURN
-	say "downloading $version"
-	download "$version" | tar -xz -C "$work" \
-		|| die "could not download $version"
+	if [ "$(basename "${TAU_DOWNLOADED:-}")" = "tau-server-$version" ]; then
+		cp -R "$TAU_DOWNLOADED" "$work/"
+	else
+		say "downloading $version"
+		download "$version" | tar -xz -C "$work" \
+			|| die "could not download $version"
+	fi
 	local dir="$work/tau-server-$version"
 	[ "$(node "$dir/tau-server.js" --version)" = "$version" ] || die "$version does not say its version"
 	smoke "$dir"
@@ -247,6 +256,10 @@ read_flags() { # file
 serve() {
 	need_node
 	read_flags "$config/flags"
+	case " ${flags[*]-} $*" in
+	*" --extensions"*) ;;
+	*) flags+=(--extensions "$config/extensions") ;;
+	esac
 	exec node --no-warnings "$lib/current/tau-server.js" ${flags[@]+"${flags[@]}"} "$@"
 }
 
@@ -561,6 +574,10 @@ status)
 	else
 		say "commands  no $cmd_slice (tau setup writes it)"
 	fi
+	;;
+ext)
+	[ -x "$config/extensions/.bin/tau" ] || die "the server has not run here with extensions yet"
+	exec "$config/extensions/.bin/tau" ext "$@"
 	;;
 version | --version) current_version ;;
 *) sed -n '2,/^# Layout/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 1 ;;

@@ -11,7 +11,12 @@
 		"skipLibCheck": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
-		"types": ["node"]
+		"types": ["node"],
+		"paths": {
+			"tau": ["../desktop/core/contract.ts"],
+			"tau/server": ["./src/extensions/api.ts"],
+			"tau/durable": ["./src/extensions/durable.ts"]
+		}
 	},
 	"include": ["src", "test"]
 }

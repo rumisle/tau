@@ -255,7 +255,7 @@ waiting; after moving it, `harness.resume()` makes what is due runnable, as a ho
 
 - `src/time.ts`: `<tau:timer ` counts as a report, not the user, for the gap.
 - `src/reports.ts`: the preview `Timer: <title>`.
-- `src/subagent.ts`: subagents' agents remove the timers extension (`TimersSelection`).
+- `extensions/subagents/subagent.server.ts`: subagents' agents remove the timers extension (`TimersSelection`).
 - `src/dev-model.ts`: a fire is answered as its prompt, so a test's prompt can be a command (`!tool timer …`).
 - **Quiet**: the tool reads the run's inputs (`LiveDoc.run.inputs`); when each is a fire of some timer, it marks the
   fires quiet and puts their submissions in the chat's `MetaState.quietInputs` (the last 20). A run's model calls are

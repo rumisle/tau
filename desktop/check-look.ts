@@ -1,9 +1,9 @@
-// `node check-look.ts` checks that corners, lines, grounds and shadows come from src/look.ts (docs/desktop-design.md).
+// `node check-look.ts` checks that corners, lines, grounds and shadows come from base/look.ts (docs/desktop-design.md).
 // It is not in `nsh test` because tests cannot read the source.
 
 import { readdir, readFile } from "fs/promises";
 
-const DRAWN = ["Sketch.tsx", "Icon.tsx", "settings/Themes.tsx"];
+const DRAWN = ["Sketch.tsx", "Icon.tsx", "appearance/Themes.tsx", "WidgetPage.tsx"];
 const OWN = [/\btint[=:]/, /^\s*\["#\w{6}", "#\w{6}"\],$/, /^const (SERIES|GREY)\b/, /get knob\(\)/, /linear-gradient/, /inset 0 1px 0/, /"#ffffff"/, /earchMatch: /];
 
 const RULES: { what: string; is: RegExp; but?: (line: string) => boolean }[] = [
@@ -30,13 +30,13 @@ async function files(dir: string): Promise<string[]> {
   return out;
 }
 
-const root = new URL("src/ui", import.meta.url).pathname;
+const ROOTS = ["base", "core", "../extensions"].map((dir) => new URL(dir, import.meta.url).pathname);
 const wrong: string[] = [];
-for (const path of await files(root)) {
+for (const path of (await Promise.all(ROOTS.map(files))).flat()) {
   if (DRAWN.some((d) => path.endsWith(d))) continue;
   (await readFile(path, "utf8")).split("\n").forEach((line, i) => {
     if (/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line) || OWN.some((o) => o.test(line))) return;
-    for (const r of RULES) if (r.is.test(line) && !r.but?.(line)) wrong.push(`${path.slice(root.length - 6)}:${i + 1} ${r.what}\n    ${line.trim().slice(0, 160)}`);
+    for (const r of RULES) if (r.is.test(line) && !r.but?.(line)) wrong.push(`${path}:${i + 1} ${r.what}\n    ${line.trim().slice(0, 160)}`);
   });
 }
 if (wrong.length) throw new Error(`${wrong.length} outside the design system (docs/desktop-design.md):\n${wrong.join("\n")}`);

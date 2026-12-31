@@ -1,9 +1,13 @@
 # Deploying the server
 
 A release is the server as one bundle with pi in it (`scripts/build-release.sh`): `tau-server.js`, durable's image
-worker beside it, the two WebAssembly packages it loads (QuickJS for code mode, Photon for images), and `bin/tau`. About
-2.3 MB packed; a machine needs Node 22.18 or later, not vendor/pi. docs/release.md says how one
-is published.
+worker beside it, the two WebAssembly packages it loads (QuickJS for code mode, Photon for images), and `bin/tau`. A machine
+needs Node 22.18 or later, not vendor/pi. docs/release.md says how one is published.
+
+`tree/` in it is what the user's extensions are made with (`scripts/release-tree.ts`): the app's source and its extensions,
+the types of what a server half can use, and NSH and TypeScript (`scripts/setup-nsh.sh`). These two are tau's own and in no
+`PATH`, so they always fit the app, and an NSH of the user's is neither used nor changed. They are more than half of the
+download, and stay packed until an extension is made. NSH is cut down to what this takes, from 100 MB to 30.
 
 ## Install (Linux)
 

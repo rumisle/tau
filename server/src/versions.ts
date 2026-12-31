@@ -180,9 +180,22 @@ export type EditInput = { message: number; content: UserMessage["content"]; requ
  * Throws `VersionError` "before_summary" when the message is older than the active context's start: the context can't
  * go back there, so the caller forks before it instead.
  */
-export async function editInPlace(conversation: Conversation, input: EditInput, now: () => number, context: Context): Promise<void> {
+export function editInPlace(conversation: Conversation, input: EditInput, now: () => number, context: Context): Promise<void> {
+	// Sent again while the first is still at work, as after a hang: it would stop the run the first has begun.
+	const key = `${conversation.id} ${input.requestId}`;
+	const same = editing.get(key);
+	if (same !== undefined) return same;
+	const edit = putInPlace(conversation, input, now, context).finally(() => editing.delete(key));
+	editing.set(key, edit);
+	return edit;
+}
+const editing = new Map<string, Promise<void>>();
+
+async function putInPlace(conversation: Conversation, input: EditInput, now: () => number, context: Context): Promise<void> {
 	const id = conversation.id;
 	for (let attempt = 0; attempt < 5; attempt++) {
+		// Before anything is stopped: what runs may be this edit's own answer.
+		if (await conversation.commit(async (tx) => (await tx.submissionByRequest(id, input.requestId)) !== undefined, context)) return;
 		// Also what a failed run left queued: the edit replaces the turn it was for.
 		await idle(conversation, context);
 		const done = await conversation.commit(async (tx) => {

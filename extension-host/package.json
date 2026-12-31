@@ -1,0 +1,9 @@
+{
+	"name": "tau-extension-host",
+	"private": true,
+	"type": "module",
+	"description": "Builds the user's extensions and sends them to the apps. A process of its own beside the tau server, until it is part of it.",
+	"scripts": { "check": "tsc", "test": "node --no-warnings --test" },
+	"dependencies": { "ws": "^8" },
+	"devDependencies": { "@types/node": "^24", "@types/ws": "^8", "typescript": "^5" }
+}

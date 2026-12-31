@@ -6,9 +6,11 @@ import { AgentDoc, type ConversationId } from "@earendil-works/pi-durable";
 import { ConversationReplica, type Entry, TauClient } from "../src/client.ts";
 import { type Host, MetaDoc, openHost } from "../src/host.ts";
 import { type Server, serve } from "../src/server.ts";
-import { EDITED_AWAY, Subagents } from "../src/subagent.ts";
 import { hiddenIn, type VersionsState } from "../src/versions.ts";
 import { SUBAGENT_REPORT_KIND } from "../src/reports.ts";
+
+// The names it imports are found once the server is loaded.
+const { EDITED_AWAY, Subagents } = await import("../../extensions/subagents/subagent.server.ts");
 
 function until(replica: ConversationReplica, predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
 	if (predicate()) return Promise.resolve();

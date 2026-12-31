@@ -344,8 +344,6 @@ export class Notifier {
 			return shown === undefined ? [] : [{ id, devices: shown.devices }];
 		});
 		this.#read.clear();
-		// An app in the foreground has taken away its own.
-		if (this.#present.app > 0) return;
 		const devices = (await this.#host.harness.snapshot(DevicesDoc, BACKGROUND_CONTEXT))?.devices ?? {};
 		await Promise.all(
 			Object.entries(devices).map(async ([deviceId, device]) => {

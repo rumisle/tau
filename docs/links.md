@@ -35,6 +35,6 @@ The message is sent as written: the model reads the link as text. Reading the li
 
 ## On the desktop
 
-`desktop/src/links.ts` and `src/chat.ts` (`copyLink`): a tab's, a pane's and the palette's Copy Chat Link, a message's
+`extensions/chat/links.ts` and `actions.ts` (`copyLink`): a tab's, a pane's and the palette's Copy Chat Link, a message's
 and an answer's Copy Message Link. Links written in a message or an answer are pressed, `tau://` ones too (bare or as
 Markdown), and one pasted into ⌘P opens. `tau://new` fills in a new tab. No cards yet.

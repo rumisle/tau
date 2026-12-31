@@ -15,14 +15,17 @@ immutable entries the phone caches by ID, plus small live documents streamed as 
 | Path | What |
 |---|---|
 | `ios/` | The iOS app: Telegram-iOS's own UI code (themes, context menus, attachment menu) around ported chat screens (see ios/README.md) |
-| `server/` | The server: `src/host.ts` (Harness setup), `src/connection.ts` (protocol), `src/rex-proxy.ts` (Rex on its port), `src/dialogs.ts` (chat list), `src/subagent.ts` (the subagent tool), `src/titles.ts` (automatic titles) |
+| `server/` | The server: `src/host.ts` (Harness setup), `src/connection.ts` (protocol), `src/rex-proxy.ts` (Rex on its port), `src/dialogs.ts` (chat list), `src/extensions/` (the server halves of extensions, among them `extensions/subagents`), `src/titles.ts` (automatic titles) |
 | `client/` | The protocol client in TypeScript, no Node or DOM: the connection, a conversation's replica (cache, holes, ops), the chat list by version; the state machine the iOS app implements, shared by the web app and the server's tests |
 | `server/src/client.ts` | That client on Node's `ws`, for the tests and the CLI |
 | `web/` | The web client: Telegram Web A at the commit in `web/UPSTREAM`, edited only at `tau:` marks; tau's own code in `web/src/tau`, its end-to-end tests in `web/e2e` (docs/web.md) |
-| `desktop/` | The Mac client, in NSH (desktop/README.md) |
+| `desktop/` | The client for Mac and Windows, in NSH (desktop/README.md): the core, which extensions are put into |
+| `extensions/` | What the desktop client is made of, a folder for each; some have a server half |
+| `extension-host/` | Checks, builds and sends the user's own extensions, in the server; `nsh/small.patch` cuts NSH down for it |
 | `scripts/web/` | The web client's workflows: `dev.sh`, `test.sh`, `build.sh`, `upstream.ts` (import, update, diff of Web A), `parity.sh` (`web/PARITY.md`) |
 | `relay/` | The push relay, a Cloudflare Worker that holds the APNs key, for servers without it (docs/notifications.md) |
 | `vendor/pi` | pi at the commit in `PI_REVISION` (gitignored); the server links durable, pi-ai, and chord from it |
+| `scripts/setup-nsh.sh` | Builds the NSH and TypeScript that extensions are made with, into `vendor/nsh` (docs/deploy.md) |
 | `scripts/setup-pi.sh` | Clones and builds `vendor/pi`; `--latest` moves `PI_REVISION` to pi's main |
 | `scripts/release.sh`, `build-release.sh`, `check-release.ts` | A release of tau, the server and the Mac app, published on GitHub (docs/release.md); the server's part is one bundle, checked |
 | `CHANGES.md` | The notes of each release |
